@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
@@ -21,6 +22,7 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.data.repository.AudioMixingRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.ElevenlabsApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
@@ -43,6 +45,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private final MediaStorageRepository mediaStorageRepository;
     private final AudioMixingRepository audioMixingRepository;
     private GptApiRepository gptApiRepository;
+    private ElevenlabsApiRepository elevenlabsApiRepository;
     
     private int currentTextblockId;
     private LiveData<TextBlockWithData> currentTextBlockWithData;
@@ -53,9 +56,15 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private MutableLiveData<Boolean> wavFilesStitched = new MutableLiveData<>();
     
     private MutableLiveData<Integer> processedUtterances;
-    
+
     private AudioMixer audioMixer;
     private int numCharacterLines;
+    // One-shot guards: the fragment launches these stages from observers on
+    // ViewModel-scoped LiveData, which re-deliver their last value to the new
+    // view after rotation. Without these flags a rotation would restart the
+    // (long-running) stitch / background-music mixing against the same files.
+    private boolean combineVoicesStarted;
+    private boolean backgroundMusicStarted;
     
     public CharacterLinesViewModel(@NonNull Application application, int textblockId, int projectId)
     {
@@ -65,12 +74,14 @@ public class CharacterLinesViewModel extends AndroidViewModel
         mediaStorageRepository = new MediaStorageRepository(application);
         audioMixingRepository = new AudioMixingRepository(application);
         gptApiRepository = new GptApiRepository(application);
+        elevenlabsApiRepository = new ElevenlabsApiRepository(application);
         ttsInitStatus.postValue(false);
         wavFilesStitched.postValue(false);
         currentTextblockId = textblockId;
         currentTextBlockWithData = databaseRepository.getTextBlockWithDataByTextBlockId(currentTextblockId);
         allCharacters = databaseRepository.getAllCharactersByProjectId(projectId);
         projectMetadata = databaseRepository.getProjectWithMetadataById(projectId);
+        
     
         processedUtterances = new MutableLiveData<Integer>(0);
         numCharacterLines = 0;
@@ -177,15 +188,19 @@ public class CharacterLinesViewModel extends AndroidViewModel
     public void recordAllCharacterLines(MixingProcessListener processingListener)
     {
         wavFilesStitched.postValue(false);
+        // Starting a fresh generation run; re-arm the one-shot mixing guards.
+        combineVoicesStarted = false;
+        backgroundMusicStarted = false;
 
         processedUtterances.postValue(0);
         
         List<CharacterLine> characterLines = currentTextBlockWithData.getValue().characterLines;
         String audiobookName = projectMetadata.getValue().project.getOutput_audiobook_path();
         
-        for (CharacterLine line: characterLines)
+        //for (CharacterLine line: characterLines)
+        for(int i=0; i<2; i++)
         {
-    
+            CharacterLine line = characterLines.get(i);
             recordNetworkVoiceCharacterLine(audiobookName, line, new ApiResponseListener()
             {
                 @Override
@@ -247,6 +262,13 @@ public class CharacterLinesViewModel extends AndroidViewModel
     
     public void combineVoices(MixingProcessListener processingListener)
     {
+        // Guard against the fragment re-invoking this after a rotation re-delivers
+        // the processedUtterances value to the recreated observer.
+        if (combineVoicesStarted)
+        {
+            return;
+        }
+        combineVoicesStarted = true;
         String audiobookName = projectMetadata.getValue().project.getOutput_audiobook_path();
         int currentTextBlockId = currentTextBlockWithData.getValue().textBlock.getId();
         String generatedAudioPath = currentTextBlockWithData.getValue().textBlock.getGeneratedAudioPath();
@@ -255,19 +277,19 @@ public class CharacterLinesViewModel extends AndroidViewModel
         File tmpFolder = mediaStorageRepository.makeFolderInAppStorage(audiobookName);
     
         // List to store the matching WAV files
-        List<File> matchingFiles = mediaStorageRepository.getMatchingFilesForId(tmpFolder, currentTextBlockId, ".wav");
+        List<File> matchingFiles = mediaStorageRepository.getMatchingFilesForId(tmpFolder, currentTextBlockId, ".mp3");
     
         //create the stitched output file
         File outputFile = mediaStorageRepository.createChild(tmpFolder.getAbsolutePath(), generatedAudioPath);
     
-        Log.d("CharacterLinesViewModel", "stitchWavFiles");
-        stitchWavFiles(audiobookName, matchingFiles, outputFile, processingListener);
+        Log.d("CharacterLinesViewModel", "stitchAudioFiles");
+        stitchAudioFiles(audiobookName, matchingFiles, outputFile, processingListener);
         
     }
     
-    private void stitchWavFiles(String audiobookName, List<File> matchingFiles, File outputFile, MixingProcessListener processingListener)
+    private void stitchAudioFiles(String audiobookName, List<File> matchingFiles, File outputFile, MixingProcessListener processingListener)
     {
-        audioMixingRepository.stitchWavFiles(audiobookName, matchingFiles, outputFile, new AudioMixer.ProcessingListener()
+        audioMixingRepository.stitchAudioFiles(audiobookName, matchingFiles, outputFile, new AudioMixer.ProcessingListener()
         {
             @Override
             public void onProgress(double progress)
@@ -314,7 +336,14 @@ public class CharacterLinesViewModel extends AndroidViewModel
     
     public void addBackgroundMusic(MixingProcessListener processingListener)
     {
-    
+        // Guard against the fragment re-invoking this after a rotation re-delivers
+        // the wavFilesStitched value to the recreated observer.
+        if (backgroundMusicStarted)
+        {
+            return;
+        }
+        backgroundMusicStarted = true;
+
         int currentTextBlockId = currentTextBlockWithData.getValue().textBlock.getId();
         String generatedAudioPath = currentTextBlockWithData.getValue().textBlock.getGeneratedAudioPath();
         String audiobookName = projectMetadata.getValue().project.getOutput_audiobook_path();
@@ -393,65 +422,58 @@ public class CharacterLinesViewModel extends AndroidViewModel
         
         String fileName = currentTextBlock.getLineAudioPath(characterLine.getStartIndex());
     
+        /*
         String[] voices = {
                 "alloy", "echo", "fable", "onyx", "nova", "shimmer"
         };
+        
+         */
+        
+        String[] voices = {"Sarah", "Laura", "Charlie", "George", "Callum", "Liam", "Charlotte", "Alice", "Matilda", "Will", "Jessica", "Eric", "Chris", "Brian","Daniel", "Lily", "Bill" };
     
         Random random = new Random();
         String randomVoice = voices[random.nextInt(voices.length)];
         
-        gptApiRepository.getSpeech(characterLine.getLine(), randomVoice, fileName, new ApiResponseListener()
+        elevenlabsApiRepository.getSpeech(characterLine.getLine(), randomVoice, fileName, "mp3_44100_128", new ApiResponseListener()
         {
             @Override
-            public void OnResponse(@NonNull Call call, @NonNull Response response)
+            public void OnResponse(@NonNull Call call, @NonNull Response response) throws IOException
             {
-                
                 try
                 {
-                    listener.OnResponse(call, response);
-                    
-                    //String appDirectory = mediaStorageRepository.getAppDirectory().getAbsolutePath();
-                    //File sampleAudioFile = mediaStorageRepository.getAudioFile(appDirectory + "/New Audiobook", fileName);
-    
-    
-    
+                    //listener.OnResponse(call, response);
                     File exportFolder = new File(getApplication().getExternalFilesDir(null), folderName);
                     if (!exportFolder.exists() && !exportFolder.mkdirs())
                     {
                         Log.v("TTS_REPOSITORY", "Couldn't find or create export folder " + exportFolder);
                     }
                     File sampleAudioFile =  new File(exportFolder, fileName);
-                
+        
                     InputStream is = response.body().byteStream();
                     FileOutputStream fos = new FileOutputStream(sampleAudioFile);
                     int read = 0;
-                    byte[] buffer = new byte[32768];
+                    byte[] buffer = new byte[1024];
                     while ((read = is.read(buffer)) > 0)
                     {
                         fos.write(buffer, 0, read);
                     }
-                
                     fos.close();
                     is.close();
     
                     listener.OnResponse(call, response);
-                    
                 }
                 catch (IOException e)
                 {
                     Log.e("Error", e.getMessage());
                 }
             }
-        
+    
             @Override
             public void OnError(@NonNull Call call, @NonNull IOException e)
             {
                 Log.e("Error", e.getMessage());
             }
         });
-        
-        
-        
     }
     
     public void updateCharacter(String selectedCharacter, int itemIndex, int textblockId)

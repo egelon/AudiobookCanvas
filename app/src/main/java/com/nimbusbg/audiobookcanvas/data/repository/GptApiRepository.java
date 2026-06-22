@@ -157,7 +157,7 @@ public class GptApiRepository
     
     public void getSpeech(String input, String voice, String tag, ApiResponseListener responseListener)
     {
-        GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("tts-1", input, voice, "wav");
+        GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("tts-1", input, voice, "mp3");
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
         enqueueRequest(openaiSpeechEndpoint, gson.toJson(requestBody), responseListener);
@@ -166,7 +166,7 @@ public class GptApiRepository
     private void enqueueRequest(String endpoint, String jsonRequestBody, ApiResponseListener responseListener)
     {
         Request request = OkHttpSingleton.getInstance(appContext).createRequest(endpoint, jsonRequestBody, API_key);
-        OkHttpSingleton.getInstance(appContext).getClient().newCall(request).enqueue(new Callback()
+        OkHttpSingleton.getInstance(appContext).getGptApiClient().newCall(request).enqueue(new Callback()
         {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e)

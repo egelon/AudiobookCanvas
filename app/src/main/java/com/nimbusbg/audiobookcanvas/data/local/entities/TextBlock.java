@@ -130,13 +130,13 @@ public class TextBlock  implements Serializable {
     
     public String getLineAudioPath(int index)
     {
-        if(index >= 0 && index <= this.textLines.length)
+        if(index >= 0 && index < this.textLines.length)
         {
-            return "textBlock_" + String.valueOf(id) + "_Line_" + String.valueOf(index) + ".wav";
+            return "textBlock_" + String.valueOf(id) + "_Line_" + String.valueOf(index) + ".mp3";
         }
         else
         {
-            return "textBlock_" + String.valueOf(id) + "_Line_-1.wav";
+            return "textBlock_" + String.valueOf(id) + "_Line_-1.mp3";
         }
     }
     
