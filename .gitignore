@@ -13,3 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+# BMAD (local only)
+.bmad-core/
+.claude/
+.cursor/
+web-bundles/
+AGENTS.md
