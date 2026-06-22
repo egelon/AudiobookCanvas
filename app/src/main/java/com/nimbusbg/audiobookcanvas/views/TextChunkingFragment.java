@@ -10,7 +10,9 @@ import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavController;
 import androidx.navigation.Navigation;
+import androidx.navigation.fragment.NavHostFragment;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
@@ -57,16 +59,30 @@ public class TextChunkingFragment extends Fragment
             textFileURI = getArguments().getString("txtFileUri");
         }
     
+        // Capture the NavController up front (while the view is attached) so the
+        // async cleanup callback below does not have to call getView()/requireActivity()
+        // later, when the view may already be destroyed by a rotation.
+        final NavController navController = NavHostFragment.findNavController(this);
         requireActivity().getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true /* enabled by default */)
         {
             @Override
             public void handleOnBackPressed()
             {
-                textChunkingViewModel.cleanupProject(() -> requireActivity().runOnUiThread(
-                        () -> Navigation.findNavController(getView()).navigate(R.id.actionStopTextChunking)));
+                textChunkingViewModel.cleanupProject(() -> {
+                    if (!isAdded())
+                    {
+                        return;
+                    }
+                    requireActivity().runOnUiThread(() -> {
+                        if (isAdded() && getView() != null)
+                        {
+                            navController.navigate(R.id.actionStopTextChunking);
+                        }
+                    });
+                });
             }
         });
-    
+
         textChunkingViewModel = new ViewModelProvider(this, new TextChunkingViewModelFactory(requireActivity().getApplication(), projectId, textFileURI)).get(TextChunkingViewModel.class);
     
     
@@ -81,16 +97,22 @@ public class TextChunkingFragment extends Fragment
             @Override
             public void onChanged(List<TextBlock> textBlocks)
             {
-                if(textBlocks != null && !textBlocks.isEmpty() && textChunkingViewModel.areTextBlocksInserted())
+                if(textBlocks != null && !textBlocks.isEmpty() && textChunkingViewModel.areTextBlocksInserted()
+                        && !textChunkingViewModel.hasNavigatedToProcessing())
                 {
-                    
+                        // Mark navigation as done first: this LiveData re-delivers its
+                        // cached non-empty list to the new observer after a rotation,
+                        // which would otherwise navigate a second time (and can crash
+                        // if we are no longer on this destination).
+                        textChunkingViewModel.setNavigatedToProcessing(true);
+
                         //navigate to the text processing fragment
                         Bundle bundle = new Bundle();
                         bundle.putInt("projectID", projectId);
                         bundle.putBoolean("isNewProject", false);
                         bundle.putString("txtFileUri", textFileURI);
                         Navigation.findNavController(getView()).navigate(R.id.actionTextChunked, bundle);
-                    
+
                 }
             }
         });

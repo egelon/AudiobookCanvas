@@ -37,11 +37,29 @@ public class TextChunkingViewModel extends AndroidViewModel
     private int projID;
     private Uri fileUri;
     private boolean areTextBlocksInserted;
+    // Guards a one-time kickoff of the language detection + chunking pipeline.
+    // The ViewModel survives configuration changes, so this prevents the work
+    // from restarting (and duplicating DB rows / GPT calls) when the fragment
+    // view is recreated on rotation.
+    private boolean chunkingStarted;
+    // One-shot guard so the chunk -> processing navigation only happens once,
+    // even though the Room LiveData re-delivers its cached value after rotation.
+    private boolean navigatedToProcessing;
     private final GptApiRepository gptApiRepository;
-    
+
     public boolean areTextBlocksInserted()
     {
         return areTextBlocksInserted;
+    }
+
+    public boolean hasNavigatedToProcessing()
+    {
+        return navigatedToProcessing;
+    }
+
+    public void setNavigatedToProcessing(boolean navigated)
+    {
+        this.navigatedToProcessing = navigated;
     }
     
     public TextChunkingViewModel(@NonNull Application application, int proj_id, String textFileUri)
@@ -54,6 +72,8 @@ public class TextChunkingViewModel extends AndroidViewModel
         projID = proj_id;
         fileUri = Uri.parse(textFileUri);
         areTextBlocksInserted = false;
+        chunkingStarted = false;
+        navigatedToProcessing = false;
         gptApiRepository = new GptApiRepository(application);
     }
     
@@ -65,6 +85,15 @@ public class TextChunkingViewModel extends AndroidViewModel
     
     public void getTextFileLanguage()
     {
+        // Only run the language-detection + chunking + insert pipeline once per
+        // ViewModel lifetime. onViewCreated re-runs on every rotation, but the
+        // ViewModel survives, so without this guard a rotation mid-chunking would
+        // launch a second full pass and duplicate the inserted text blocks.
+        if (chunkingStarted)
+        {
+            return;
+        }
+        chunkingStarted = true;
         fileRepository.getTextStartSample(fileUri, new FileSampleListener()
         {
             @Override
@@ -163,6 +192,9 @@ public class TextChunkingViewModel extends AndroidViewModel
     private void OnLanguageError(String error)
     {
         Log.d("TextChunkingViewModel", "OnCompletionError exception: " + error);
+        // The pass failed/was canceled and produced no text blocks, so allow a
+        // future getTextFileLanguage() call to retry it.
+        chunkingStarted = false;
         if (error.equals("Canceled"))
         {
             Log.d("TextChunkingViewModel", "request was canceled");

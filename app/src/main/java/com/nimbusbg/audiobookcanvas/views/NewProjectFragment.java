@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContract;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
@@ -254,17 +255,39 @@ public class NewProjectFragment extends Fragment
     {
         if(!isProjectSaved)
         {
+            // Snapshot the inputs before going async so the callback does not have
+            // to read the (possibly destroyed) binding after the insert completes.
+            final String projNameStr = binding.projName.getText().toString();
+            final String txtFileUriStr = binding.textFilePath.getText().toString();
             projectWithMetadataViewModel.insertNewProject(
-                binding.projName.getText().toString(),
+                projNameStr,
                 binding.bookName.getText().toString(),
                 binding.authorName.getText().toString(),
                 binding.descriptionText.getText().toString(),
-                binding.textFilePath.getText().toString(),
-                    itemId -> requireActivity().runOnUiThread(() -> {
-                        projectId = itemId;
-                        Toast.makeText(requireActivity(), "Project '" + binding.projName.getText().toString() + "' created", Toast.LENGTH_SHORT).show();
-                        Navigation.findNavController(getView()).navigate(R.id.actionStartProcessing, MakeBundleForTextProcessing());
-                    }));
+                txtFileUriStr,
+                    itemId -> {
+                        // The insert completes on a background executor; the fragment
+                        // may have been rotated/destroyed in the meantime.
+                        FragmentActivity activity = getActivity();
+                        if (activity == null)
+                        {
+                            return;
+                        }
+                        activity.runOnUiThread(() -> {
+                            if (!isAdded() || getView() == null)
+                            {
+                                return;
+                            }
+                            projectId = itemId;
+                            isProjectSaved = true;
+                            Toast.makeText(activity, "Project '" + projNameStr + "' created", Toast.LENGTH_SHORT).show();
+                            Bundle bundle = new Bundle();
+                            bundle.putInt("projectID", projectId);
+                            bundle.putBoolean("isNewProject", true);
+                            bundle.putString("txtFileUri", txtFileUriStr);
+                            Navigation.findNavController(getView()).navigate(R.id.actionStartProcessing, bundle);
+                        });
+                    });
         }
         else
         {
