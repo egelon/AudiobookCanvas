@@ -11,6 +11,7 @@ import androidx.lifecycle.LiveData;
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.DeletedItemListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.DocumentExtractionListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileSampleListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
@@ -19,6 +20,7 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptLanguageIdentification;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.DocumentImportRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 
@@ -33,6 +35,8 @@ public class TextChunkingViewModel extends AndroidViewModel
 {
     private final AudiobookRepository databaseRepository;
     private final TextFileRepository fileRepository;
+    private final DocumentImportRepository documentImportRepository;
+    private String extractedText;
     private LiveData<ProjectWithTextBlocks> currentProjectWithTextBlocks;
     private int projID;
     private Uri fileUri;
@@ -68,7 +72,8 @@ public class TextChunkingViewModel extends AndroidViewModel
         
         databaseRepository = new AudiobookRepository(application);
         fileRepository = new TextFileRepository(application);
-    
+        documentImportRepository = new DocumentImportRepository(application);
+
         projID = proj_id;
         fileUri = Uri.parse(textFileUri);
         areTextBlocksInserted = false;
@@ -85,35 +90,54 @@ public class TextChunkingViewModel extends AndroidViewModel
     
     public void getTextFileLanguage()
     {
-        // Only run the language-detection + chunking + insert pipeline once per
-        // ViewModel lifetime. onViewCreated re-runs on every rotation, but the
-        // ViewModel survives, so without this guard a rotation mid-chunking would
-        // launch a second full pass and duplicate the inserted text blocks.
         if (chunkingStarted)
         {
             return;
         }
         chunkingStarted = true;
-        fileRepository.getTextStartSample(fileUri, new FileSampleListener()
+
+        documentImportRepository.extractText(fileUri, new DocumentExtractionListener()
         {
             @Override
-            public void OnSampleLoaded(String sample)
+            public void OnTextExtracted(String text)
             {
-                gptApiRepository.getTextLanguage(sample, "langSample", new ApiResponseListener()
+                extractedText = text;
+                fileRepository.getTextStartSample(extractedText, new FileSampleListener()
                 {
                     @Override
-                    public void OnResponse(@NonNull Call call, @NonNull Response response)
+                    public void OnSampleLoaded(String sample)
                     {
-                        Log.d("TextChunkingViewModel", "OnResponse received for request: " + call.request().body().toString());
-                        OnLanguageResponse(response);
-                    }
-    
-                    @Override
-                    public void OnError(@NonNull Call call, @NonNull IOException e)
-                    {
-                        OnLanguageError(e.getMessage());
+                        gptApiRepository.getTextLanguage(sample, "langSample", new ApiResponseListener()
+                        {
+                            @Override
+                            public void OnResponse(@NonNull Call call, @NonNull Response response)
+                            {
+                                Log.d("TextChunkingViewModel", "OnResponse received for request: " + call.request().body().toString());
+                                OnLanguageResponse(response);
+                            }
+
+                            @Override
+                            public void OnError(@NonNull Call call, @NonNull IOException e)
+                            {
+                                OnLanguageError(e.getMessage());
+                            }
+                        });
                     }
                 });
+            }
+
+            @Override
+            public void OnDrmProtected()
+            {
+                chunkingStarted = false;
+                Log.d("TextChunkingViewModel", "Selected file is DRM-protected and cannot be imported");
+            }
+
+            @Override
+            public void OnExtractionError(Exception e)
+            {
+                chunkingStarted = false;
+                Log.d("TextChunkingViewModel", "Text extraction failed: " + e.getMessage());
             }
         });
     }
