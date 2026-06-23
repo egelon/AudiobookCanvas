@@ -276,8 +276,24 @@ public class TextFileRepository
             }
         });
     }
-    
-    
+
+    private String getTextStartSample(String fileContents, int sampleLength)
+    {
+        if (fileContents.length() <= sampleLength)
+        {
+            return fileContents;
+        }
+        return fileContents.substring(0, sampleLength);
+    }
+
+    public void getTextStartSample(String fileContents, FileSampleListener listener)
+    {
+        fileOperationExecutor.execute(() -> {
+            listener.OnSampleLoaded(getTextStartSample(fileContents, maxChunkSize));
+        });
+    }
+
+
     private ArrayList<String> chunkFileData(String fileData) {
         ArrayList<String> textChunks = new ArrayList<>();
         StringBuilder currentChunk = new StringBuilder();  // Holds the current chunk being built
