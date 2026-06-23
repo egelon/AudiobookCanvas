@@ -36,7 +36,10 @@ public class TextChunkingViewModel extends AndroidViewModel
     private final AudiobookRepository databaseRepository;
     private final TextFileRepository fileRepository;
     private final DocumentImportRepository documentImportRepository;
-    private String extractedText;
+    // Written on the extraction executor thread, read on the OkHttp callback
+    // thread (in OnLanguageResponse); volatile guarantees visibility across the
+    // hand-off, matching the isCancelled convention used elsewhere.
+    private volatile String extractedText;
     private LiveData<ProjectWithTextBlocks> currentProjectWithTextBlocks;
     private int projID;
     private Uri fileUri;
