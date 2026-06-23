@@ -15,6 +15,8 @@ import java.util.zip.ZipInputStream;
 
 public class EpubFileRepository extends BaseDocumentRepository
 {
+    private static final String ENCRYPTION_ENTRY = "META-INF/encryption.xml";
+
     public EpubFileRepository(Application application)
     {
         super(application);
@@ -32,6 +34,10 @@ public class EpubFileRepository extends BaseDocumentRepository
             while ((entry = zip.getNextEntry()) != null)
             {
                 String name = entry.getName();
+                if (ENCRYPTION_ENTRY.equalsIgnoreCase(name))
+                {
+                    throw new DrmProtectedException("EPUB contains META-INF/encryption.xml");
+                }
                 String lower = name.toLowerCase();
                 if (lower.endsWith(".xhtml") || lower.endsWith(".html") || lower.endsWith(".htm"))
                 {
