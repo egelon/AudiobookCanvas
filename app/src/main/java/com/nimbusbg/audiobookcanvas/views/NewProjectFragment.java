@@ -51,7 +51,13 @@ public class NewProjectFragment extends Fragment
                     {
                         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                         intent.addCategory(Intent.CATEGORY_OPENABLE);
-                        intent.setType(input);
+                        intent.setType("*/*");
+                        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                                "text/plain",
+                                "application/pdf",
+                                "application/epub+zip",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        });
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
                         return intent;
@@ -220,7 +226,7 @@ public class NewProjectFragment extends Fragment
     
     public void onSelectTxtFileClicked(View view)
     {
-        getUriActivity.launch("text/*");
+        getUriActivity.launch("*/*");
     }
     
     private void HandleUIOnTextFileSelection(Uri uri)
