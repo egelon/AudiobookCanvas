@@ -538,7 +538,48 @@ public class TextFileRepository
             }
         });
     }
-    
+
+    public void GetSanitisedChunks(String fileContents, FileOperationListener listener)
+    {
+        fileOperationExecutor.execute(() -> {
+            listener.OnFileLoaded(fileContents);
+
+            ArrayList<String> segments = processText(fileContents, dialogueStartChar, dialogueEndChar);
+            StringBuilder stringBuilder = new StringBuilder();
+            textChunks = new ArrayList<String>();
+            int currentChunkSize = 0;
+            for (String s : segments)
+            {
+                if (currentChunkSize < maxChunkSize)
+                {
+                    currentChunkSize += s.length() + 1;
+                    stringBuilder.append(s).append("\n");
+                }
+                else
+                {
+                    if (stringBuilder.length() > 0)
+                    {
+                        stringBuilder.setLength(stringBuilder.length() - 1);
+                    }
+                    textChunks.add(stringBuilder.toString());
+                    stringBuilder.delete(0, stringBuilder.length());
+                    currentChunkSize = 0;
+                }
+            }
+            textChunks.add(stringBuilder.toString());
+
+            if (isCancelled)
+            {
+                listener.OnChunkingStopped();
+            }
+            else
+            {
+                listener.OnFileChunked(textChunks);
+            }
+            isCancelled = false;
+        });
+    }
+
     public char getDialogueStartChar()
     {
         return dialogueStartChar;
