@@ -138,8 +138,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         });
     }
     
-    public void chunkInputFile(Uri uri, FileOperationListener listener) {
-        fileRepository.GetSanitisedChunks(uri, listener);
+    public void chunkInputFile(String fileContents, FileOperationListener listener) {
+        fileRepository.GetSanitisedChunks(fileContents, listener);
     }
     
     public LiveData<ProjectWithTextBlocks> getProjectWithTextBlocks()
