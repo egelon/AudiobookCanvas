@@ -167,7 +167,7 @@ public class TextChunkingViewModel extends AndroidViewModel
                         setDialogueStartEndChar(languageIdentification.getDialogue_start(), languageIdentification.getDialogue_end());
                         databaseRepository.storeProjectLanguageByProjectId(projID, languageIdentification.getLanguage());
     
-                        fileRepository.GetSanitisedChunks(fileUri, new FileOperationListener()
+                        fileRepository.GetSanitisedChunks(extractedText, new FileOperationListener()
                         {
                             @Override
                             public void OnFileLoaded(String data)
