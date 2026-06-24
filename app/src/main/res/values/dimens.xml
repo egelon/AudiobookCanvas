@@ -1,1 +1,23 @@
-<resources></resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spacing scale (4dp base) -->
+    <dimen name="space_xxs">4dp</dimen>
+    <dimen name="space_xs">8dp</dimen>
+    <dimen name="space_sm">12dp</dimen>
+    <dimen name="space_md">16dp</dimen>
+    <dimen name="space_lg">24dp</dimen>
+    <dimen name="space_xl">32dp</dimen>
+    <dimen name="space_xxl">48dp</dimen>
+
+    <!-- Screen edge gutter -->
+    <dimen name="screen_margin">16dp</dimen>
+
+    <!-- Components -->
+    <dimen name="toolbar_height">56dp</dimen>
+    <dimen name="card_corner">16dp</dimen>
+    <dimen name="card_elevation">0dp</dimen>
+    <dimen name="list_item_spacing">10dp</dimen>
+    <dimen name="status_dot">12dp</dimen>
+    <dimen name="touch_target">48dp</dimen>
+    <dimen name="bottom_bar_height">76dp</dimen>
+</resources>

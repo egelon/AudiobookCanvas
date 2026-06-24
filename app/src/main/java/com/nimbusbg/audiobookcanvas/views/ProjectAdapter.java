@@ -1,6 +1,6 @@
 package com.nimbusbg.audiobookcanvas.views;
 
-import android.graphics.Color;
+import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -8,6 +8,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.nimbusbg.audiobookcanvas.R;
@@ -50,26 +51,29 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
         holder.projId.setText(String.valueOf(currentProject.project.getId()));
         holder.projName.setText(currentProject.project.getProjectName());
         boolean isCompleted = currentProject.project.getCompleted();
-        holder.completedText.setText("Completed: " + isCompleted);
+
+        Context context = holder.itemView.getContext();
         int completedColor;
+        String statusText;
         if(isCompleted)
         {
             //User completed this project
-            completedColor = Color.parseColor("#00FF00");
+            completedColor = ContextCompat.getColor(context, R.color.status_done);
+            statusText = "Completed";
+        }
+        else if(currentProject.project.getLastProcessedBlockId() == 0)
+        {
+            //User has created, but hasn't started this project yet
+            completedColor = ContextCompat.getColor(context, R.color.status_idle);
+            statusText = "Not started";
         }
         else
         {
-            if(currentProject.project.getLastProcessedBlockId() == 0)
-            {
-                //User has created, but hasn't started this project yet
-                completedColor = Color.parseColor("#0000FF");
-            }
-            else
-            {
-                //User has started this project
-                completedColor = Color.parseColor("#FF0000");
-            }
+            //User has started this project
+            completedColor = ContextCompat.getColor(context, R.color.status_in_progress);
+            statusText = "In progress";
         }
+        holder.completedText.setText(statusText);
         holder.completedTelltale.setColorFilter(completedColor);
     }
 

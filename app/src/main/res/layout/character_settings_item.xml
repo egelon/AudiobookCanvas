@@ -1,64 +1,54 @@
-<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="0dp"
-    android:layout_marginTop="0dp"
-    android:layout_marginEnd="0dp"
-    android:layout_marginBottom="0dp"
-    app:cardBackgroundColor="#F4F4F4"
-    app:cardCornerRadius="10dp">
-    
-    <RelativeLayout
+    android:layout_marginStart="@dimen/screen_margin"
+    android:layout_marginTop="@dimen/space_xs"
+    android:layout_marginEnd="@dimen/screen_margin">
+
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="50dp"
-        android:padding="2dp">
-    
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:id="@+id/character_settings_name_label_constraint"
-            android:layout_width="85dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="5dp">
-        
-            <TextView
-                android:id="@+id/characterSettingsName"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="Jorum Balnir"
-                android:textAlignment="viewStart"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
-    
-        </androidx.constraintlayout.widget.ConstraintLayout>
-    
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="@dimen/space_sm">
+
+        <TextView
+            android:id="@+id/characterSettingsName"
+            android:layout_width="88dp"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:minHeight="40dp"
+            android:paddingStart="@dimen/space_xs"
+            android:paddingTop="@dimen/space_xs"
+            android:paddingEnd="@dimen/space_xs"
+            android:paddingBottom="@dimen/space_xs"
+            android:textAppearance="@style/TextAppearance.Audiobook.Label"
+            tools:background="@drawable/chip_voice_male"
+            tools:text="Jorum" />
+
         <Spinner
             android:id="@+id/characterSettingsVoice"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:layout_marginStart="5dp"
-            android:layout_marginEnd="5dp"
-            android:layout_toStartOf="@+id/playSampleVoiceBtn"
-            android:layout_toEndOf="@+id/character_settings_name_label_constraint"
-            android:background="#FFF9C7" />
-    
-        <Button
+            style="@style/Widget.Audiobook.Spinner"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_sm"
+            android:layout_weight="1" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/playSampleVoiceBtn"
-            style="@style/Widget.MaterialComponents.Button.Icon"
-            android:layout_width="55dp"
-            android:layout_height="match_parent"
-            android:layout_alignParentEnd="true"
-            android:layout_marginEnd="5dp"
-            android:textAlignment="center"
-            app:icon="@android:drawable/ic_lock_silent_mode_off" />
+            style="@style/Widget.Audiobook.Button.Icon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="@dimen/space_xs"
+            android:contentDescription="@string/btn_preview_label"
+            app:icon="@drawable/ic_volume_up"
+            app:iconGravity="textStart" />
 
-    </RelativeLayout>
-    
-    
+    </LinearLayout>
 
-
-</androidx.cardview.widget.CardView>
+</com.google.android.material.card.MaterialCardView>

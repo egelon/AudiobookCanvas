@@ -80,7 +80,8 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="no_permission_to_open_txt_file">No permission to read external storage. Please, provide permissions to read files from the external storage in your phone\'s app settings.</string>
     <!-- TODO: Remove or change this placeholder text -->
     <string name="hello_blank_fragment">Hello blank fragment</string>
-    <string name="about_text">Audiobook Canvas\nVersion 1.0.0</string>
+    <string name="about_text">Version 1.0.0</string>
+    <string name="about_tagline">Turn any book into a multi-voice audiobook.</string>
     <string name="project_info_label">Project information</string>
     <string name="created_on_label">Project created on:</string>
     <string name="device_info_label">Device information</string>
@@ -107,5 +108,20 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="generate_audio_btn_label">Generate audio</string>
     <string name="add_api_key_text">Please, add your OpenAI API key in the Settings menu (tap the three dots in the top right)</string>
     <string name="btn_preview_label">Preview</string>
+
+    <!-- Redesign: section headers, hints & empty states -->
+    <string name="section_source_file">Source file</string>
+    <string name="section_details">Details</string>
+    <string name="section_progress">Progress</string>
+    <string name="section_history">History &amp; device</string>
+    <string name="file_label">Source file</string>
+    <string name="hint_project_name">Project name</string>
+    <string name="hint_book_name">Book name</string>
+    <string name="hint_author_name">Author</string>
+    <string name="hint_description">Description</string>
+    <string name="add_api_key_title">Connect your OpenAI key</string>
+    <string name="empty_projects_title">No audiobooks yet</string>
+    <string name="empty_projects_body">Tap the + button to turn a .txt book into a multi-voice audiobook.</string>
+    <string name="voices_section_hint">Pick a voice for each character, then preview</string>
 
 </resources>

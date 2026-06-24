@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ============================================================
+         Audiobook Canvas — "Indigo" design system  (DARK)
+         Same token names as values/colors.xml.
+         ============================================================ -->
+
+    <!-- Material 3 dark scheme -->
+    <color name="md_primary">#BFC2FF</color>
+    <color name="md_on_primary">#1A1B8F</color>
+    <color name="md_primary_container">#3A3CB0</color>
+    <color name="md_on_primary_container">#E2E0FF</color>
+
+    <color name="md_secondary">#C2C2EC</color>
+    <color name="md_on_secondary">#2B2D49</color>
+    <color name="md_secondary_container">#414360</color>
+    <color name="md_on_secondary_container">#E2E0F9</color>
+
+    <color name="md_tertiary">#80D5CD</color>
+    <color name="md_on_tertiary">#003734</color>
+    <color name="md_tertiary_container">#00504C</color>
+    <color name="md_on_tertiary_container">#9CF2EA</color>
+
+    <color name="md_error">#FFB4AB</color>
+    <color name="md_on_error">#690005</color>
+    <color name="md_error_container">#93000A</color>
+    <color name="md_on_error_container">#FFDAD6</color>
+
+    <color name="md_background">#0F1220</color>
+    <color name="md_on_background">#E8EAF2</color>
+    <color name="md_surface">#0F1220</color>
+    <color name="md_on_surface">#E8EAF2</color>
+    <color name="md_surface_variant">#45464F</color>
+    <color name="md_on_surface_variant">#C7C5D2</color>
+
+    <color name="md_outline">#918F9C</color>
+    <color name="md_outline_variant">#45464F</color>
+
+    <!-- Tonal surface containers (dark) -->
+    <color name="md_surface_container_lowest">#090B16</color>
+    <color name="md_surface_container_low">#161928</color>
+    <color name="md_surface_container">#1A1E2E</color>
+    <color name="md_surface_container_high">#242838</color>
+    <color name="md_surface_container_highest">#2E3242</color>
+
+    <color name="md_inverse_surface">#E8EAF2</color>
+    <color name="md_inverse_on_surface">#2F303A</color>
+    <color name="md_scrim">#000000</color>
+
+    <!-- App status colors (slightly brighter for dark surfaces) -->
+    <color name="status_idle">#828499</color>
+    <color name="status_in_progress">#F2B44A</color>
+    <color name="status_processing">#8A8CFF</color>
+    <color name="status_review">#A78BFA</color>
+    <color name="status_done">#34C77B</color>
+    <color name="status_error">#FF6B66</color>
+</resources>

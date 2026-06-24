@@ -1,58 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="8dp"
-    android:layout_marginTop="8dp"
-    android:layout_marginEnd="8dp"
-    app:cardBackgroundColor="#FFFFFF"
-    app:cardCornerRadius="15dp">
+    android:layout_marginStart="@dimen/screen_margin"
+    android:layout_marginTop="@dimen/list_item_spacing"
+    android:layout_marginEnd="@dimen/screen_margin"
+    android:clickable="true"
+    android:focusable="true">
 
-    <RelativeLayout
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="8dp">
-
-        <TextView
-            android:id="@+id/project_item_proj_id"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_alignParentEnd="true"
-            android:text="1"
-            android:textAppearance="@style/TextAppearance.AppCompat.Large" />
-
-        <TextView
-            android:id="@+id/project_item_proj_name"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_alignParentStart="true"
-            android:layout_toStartOf="@id/project_item_proj_id"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="The Lich King"
-            android:textAppearance="@style/TextAppearance.AppCompat.Large" />
-
-        <TextView
-            android:id="@+id/project_item_proj_completed"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_below="@id/project_item_proj_name"
-            android:layout_alignParentLeft="false"
-            android:layout_alignParentRight="false"
-            android:layout_toEndOf="@id/project_item_proj_completed_telltale"
-            android:layout_marginStart="8dp"
-            android:text="Completed: true" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/space_md"
+        android:paddingTop="@dimen/space_md"
+        android:paddingEnd="@dimen/space_sm"
+        android:paddingBottom="@dimen/space_md">
 
         <ImageView
             android:id="@+id/project_item_proj_completed_telltale"
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:layout_below="@id/project_item_proj_name"
-            android:layout_alignParentStart="true"
-            app:srcCompat="@drawable/fab_background" />
+            android:layout_width="@dimen/status_dot"
+            android:layout_height="@dimen/status_dot"
+            android:contentDescription="@null"
+            android:src="@drawable/status_dot" />
 
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_sm"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-    </RelativeLayout>
+            <TextView
+                android:id="@+id/project_item_proj_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="The Lich King"
+                android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium" />
 
-</androidx.cardview.widget.CardView>
+            <TextView
+                android:id="@+id/project_item_proj_completed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Not started"
+                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+                tools:text="In progress" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/project_item_proj_id"
+            style="@style/Widget.Audiobook.Pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
+            android:text="1" />
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginStart="@dimen/space_xxs"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_chevron_right" />
+
+    </LinearLayout>
+
+</com.google.android.material.card.MaterialCardView>

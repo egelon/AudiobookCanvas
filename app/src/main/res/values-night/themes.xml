@@ -1,16 +1,8 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.AudiobookCanvas" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
-        <!-- Primary brand color. -->
-        <item name="colorPrimary">@color/material_dynamic_primary50</item>
-        <item name="colorPrimaryVariant">@color/material_dynamic_primary70</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <!-- Secondary brand color. -->
-        <item name="colorSecondary">@android:color/holo_red_dark</item>
-        <item name="colorSecondaryVariant">@android:color/holo_red_light</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <!-- Status bar color. -->
-        <item name="android:statusBarColor">@color/material_dynamic_primary50</item>
-        <!-- Customize your theme here. -->
-    </style>
+<resources>
+    <!--
+      The base Theme.AudiobookCanvas (values/themes.xml) is shared by light & dark.
+      All color tokens resolve per-configuration via values-night/colors.xml, and the
+      system-bar icon polarity flips via @bool/is_light_system_bars. No dark-specific
+      theme overrides are needed here.
+    -->
 </resources>

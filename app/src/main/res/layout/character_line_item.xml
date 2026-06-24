@@ -1,50 +1,37 @@
-<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="0dp"
-    android:layout_marginTop="0dp"
-    android:layout_marginEnd="0dp"
-    android:layout_marginBottom="0dp"
-    app:cardBackgroundColor="#FFFFFF"
-    app:cardCornerRadius="0dp">
-    
-    <RelativeLayout
-        android:layout_width="wrap_content"
-        android:layout_height="55dp"
-        android:padding="1dp">
-    
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:id="@+id/character_item_name_constraint"
-            android:layout_width="120dp"
-            android:layout_height="match_parent">
-        
-            <Spinner
-                android:id="@+id/character_item_name"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#CCF0F4"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
-        </androidx.constraintlayout.widget.ConstraintLayout>
-    
+    android:layout_marginStart="@dimen/screen_margin"
+    android:layout_marginTop="@dimen/space_xs"
+    android:layout_marginEnd="@dimen/screen_margin">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="@dimen/space_sm">
+
+        <Spinner
+            android:id="@+id/character_item_name"
+            style="@style/Widget.Audiobook.Spinner"
+            android:layout_width="124dp"
+            android:layout_height="wrap_content" />
+
         <TextView
             android:id="@+id/character_item_line"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_alignParentLeft="false"
-            android:layout_alignParentRight="false"
-            android:layout_marginStart="2dp"
-            android:layout_marginEnd="0dp"
-            android:layout_toEndOf="@id/character_item_name_constraint"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_sm"
+            android:layout_weight="1"
             android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="3"
-            android:text="Jorum Balnir grunted in amusement. “doubt you’d feel that way if something the size of this foal was coming out of you, lad.”His son Jarim, crouching beside his father and the prince, laughed and so did Arthas, giggling uncontrollably even as hot and soggy foam from Brightmane’s champing mouth dropped onto his leg. laughed and so did Arthas, giggling uncontrollably even as hot and soggy foam from Brightmane’s champing mouth dropped onto his leg."
-            android:textAlignment="viewStart" />
-    </RelativeLayout>
+            android:maxLines="4"
+            android:textAppearance="@style/TextAppearance.Audiobook.Body"
+            tools:text="“Doubt you'd feel that way if something the size of this foal was coming out of you, lad.”" />
 
+    </LinearLayout>
 
-</androidx.cardview.widget.CardView>
+</com.google.android.material.card.MaterialCardView>

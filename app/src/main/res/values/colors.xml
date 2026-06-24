@@ -1,20 +1,87 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
+    <!-- ============================================================
+         Audiobook Canvas — "Indigo" design system  (LIGHT / default)
+         Material 3 color tokens. The dark equivalents live in
+         values-night/colors.xml and use the SAME names, so every
+         layout/theme reference resolves per-configuration.
+         ============================================================ -->
+
+    <!-- Neutrals -->
     <color name="white">#FFFFFFFF</color>
-    <color name="main_nav_bar">#FF0695D8</color>
-    <color name="popup_menu_item">#FF018786</color>
-    <color name="textblock_not_requested">#ACBBC6</color>
-    <color name="textblock_waiting_api">#2196F3</color>
-    <color name="textblock_done">#8BC34A</color>
-    <color name="textblock_not_reviewed">#673AB7</color>
-    <color name="textblock_error">#D1064B</color>
-    <color name="voice_male_background">#99CDF4</color>
-    <color name="voice_female_background">#FFD2F9</color>
-    <color name="voice_general_background">#FFE4D2</color>
+    <color name="black">#FF000000</color>
+
+    <!-- Brand seed -->
+    <color name="brand_indigo">#6366F1</color>
+
+    <!--- Material 3 light scheme -->
+    <color name="md_primary">#4F46E5</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#E2E0FF</color>
+    <color name="md_on_primary_container">#15138B</color>
+
+    <color name="md_secondary">#585A8C</color>
+    <color name="md_on_secondary">#FFFFFF</color>
+    <color name="md_secondary_container">#E2E0F9</color>
+    <color name="md_on_secondary_container">#151634</color>
+
+    <color name="md_tertiary">#006A66</color>
+    <color name="md_on_tertiary">#FFFFFF</color>
+    <color name="md_tertiary_container">#9CF2EA</color>
+    <color name="md_on_tertiary_container">#00201E</color>
+
+    <color name="md_error">#BA1A1A</color>
+    <color name="md_on_error">#FFFFFF</color>
+    <color name="md_error_container">#FFDAD6</color>
+    <color name="md_on_error_container">#410002</color>
+
+    <color name="md_background">#FBFAFF</color>
+    <color name="md_on_background">#1A1B22</color>
+    <color name="md_surface">#FBFAFF</color>
+    <color name="md_on_surface">#1A1B22</color>
+    <color name="md_surface_variant">#E4E1EC</color>
+    <color name="md_on_surface_variant">#46464F</color>
+
+    <color name="md_outline">#787680</color>
+    <color name="md_outline_variant">#C9C5D0</color>
+
+    <!-- Tonal surface containers (used directly by layouts; M3 1.9 lacks the attrs) -->
+    <color name="md_surface_container_lowest">#FFFFFF</color>
+    <color name="md_surface_container_low">#F5F3FC</color>
+    <color name="md_surface_container">#EFEDF7</color>
+    <color name="md_surface_container_high">#E9E7F1</color>
+    <color name="md_surface_container_highest">#E4E1EB</color>
+
+    <color name="md_inverse_surface">#2F303A</color>
+    <color name="md_inverse_on_surface">#F2EFF9</color>
+    <color name="md_scrim">#000000</color>
+
+    <!-- ============================================================
+         App status colors (project & text-block telltales)
+         ============================================================ -->
+    <color name="status_idle">#8A8CA6</color>          <!-- not started / not requested -->
+    <color name="status_in_progress">#EFA426</color>   <!-- started, partway through -->
+    <color name="status_processing">#6366F1</color>    <!-- waiting on the AI -->
+    <color name="status_review">#8B5CF6</color>        <!-- generated, not reviewed -->
+    <color name="status_done">#1FA463</color>          <!-- finished -->
+    <color name="status_error">#E0413E</color>         <!-- error -->
+
+    <!-- Legacy aliases referenced by adapters / drawables (resolve per-config) -->
+    <color name="textblock_not_requested">@color/status_idle</color>
+    <color name="textblock_waiting_api">@color/status_processing</color>
+    <color name="textblock_done">@color/status_done</color>
+    <color name="textblock_not_reviewed">@color/status_review</color>
+    <color name="textblock_error">@color/status_error</color>
+
+    <!-- Legacy theme refs kept pointing at the new palette -->
+    <color name="main_nav_bar">@color/md_surface</color>
+    <color name="popup_menu_item">@color/md_primary</color>
+
+    <!-- ============================================================
+         Voice chip tints — translucent, so they read on both themes
+         (the character name keeps the normal on-surface text color)
+         ============================================================ -->
+    <color name="voice_male_background">#336366F1</color>      <!-- indigo  ~20% -->
+    <color name="voice_female_background">#33EC4899</color>    <!-- pink    ~20% -->
+    <color name="voice_general_background">#3314B8A6</color>   <!-- teal    ~20% -->
 </resources>

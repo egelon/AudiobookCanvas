@@ -106,14 +106,15 @@ public class ProjectListFragment extends Fragment
     
         if(!projectWithMetadataViewModel.hasApiKey())
         {
-            binding.addApiKeyText.setVisibility(View.VISIBLE);
+            binding.apiKeyCard.setVisibility(View.VISIBLE);
             binding.tutorialArrow.setVisibility(View.VISIBLE);
+            binding.emptyState.setVisibility(View.GONE);
             binding.fabAddProject.setVisibility(View.GONE);
             binding.projectsRecyclerView.setVisibility(View.GONE);
         }
         else
         {
-            binding.addApiKeyText.setVisibility(View.GONE);
+            binding.apiKeyCard.setVisibility(View.GONE);
             binding.tutorialArrow.setVisibility(View.GONE);
             binding.fabAddProject.setVisibility(View.VISIBLE);
             binding.projectsRecyclerView.setVisibility(View.VISIBLE);
@@ -148,6 +149,11 @@ public class ProjectListFragment extends Fragment
                         {
                             //update our recycler view
                             projectAdapter.setProjects(projects);
+
+                            //show the empty state when there are no projects yet
+                            boolean isEmpty = (projects == null || projects.isEmpty());
+                            binding.emptyState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+                            binding.projectsRecyclerView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
                         }
                     });
     

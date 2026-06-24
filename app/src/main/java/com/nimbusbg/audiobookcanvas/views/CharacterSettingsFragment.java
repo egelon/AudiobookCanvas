@@ -205,17 +205,17 @@ public class CharacterSettingsFragment extends Fragment
             String friendlyCurrentVoice = voiceNamesMap.get(currentVoice);
             int currentVoiceId = adapter.getPosition(friendlyCurrentVoice);
             voicePicker.setSelection(currentVoiceId);
-            int backgroundColor = itemView.getResources().getColor(R.color.voice_general_background);;
-            if(storyCharacters.get(i).getGender().equals("male"))
+            int chipBackground = R.drawable.chip_voice_general;
+            String gender = storyCharacters.get(i).getGender();
+            if("male".equals(gender))
             {
-                backgroundColor = itemView.getResources().getColor(R.color.voice_male_background);
-                
+                chipBackground = R.drawable.chip_voice_male;
             }
-            else if(storyCharacters.get(i).getGender().equals("female"))
+            else if("female".equals(gender))
             {
-                backgroundColor = itemView.getResources().getColor(R.color.voice_female_background);
+                chipBackground = R.drawable.chip_voice_female;
             }
-            characterName.setBackgroundColor(backgroundColor);
+            characterName.setBackgroundResource(chipBackground);
     
             // Set up the text view
             characterName.setText(storyCharacters.get(i).getName());
