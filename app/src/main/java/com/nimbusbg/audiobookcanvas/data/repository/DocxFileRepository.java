@@ -92,6 +92,16 @@ public class DocxFileRepository extends BaseDocumentRepository
             {
                 inText = true;
             }
+            else if ("tab".equals(localName))
+            {
+                // Tabs carry spacing between runs; collapse to a space so words don't join.
+                out.append(' ');
+            }
+            else if ("br".equals(localName) || "cr".equals(localName))
+            {
+                // Explicit line / page breaks become newlines.
+                out.append('\n');
+            }
         }
 
         @Override

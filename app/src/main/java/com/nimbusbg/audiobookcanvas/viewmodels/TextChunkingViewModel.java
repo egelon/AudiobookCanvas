@@ -7,6 +7,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
@@ -53,10 +54,18 @@ public class TextChunkingViewModel extends AndroidViewModel
     // even though the Room LiveData re-delivers its cached value after rotation.
     private boolean navigatedToProcessing;
     private final GptApiRepository gptApiRepository;
+    // Emits a user-facing message when extraction fails (DRM, scanned/empty, unsupported),
+    // so the chunking screen can show it instead of spinning forever.
+    private final MutableLiveData<String> extractionError = new MutableLiveData<>();
 
     public boolean areTextBlocksInserted()
     {
         return areTextBlocksInserted;
+    }
+
+    public LiveData<String> getExtractionError()
+    {
+        return extractionError;
     }
 
     public boolean hasNavigatedToProcessing()
@@ -134,6 +143,7 @@ public class TextChunkingViewModel extends AndroidViewModel
             {
                 chunkingStarted = false;
                 Log.d("TextChunkingViewModel", "Selected file is DRM-protected and cannot be imported");
+                extractionError.postValue("This file is DRM-protected and can't be imported. Try a DRM-free file.");
             }
 
             @Override
@@ -141,6 +151,9 @@ public class TextChunkingViewModel extends AndroidViewModel
             {
                 chunkingStarted = false;
                 Log.d("TextChunkingViewModel", "Text extraction failed: " + e.getMessage());
+                extractionError.postValue(e.getMessage() != null
+                        ? e.getMessage()
+                        : "This file could not be imported.");
             }
         });
     }

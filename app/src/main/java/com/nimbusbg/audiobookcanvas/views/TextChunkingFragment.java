@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -90,6 +91,18 @@ public class TextChunkingFragment extends Fragment
         
         binding.loadingChunksText.setText(R.string.loading_text_loading_file);
         //load chunks into the database
+
+        textChunkingViewModel.getExtractionError().observe(getViewLifecycleOwner(), message -> {
+            if (message == null || binding == null)
+            {
+                return;
+            }
+            // Extraction failed (DRM, scanned/empty PDF, unsupported file). Show why
+            // instead of spinning forever; the user can press back to pick another file.
+            binding.chunkingProgressBar.setVisibility(View.GONE);
+            binding.loadingChunksText.setText(message);
+            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+        });
         
     
         textChunkingViewModel.getTextBlocksByProjectId(projectId).observe(getViewLifecycleOwner(), new Observer<List<TextBlock>>()
