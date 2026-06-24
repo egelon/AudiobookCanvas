@@ -2,6 +2,8 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 import android.content.Context;
+import android.media.MediaExtractor;
+import android.net.Uri;
 import android.util.Log;
 
 import java.io.File;
@@ -94,7 +96,7 @@ public class AudioMixingRepository
     
     
     
-    public void stitchWavFiles(String audiobookName, List<File> matchingFiles, File outputFile, AudioMixer.ProcessingListener processingListener)
+    public void stitchAudioFiles(String audiobookName, List<File> matchingFiles, File outputFile, AudioMixer.ProcessingListener processingListener)
     {
         try
         {
@@ -104,7 +106,29 @@ public class AudioMixingRepository
             int i = 0;
             for (File file : matchingFiles)
             {
-                AudioInput currentAudio = new GeneralAudioInput(file.getPath());
+                String filePath = file.getPath();
+    
+    /*
+                MediaExtractor extractor = new MediaExtractor();
+                Uri fileUri = Uri.fromFile(new File(filePath));
+                try {
+                    extractor.setDataSource(context, fileUri, null);
+                } catch (IOException e) {
+                    Log.e("Test", "Failed to set data source: " + e.getMessage());
+                }
+                
+                
+     */
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                AudioInput currentAudio = new GeneralAudioInput(filePath);
                 if (i == 0)
                 {
                     //get the metadata of the first file and use that to stitch the others

@@ -127,7 +127,7 @@ public class MediaStorageRepository
     {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, outputFile.getName());
-        values.put(MediaStore.MediaColumns.MIME_TYPE, "audio/x-wav");
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "audio/*");
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + File.separator + relativePath);
         
         Uri uri = context.getContentResolver().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);

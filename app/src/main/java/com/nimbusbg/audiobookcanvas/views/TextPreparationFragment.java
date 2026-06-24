@@ -34,30 +34,41 @@ public class TextPreparationFragment extends Fragment
     String textFileURI;
     ProcessTextFileViewModel processTextFileViewModel;
     final TextBlockAdapter textBlockAdapter = new TextBlockAdapter();
+    // View-lifecycle UI state. Reset on every onCreateView (a fresh fragment view),
+    // which is exactly what we want: a single TTS observer is registered per view.
+    private boolean ttsReady = false;
+    private boolean ttsObserverRegistered = false;
     
     @Override
     public void onCreate(Bundle savedInstanceState)
     {
         super.onCreate(savedInstanceState);
-    
-        Bundle navigateBackBundle = new Bundle();
-        navigateBackBundle.putInt("projectID", getArguments().getInt("projectID"));
-        navigateBackBundle.putBoolean("isNewProject", false);
-        navigateBackBundle.putString("txtFileUri", getArguments().getString("txtFileUri"));
-        
-        if (getArguments() != null)
+
+        // Read arguments once and guard before dereferencing (the previous code
+        // called getArguments().getInt(...) before the null check).
+        Bundle args = getArguments();
+        if (args != null)
         {
-            projectId = getArguments().getInt("projectID");
-            textFileURI = getArguments().getString("txtFileUri");
+            projectId = args.getInt("projectID");
+            textFileURI = args.getString("txtFileUri");
         }
-        
+
+        final Bundle navigateBackBundle = new Bundle();
+        navigateBackBundle.putInt("projectID", projectId);
+        navigateBackBundle.putBoolean("isNewProject", false);
+        navigateBackBundle.putString("txtFileUri", textFileURI);
+
         requireActivity().getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true /* enabled by default */)
         {
             @Override
             public void handleOnBackPressed()
             {
-                Navigation.findNavController(getView()).navigate(R.id.actionBackFromTextProcessing, navigateBackBundle);
+                // Genuine navigation away from the processing screen: cancel the
+                // in-flight requests here. This MUST NOT live in onDestroyView,
+                // which also runs on rotation and would silently abort processing.
+                processTextFileViewModel.stopCharacterRequests();
                 processTextFileViewModel.destroyTTS();
+                Navigation.findNavController(getView()).navigate(R.id.actionBackFromTextProcessing, navigateBackBundle);
             }
         });
     }
@@ -173,7 +184,7 @@ public class TextPreparationFragment extends Fragment
                     // Update your UI here.
                     toggleLoadingBarVisibility(View.GONE);
                     //update the recycler view
-                    //TODO: and here we would start a background worker to query the text blocks in paralel?
+                    //TODO: and here we would start a background worker to query the text blocks in parallel?
     
                     textBlockAdapter.setTextBlocks(textBlockData);
                 }
@@ -188,19 +199,22 @@ public class TextPreparationFragment extends Fragment
         if(loadingBarVisibility == View.GONE)
         {
             binding.textBlocksRecyclerView.setVisibility(View.VISIBLE);
-            
-            // Observe the TTS initialization status
-            processTextFileViewModel.getTtsInitStatus().observe(getViewLifecycleOwner(), isInitialized -> {
-                if (isInitialized)
-                {
-                    binding.enqueueBlocksBtn.setVisibility(View.VISIBLE);
-                }
-                else
-                {
-                    binding.enqueueBlocksBtn.setVisibility(View.GONE);
-                    binding.retryErrorBlocksBtn.setVisibility(View.GONE);
-                }
-            });
+
+            // Register the TTS-init observer exactly once per view lifecycle.
+            // Previously this observe() ran on every Room emission (this method is
+            // called from the data observer), stacking a new observer each time.
+            // It is registered here (after the project data is loaded) so the
+            // ViewModel's getTtsInitStatus() side-effect can safely read the
+            // already-loaded language.
+            if (!ttsObserverRegistered)
+            {
+                ttsObserverRegistered = true;
+                processTextFileViewModel.getTtsInitStatus().observe(getViewLifecycleOwner(), isInitialized -> {
+                    ttsReady = isInitialized != null && isInitialized;
+                    refreshProcessingControls();
+                });
+            }
+            refreshProcessingControls();
         }
         else if(loadingBarVisibility == View.VISIBLE)
         {
@@ -210,11 +224,42 @@ public class TextPreparationFragment extends Fragment
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);
         }
     }
-        
-        @Override
+
+    /**
+     * Derives the processing-control visibility from the ViewModel's processing
+     * state rather than leaving it in whatever state the click handlers left the
+     * (now destroyed) views in. Because the ViewModel survives rotation, this
+     * restores the correct Stop/Enqueue buttons after the view is recreated.
+     */
+    private void refreshProcessingControls()
+    {
+        if (binding == null)
+        {
+            return;
+        }
+        boolean loaded = binding.progressBar.getVisibility() == View.GONE;
+        boolean processing = processTextFileViewModel.isProcessingStarted()
+                || processTextFileViewModel.isErrorRetryStarted();
+        if (processing)
+        {
+            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
+            binding.enqueueBlocksBtn.setVisibility(View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
+        }
+        else
+        {
+            binding.stopProcessingBtn.setVisibility(View.GONE);
+            binding.enqueueBlocksBtn.setVisibility(loaded && ttsReady ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
     public void onDestroyView()
     {
-        processTextFileViewModel.stopCharacterRequests();
+        // Do NOT cancel requests here: onDestroyView runs on every rotation and
+        // the nav-graph-scoped ViewModel is meant to keep the work running.
+        // Cancellation happens on genuine back navigation (the OnBackPressedCallback
+        // in onCreate) and in ProcessTextFileViewModel.onCleared().
         super.onDestroyView();
         binding = null;
     }

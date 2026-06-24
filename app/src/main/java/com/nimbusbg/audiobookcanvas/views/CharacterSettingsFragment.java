@@ -85,13 +85,24 @@ public class CharacterSettingsFragment extends Fragment
                         @Override
                         public void OnInitSuccess()
                         {
+                            // TTS init is asynchronous; if the view was destroyed
+                            // (e.g. a rotation while init was pending) bail out
+                            // instead of touching a null binding / detached fragment.
+                            if (!isAdded() || binding == null)
+                            {
+                                return;
+                            }
                             loadCharacters(metadataWithCharacters.storyCharacters);
                         }
-            
+
                         @Override
                         public void OnInitFailure()
                         {
-                            Toast.makeText(requireActivity(), "Couldn't initialise TTS", Toast.LENGTH_LONG).show();
+                            if (!isAdded())
+                            {
+                                return;
+                            }
+                            Toast.makeText(requireContext(), "Couldn't initialise TTS", Toast.LENGTH_LONG).show();
                         }
                     });
         
@@ -238,8 +249,11 @@ public class CharacterSettingsFragment extends Fragment
     @Override
     public void onDestroyView()
     {
+        // Do NOT destroy TTS here: this ViewModel is scoped to the nav graph and
+        // survives rotation, so tearing the shared TTS engine down on every view
+        // teardown causes churn/races. Teardown happens in the ViewModel's
+        // onCleared() instead.
         super.onDestroyView();
         binding = null;
-        characterSettingsViewModel.destroyTTS();
     }
 }

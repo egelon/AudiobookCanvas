@@ -113,7 +113,7 @@ public class AudiobookRepository
             List<TextBlock> textBlocks = new ArrayList();
             for(int i = 0; i < textChunks.size(); i++)
             {
-                String audioPath = String.valueOf(projectID) + "_textBlock_" + String.valueOf(i) + ".wav";
+                String audioPath = String.valueOf(projectID) + "_textBlock_" + String.valueOf(i) + ".mp3";
                 textBlocks.add(new TextBlock(projectID, audioPath, textChunks.get(i)));
             }
             projectWithTextBlocksDao.insertTextBlocks(textBlocks);

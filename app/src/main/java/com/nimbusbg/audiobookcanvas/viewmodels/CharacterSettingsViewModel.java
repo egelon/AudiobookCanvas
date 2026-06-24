@@ -135,4 +135,14 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     {
         ttsRepository.destroyTTS();
     }
+
+    @Override
+    protected void onCleared()
+    {
+        super.onCleared();
+        // This ViewModel is scoped to the nav graph and survives rotation, so the
+        // TTS engine must be released here (genuine teardown) rather than from the
+        // fragment's onDestroyView, which runs on every configuration change.
+        ttsRepository.destroyTTS();
+    }
 }

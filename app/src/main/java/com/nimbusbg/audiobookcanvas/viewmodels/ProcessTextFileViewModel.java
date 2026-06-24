@@ -138,8 +138,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         });
     }
     
-    public void chunkInputFile(Uri uri, FileOperationListener listener) {
-        fileRepository.GetSanitisedChunks(uri, listener);
+    public void chunkInputFile(String fileContents, FileOperationListener listener) {
+        fileRepository.GetSanitisedChunks(fileContents, listener);
     }
     
     public LiveData<ProjectWithTextBlocks> getProjectWithTextBlocks()
@@ -337,6 +337,16 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         ttsInitStatus.postValue(false);
         ttsRepository.destroyTTS();
     }
-    
+
+    @Override
+    protected void onCleared()
+    {
+        super.onCleared();
+        // The nav-graph-scoped ViewModel is cleared only on genuine teardown
+        // (never on rotation). Release any in-flight GPT requests here instead of
+        // from the fragment's onDestroyView, which fires on every rotation.
+        gptApiRepository.stopQueuedRequests();
+    }
+
 }
 

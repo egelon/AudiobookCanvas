@@ -1,19 +1,10 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
-import android.content.ContentResolver;
-import android.net.Uri;
-import android.util.Log;
 
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileSampleListener;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
@@ -25,7 +16,6 @@ import java.util.stream.Collectors;
 public class TextFileRepository
 {
     private volatile boolean isCancelled = false;
-    ContentResolver contentResolver;
     ArrayList<String> textChunks;
     private int maxChunkSize;
     
@@ -35,7 +25,6 @@ public class TextFileRepository
     
     public TextFileRepository(Application application)
     {
-        this.contentResolver = application.getApplicationContext().getContentResolver();
         maxChunkSize = 2500;
     }
     
@@ -57,43 +46,6 @@ public class TextFileRepository
     public void setMaxChunkSize(int maxChunkSize)
     {
         this.maxChunkSize = maxChunkSize;
-    }
-    
-    private String readFileContent(Uri uri) throws IOException
-    {
-        InputStream inputStream = contentResolver.openInputStream(uri);
-        BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream));
-        StringBuilder stringBuilder = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null)
-        {
-            stringBuilder.append(line);
-        }
-        reader.close();
-        inputStream.close();
-        return stringBuilder.toString();
-    }
-    
-    
-    private String readFile(Uri uri, Charset encoding) throws IOException
-    {
-        //byte[] encoded = Files.readAllBytes(Paths.get(uri.getPath()));
-        //return new String(encoded, encoding);
-    
-        InputStream inputStream = contentResolver.openInputStream(uri);
-        ByteArrayOutputStream byteBuffer = new ByteArrayOutputStream();
-        int byteRead;
-    
-        // Read the file byte by byte
-        while ((byteRead = inputStream.read()) != -1) {
-            byteBuffer.write(byteRead);
-        }
-    
-        inputStream.close();
-    
-        // Convert byte array to string using UTF-8 encoding
-        byte[] byteArray = byteBuffer.toByteArray();
-        return new String(byteArray, encoding); // Manually specify UTF-8 encoding
     }
     
     // Function to process text and extract direct speech and narration
@@ -235,49 +187,23 @@ public class TextFileRepository
     
     
     
-    private String getTextStartSample(Uri uri, int sampleLength) throws IOException
+    private String getTextStartSample(String fileContents, int sampleLength)
     {
-        InputStream inputStream = contentResolver.openInputStream(uri);
-        BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream));
-        StringBuilder stringBuilder = new StringBuilder();
-        int totalCharsRead = 0;
-        char[] buffer = new char[500]; // Buffer size can be adjusted
-        int charsRead;
-    
-        while ((charsRead = reader.read(buffer)) != -1)
+        if (fileContents.length() <= sampleLength)
         {
-            if (totalCharsRead + charsRead > sampleLength)
-            {
-                int remainingChars = sampleLength - totalCharsRead;
-                stringBuilder.append(buffer, 0, remainingChars);
-                break;
-            }
-            else
-            {
-                stringBuilder.append(buffer, 0, charsRead);
-                totalCharsRead += charsRead;
-            }
+            return fileContents;
         }
-    
-        reader.close();
-        inputStream.close();
-        return stringBuilder.toString();
+        return fileContents.substring(0, sampleLength);
     }
-    
-    public void getTextStartSample(Uri uri, FileSampleListener listener)
+
+    public void getTextStartSample(String fileContents, FileSampleListener listener)
     {
         fileOperationExecutor.execute(() -> {
-            String textSample;
-            try {
-                textSample = getTextStartSample(uri, maxChunkSize);
-                listener.OnSampleLoaded(textSample);
-            } catch (IOException e) {
-                Log.e("Error", e.getMessage());
-            }
+            listener.OnSampleLoaded(getTextStartSample(fileContents, maxChunkSize));
         });
     }
-    
-    
+
+
     private ArrayList<String> chunkFileData(String fileData) {
         ArrayList<String> textChunks = new ArrayList<>();
         StringBuilder currentChunk = new StringBuilder();  // Holds the current chunk being built
@@ -452,77 +378,47 @@ public class TextFileRepository
  
     
     
-    public void GetSanitisedChunks(Uri uri, FileOperationListener listener)
+    public void GetSanitisedChunks(String fileContents, FileOperationListener listener)
     {
         fileOperationExecutor.execute(() -> {
-            String fileContents;
-            try {
-                fileContents = readFile(uri, Charset.forName("UTF-8"));
-                listener.OnFileLoaded(fileContents);
-    
-    
-                ArrayList<String> segments = processText(fileContents, dialogueStartChar, dialogueEndChar);
-                StringBuilder stringBuilder = new StringBuilder();
-                textChunks = new ArrayList<String>();
-                int currentChunkSize = 0;
-                for (String s : segments)
-                {
-                    if(currentChunkSize < maxChunkSize)
-                    {
-                        currentChunkSize += s.length() + 1;
-                        stringBuilder.append(s).append("\n");
-                    }
-                    else
-                    {
-                        // Remove the last unnecessary newline character if needed
-                        if (stringBuilder.length() > 0)
-                        {
-                            stringBuilder.setLength(stringBuilder.length() - 1); // Removes the last '\n'
-                        }
-                        textChunks.add(stringBuilder.toString());
-                        stringBuilder.delete(0, stringBuilder.length());
-                        currentChunkSize = 0;
-                    }
-                }
-                textChunks.add(stringBuilder.toString());
-                
-                
-                /*
-                textChunks = chunkFileData(sanitiseFileContents(fileContents));
-                for (int i=0; i < textChunks.size(); i++)
-                {
-                    ArrayList<String> segments = processText(textChunks.get(i), dialogueStartChar, dialogueEndChar);
-    
-                    StringBuilder stringBuilder = new StringBuilder();
-                    for (String s : segments) {
-                        stringBuilder.append(s).append("\n");
-                    }
+            listener.OnFileLoaded(fileContents);
 
-                    // Remove the last unnecessary newline character if needed
-                    if (stringBuilder.length() > 0) {
-                        stringBuilder.setLength(stringBuilder.length() - 1); // Removes the last '\n'
-                    }
-    
-                    String sanitisedChunk = stringBuilder.toString();
-                    textChunks.set(i, sanitisedChunk);
-                }
-                */
-                
-                if(isCancelled)
+            ArrayList<String> segments = processText(fileContents, dialogueStartChar, dialogueEndChar);
+            StringBuilder stringBuilder = new StringBuilder();
+            textChunks = new ArrayList<String>();
+            int currentChunkSize = 0;
+            for (String s : segments)
+            {
+                if (currentChunkSize < maxChunkSize)
                 {
-                    listener.OnChunkingStopped();
+                    currentChunkSize += s.length() + 1;
+                    stringBuilder.append(s).append("\n");
                 }
                 else
                 {
-                    listener.OnFileChunked(textChunks);
+                    if (stringBuilder.length() > 0)
+                    {
+                        stringBuilder.setLength(stringBuilder.length() - 1);
+                    }
+                    textChunks.add(stringBuilder.toString());
+                    stringBuilder.delete(0, stringBuilder.length());
+                    currentChunkSize = 0;
                 }
-                isCancelled = false;
-            } catch (IOException e) {
-                Log.e("Error", e.getMessage());
             }
+            textChunks.add(stringBuilder.toString());
+
+            if (isCancelled)
+            {
+                listener.OnChunkingStopped();
+            }
+            else
+            {
+                listener.OnFileChunked(textChunks);
+            }
+            isCancelled = false;
         });
     }
-    
+
     public char getDialogueStartChar()
     {
         return dialogueStartChar;

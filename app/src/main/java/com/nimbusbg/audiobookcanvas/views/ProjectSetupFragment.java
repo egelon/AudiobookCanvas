@@ -16,6 +16,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavController;
 import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
 
@@ -26,6 +27,7 @@ import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.Objects;
 
 public class ProjectSetupFragment extends Fragment
 {
@@ -97,10 +99,26 @@ public class ProjectSetupFragment extends Fragment
     
     private void deleteProject()
     {
+        if (getArguments() == null)
+        {
+            return;
+        }
         int projectID = getArguments().getInt("projectID");
-        projectWithMetadataViewModel.deleteProjectWithMetadataById(projectID,
-                () -> requireActivity().runOnUiThread(
-                        () -> Navigation.findNavController(getView()).navigate(R.id.actionBackToProjectList)));
+        // Capture the NavController while the view is attached; the delete completes
+        // on a background executor and the view may be gone (e.g. rotation) by then.
+        final NavController navController = NavHostFragment.findNavController(this);
+        projectWithMetadataViewModel.deleteProjectWithMetadataById(projectID, () -> {
+            if (!isAdded())
+            {
+                return;
+            }
+            requireActivity().runOnUiThread(() -> {
+                if (isAdded() && getView() != null)
+                {
+                    navController.navigate(R.id.actionBackToProjectList);
+                }
+            });
+        });
     }
     
     public void onViewCreated(@NonNull View view, Bundle savedInstanceState)
@@ -138,19 +156,19 @@ public class ProjectSetupFragment extends Fragment
             }
         });
         
+        // Note: the change-detection baselines (last*) are captured inside
+        // loadSelectedProject()'s observer once the project data has actually been
+        // loaded. Capturing them here would read the still-empty EditTexts, because
+        // the Room LiveData delivers asynchronously after this method returns.
         loadSelectedProject();
-        lastProjName = binding.projName.getText().toString();
-        lastBookName = binding.bookName.getText().toString();
-        lastAuthorName = binding.authorName.getText().toString();
-        lastDescriptionText = binding.descriptionText.getText().toString();
     }
     
     private void updateCurrentProject()
     {
-        if(lastProjName != binding.projName.getText().toString() ||
-        lastAuthorName != binding.authorName.getText().toString() ||
-        lastBookName != binding.bookName.getText().toString() ||
-        lastDescriptionText != binding.descriptionText.getText().toString())
+        if(!Objects.equals(lastProjName, binding.projName.getText().toString()) ||
+        !Objects.equals(lastAuthorName, binding.authorName.getText().toString()) ||
+        !Objects.equals(lastBookName, binding.bookName.getText().toString()) ||
+        !Objects.equals(lastDescriptionText, binding.descriptionText.getText().toString()))
         {
             int projectID = getArguments().getInt("projectID");
             projectWithMetadataViewModel.updateProjectWithMetadata(projectID,
@@ -178,6 +196,14 @@ public class ProjectSetupFragment extends Fragment
                     binding.authorName.setText(projectData.audiobookData.getAuthor());
                     binding.descriptionText.setText(projectData.audiobookData.getDescription());
                     binding.textFilePath.setText(projectData.project.getInputFilePath());
+
+                    // Capture the change-detection baseline from the persisted values
+                    // (now that the fields are populated). The Save action compares the
+                    // current EditText contents against these with Objects.equals.
+                    lastProjName = projectData.project.getProjectName();
+                    lastBookName = projectData.audiobookData.getBookTitle();
+                    lastAuthorName = projectData.audiobookData.getAuthor();
+                    lastDescriptionText = projectData.audiobookData.getDescription();
     
                     int lastBlockID = projectData.project.getLastProcessedBlockId();
                     binding.lastProcessedBlock.setText(String.valueOf(lastBlockID));

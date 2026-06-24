@@ -13,7 +13,9 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 
@@ -37,8 +39,11 @@ public class CharacterLinesFragment extends Fragment
     private int projectId;
     
     private CharacterLinesViewModel characterLinesViewModel;
-    
+
     private List<String> storyCharacterNames;
+    // Guards against re-registering the (nested) TTS observer on every emission
+    // of the project-metadata LiveData. Reset per view, so rotation re-arms it.
+    private boolean ttsObserverRegistered = false;
     
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState)
@@ -86,13 +91,13 @@ public class CharacterLinesFragment extends Fragment
                                                                 @Override
                                                                 public void onProgress(double progress)
                                                                 {
-                                                                    binding.generateAudioProgressBar.setProgress((int) (progress * 10000));
+                                                                    updateProgressBar((int) (progress * 10000), null);
                                                                 }
-            
+
                                                                 @Override
                                                                 public void onEnd()
                                                                 {
-                                                                    binding.generateAudioProgressBar.setProgress(10000);
+                                                                    updateProgressBar(10000, null);
                                                                 }
                                                             });
                                                         }
@@ -106,21 +111,31 @@ public class CharacterLinesFragment extends Fragment
             @Override
             public void onChanged(ProjectWithMetadata projectWithMetadata)
             {
-                    characterLinesViewModel.getTtsInitStatus().observe(getViewLifecycleOwner(), isInitialized -> {
-                    if (isInitialized)
+                // Register the TTS-init observer exactly once, and only after the
+                // project metadata is available (the ViewModel needs the loaded
+                // language to start TTS). Registering it inside this onChanged
+                // unconditionally previously added a new observer on every
+                // emission, multiplying the loadAllCharacters() pipeline.
+                if (projectWithMetadata == null || ttsObserverRegistered)
+                {
+                    return;
+                }
+                ttsObserverRegistered = true;
+                characterLinesViewModel.getTtsInitStatus().observe(getViewLifecycleOwner(), isInitialized -> {
+                    Log.d("CharacterLinesFragment", "getTtsInitStatus: " + isInitialized);
+                    if (Boolean.TRUE.equals(isInitialized))
                     {
-                        Log.d("CharacterLinesFragment", "getTtsInitStatus: " + isInitialized);
                         loadAllCharacters();
-                    }
-                    else
-                    {
-                        Log.d("CharacterLinesFragment", "getTtsInitStatus: " + isInitialized);
                     }
                 });
             }
         });
         
         characterLinesViewModel.getProcessedUtterances().observe(getViewLifecycleOwner(), processedUtterances ->{
+            if (binding == null)
+            {
+                return;
+            }
             int numCharacterLines = characterLinesViewModel.getNumCharacterLines();
             float progress = 0.0f;
             if(processedUtterances == numCharacterLines && numCharacterLines > 0)
@@ -131,28 +146,17 @@ public class CharacterLinesFragment extends Fragment
                     @Override
                     public void onProgress(double progress)
                     {
+                        // Runs on the audio-mixer background thread; the ViewModel
+                        // (and thus this mixing job) survives rotation, so marshal
+                        // to the UI thread and bail if the view is gone.
                         Log.d("CharacterLinesViewModel", "combineVoices progress: " + progress);
-    
-    
-    
-                        requireActivity().runOnUiThread(new Runnable()
-                        {
-                            @Override
-                            public void run()
-                            {
-                                binding.generateAudioProgressBar.setBackgroundColor(getResources().getColor(R.color.textblock_waiting_api));
-                                binding.generateAudioProgressBar.setProgress((int) (progress * 10000));
-                            }
-                        });
-                        
-                        
+                        updateProgressBar((int) (progress * 10000), R.color.textblock_waiting_api);
                     }
-    
+
                     @Override
                     public void onEnd()
                     {
-                        binding.generateAudioProgressBar.setProgress(10000);
-                        binding.generateAudioProgressBar.setBackgroundColor(getResources().getColor(R.color.textblock_done));
+                        updateProgressBar(10000, R.color.textblock_done);
                         characterLinesViewModel.setCurrentTextblockDone();
                     }
                 });
@@ -172,6 +176,10 @@ public class CharacterLinesFragment extends Fragment
         });
         
         characterLinesViewModel.getWavFilesStitched().observe(getViewLifecycleOwner(), areFilesStitched -> {
+            if (binding == null)
+            {
+                return;
+            }
             if(areFilesStitched)
             {
                 Log.d("CharacterLinesFragment", "areFilesStitched: " + areFilesStitched);
@@ -180,14 +188,13 @@ public class CharacterLinesFragment extends Fragment
                     @Override
                     public void onProgress(double progress)
                     {
-                        binding.generateAudioProgressBar.setProgress((int) (progress * 10000));
+                        updateProgressBar((int) (progress * 10000), null);
                     }
-    
+
                     @Override
                     public void onEnd()
                     {
-                        binding.generateAudioProgressBar.setProgress(10000);
-                        binding.generateAudioProgressBar.setBackgroundColor(getResources().getColor(R.color.textblock_done));
+                        updateProgressBar(10000, R.color.textblock_done);
                         characterLinesViewModel.setCurrentTextblockDone();
                     }
                 });
@@ -209,11 +216,15 @@ public class CharacterLinesFragment extends Fragment
             {
                 if(storyCharacters != null)
                 {
+                    // Rebuild from scratch: this Room LiveData can re-emit, and
+                    // appending without clearing duplicated every name in the
+                    // character spinners.
+                    storyCharacterNames.clear();
                     for (StoryCharacter storyCharacter : storyCharacters)
                     {
                         storyCharacterNames.add(storyCharacter.getName());
                     }
-    
+
                     loadCharacterLines();
                 }
             }
@@ -289,6 +300,37 @@ public class CharacterLinesFragment extends Fragment
         }
     }
     
+    /**
+     * Safely updates the generate-audio progress bar from a (possibly background)
+     * mixing callback. The audio mixing lives in the ViewModel, which survives
+     * rotation, so these callbacks can fire after the view is destroyed: getActivity()
+     * returns null for a detached fragment (no-op), and the binding null-check guards
+     * the brief window before the new view exists. Colors are resolved via
+     * ContextCompat instead of getResources() on a possibly-detached fragment.
+     *
+     * @param progressValue progress in the 0..10000 range
+     * @param colorRes      optional background color resource, or null to leave it unchanged
+     */
+    private void updateProgressBar(int progressValue, Integer colorRes)
+    {
+        FragmentActivity activity = getActivity();
+        if (activity == null)
+        {
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            if (binding == null)
+            {
+                return;
+            }
+            if (colorRes != null)
+            {
+                binding.generateAudioProgressBar.setBackgroundColor(ContextCompat.getColor(activity, colorRes));
+            }
+            binding.generateAudioProgressBar.setProgress(progressValue);
+        });
+    }
+
     @Override
     public void onDestroyView()
     {
