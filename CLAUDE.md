@@ -1,0 +1,65 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Architecture reference — load this before reasoning about the app's architecture
+
+**Whenever you need to reference, explain, or change anything that depends on the app's architecture, first load the architecture index — [`docs/architecture/index.md`](docs/architecture/index.md) — then follow the link to the relevant document and read that file before relying on it.** The index is the map; each linked document is the authoritative, source-grounded deep dive (file/line references, Mermaid diagrams, and known gotchas) for one layer or concern:
+
+- [System Overview & Pipeline](docs/architecture/overview.md) · [Presentation Layer](docs/architecture/presentation-layer.md) · [ViewModel Layer](docs/architecture/viewmodel-layer.md) · [Repository Layer](docs/architecture/repository-layer.md)
+- [Data Persistence (Room)](docs/architecture/data-persistence.md) · [Network Layer (OpenAI)](docs/architecture/network-layer.md) · [Audio Pipeline](docs/architecture/audio-pipeline.md) · [Concurrency & Async Model](docs/architecture/concurrency-and-async.md) · [Build, Config & Tooling](docs/architecture/build-and-tooling.md)
+
+The `## Architecture` summary below is a quick orientation only — defer to the docs for detail, and keep them in sync when the architecture changes.
+
+## What this is
+
+Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns a plain-text book into a multi-voice audiobook. The pipeline: import a `.txt` file → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via a fine-tuned GPT model) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-block audiobook page → optionally mix in background music.
+
+Despite the `org.jetbrains.kotlin.android` plugin being applied, **all source is Java** (Java 11 source level).
+
+## Build & run
+
+The `java` on PATH is JDK 1.8 and is too old for this Gradle. Use the JDK 21 bundled with Android Studio. From the repo root (Git Bash):
+
+```bash
+JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:compileDebugJavaWithJavac --console=plain   # fast Java-only validation (~14s warm)
+JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=plain                     # full debug APK
+```
+
+- Android SDK lives at `F:\Programs\Android_SDK`, configured in `local.properties` (`sdk.dir`, not in VCS).
+- Gradle wrapper 8.9, AGP 8.6.0, `compileSdk 35`, `minSdk 29`, `targetSdk 33`. (AGP must stay ≥ 8.6.0 — required by `compileSdk 35` and by the `navigation`/`lifecycle` deps.)
+- Tests: `junit` (unit, `test/`) and Espresso/AndroidX (instrumented, `androidTest/`) are wired in but there are essentially no tests yet. Single instrumented test: `./gradlew :app:connectedDebugAndroidTest --tests <ClassName>`.
+
+## Runtime configuration
+
+The user's **OpenAI API key** is read from `SharedPreferences` (`openai_API_key`), set via the in-app Settings screen — there is no key in source. OpenAI endpoints and the user-facing prompts/strings live in `app/src/main/res/values/strings.xml` (`openai_completions_endpoint`, `openai_speech_endpoint`). The NER and language-detection model IDs are hardcoded in `GptApiRepository` (a fine-tuned `ft:gpt-4o-...` model for NER, `gpt-4o-2024-08-06` for language).
+
+## Architecture
+
+> **This is a summary.** The authoritative per-layer deep dives live in [`docs/architecture/`](docs/architecture/index.md) — load the index and follow the relevant link before relying on architectural detail.
+
+MVVM with Android Architecture Components. Layers under `com.nimbusbg.audiobookcanvas`:
+
+- **`views/`** — `MainActivity` (single activity) + Fragments driven by the Navigation component (`res/navigation/nav_graph.xml`). Screen flow: `ProjectListFragment` → `NewProjectFragment` → `TextChunkingFragment` → `TextPreparationFragment` → `CharacterLinesFragment`; `ProjectSetupFragment` and `CharacterSettingsFragment` branch off for editing an existing project's metadata and per-character voices.
+- **`viewmodels/`** + **`viewmodelfactories/`** — each non-trivial Fragment has an `AndroidViewModel` constructed by a matching factory (factories exist because the ViewModels take constructor args like `textblockId`/`projectId`). ViewModels own the repositories and orchestrate the async work. `CharacterLinesViewModel` is the heart of the audio-generation pipeline.
+- **`data/repository/`** — the real logic lives here:
+  - `AudiobookRepository` — single facade over all Room DAOs; every DB write runs on `AudiobookProjectDatabase.databaseWriteExecutor` and reports back through a listener.
+  - `TextFileRepository` — reads the uploaded file as raw bytes (UTF-8) to preserve line endings, splits it into speech/narration segments (`processText`), and combines segments into `maxChunkSize`-bounded chunks. Note the dual strategy keyed on whether `dialogueStartChar == dialogueEndChar` (e.g. English quotes `“ ”` vs. Bulgarian em-dash `—`). There is dead/experimental chunking code (`chunkFileData`, `sanitiseChunk`) kept around — prefer `GetSanitisedChunks` / `processText`.
+  - `GptApiRepository` — builds and enqueues OpenAI requests (NER completion, language ID, TTS speech) via `OkHttpSingleton`. Responses come back through `ApiResponseListener`.
+  - `TtsRepository` — on-device Android `TextToSpeech` path: filters voices to the book's `Locale`, synthesizes a line to a `.wav` file. **Network (OpenAI) TTS is currently the active path** in `CharacterLinesViewModel.recordNetworkVoiceCharacterLine`; the on-device `recordCharacterLine` path is commented out.
+  - `AudioMixingRepository` — wraps the `android_audio_mixer` (JitPack) library: `stitchWavFiles` concatenates per-line WAVs sequentially into a block's audio; `addBackgroundMusic` mixes a track in parallel at a given volume. Background music is currently a bundled `R.raw.enchanted_duel` at 20%.
+  - `MediaStorageRepository` — file/folder management in app external storage and moving finished audio to the Music directory.
+- **`data/local/`** — Room. `AudiobookProjectDatabase` (`version = 1`, `fallbackToDestructiveMigration` — schema changes wipe data, no migrations written yet). Entities: `AudiobookProject`, `AppInfo`, `AudiobookData` (holds the detected language ISO code), `StoryCharacter`, `CharacterLine`, `TextBlock`, `MusicTrack`, `EditHistory`. `relations/` holds Room `@Relation` POJOs (e.g. `ProjectWithMetadata`, `TextBlockWithData`, `MetadataWithCharacters`) and the DAOs are split per-relation. A `TextBlock`'s lifecycle is tracked by the `BlockState` enum (`NOT_REQUESTED → WAITING_RESPONSE → NOT_REVIEWED → REVIEWED`, plus `ERROR`).
+- **`data/network/`** — Gson POJOs for OpenAI chat/TTS requests & responses, including the strict JSON-Schema response-format objects (`CharacterLinesResponseSchema`, `TextLanguageResponseSchema`, `LineProperties`, etc.) that force structured output from the model.
+- **`data/listeners/`** — callback interfaces used to bridge background executors / OkHttp callbacks back to ViewModels (there is no RxJava/coroutines; concurrency is raw `ExecutorService` + listeners + `LiveData.postValue`).
+- **`data/singletons/`** — `OkHttpSingleton`, `TtsSingleton` (process-wide shared clients).
+
+### Key cross-cutting conventions
+
+- **Async model:** repositories never block the caller. They run on a repository-owned `ExecutorService` (or OkHttp's dispatcher) and deliver results via a listener interface; ViewModels turn those into `LiveData`/`MutableLiveData` with `postValue`. Follow this pattern rather than introducing coroutines.
+- **Language drives everything:** the detected ISO code (e.g. `en_US`, `bg_BG`) selects the dialogue start/end characters for chunking, the locale for on-device TTS voice filtering, and is stored on `AudiobookData`. `MetadataWithCharacters` exists specifically so character queries also carry the language code.
+- **Per-line file naming:** audio file paths are derived deterministically from `projectID` / textblock id / line start index (e.g. `<projectID>_textBlock_<i>.wav`), so stitching just globs matching files for an id.
+
+## Other tooling in the repo
+
+`.bmad-core/`, `AGENTS.md`, `.cursor/rules/`, and `web-bundles/` are the BMAD-METHOD agent framework (for Codex/Cursor) — they are not part of the app and are auto-generated; don't hand-edit `AGENTS.md`.
