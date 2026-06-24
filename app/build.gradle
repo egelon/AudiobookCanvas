@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace 'com.nimbusbg.audiobookcanvas'
-    compileSdk 33
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.nimbusbg.audiobookcanvas"
@@ -42,6 +42,8 @@ dependencies {
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
     implementation 'androidx.lifecycle:lifecycle-livedata-ktx:2.6.1'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.1'
+    implementation 'androidx.navigation:navigation-fragment-ktx:2.9.8'
+    implementation 'androidx.navigation:navigation-ui-ktx:2.9.8'
     def lifecycle_version = "2.6.1"
     def arch_version = "2.2.0"
     def room_version = "2.5.1"
