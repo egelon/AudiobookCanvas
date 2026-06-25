@@ -70,4 +70,10 @@ public interface ProjectWithMetadataDao
     @Transaction
     @Query("Select * FROM audiobookData WHERE project_id =:id")
     LiveData<AudiobookData> getMetadataByProjectId(int id);
+
+    @Query("UPDATE audiobookProject SET roster_frozen = :rosterFrozen, last_modified = :modifiedTimestamp WHERE id = :project_id")
+    void updateRosterFrozenById(int project_id, int rosterFrozen, long modifiedTimestamp);
+
+    @Query("SELECT roster_frozen FROM audiobookProject WHERE id = :projectId LIMIT 1")
+    int getRosterFrozenSync(int projectId);
 }

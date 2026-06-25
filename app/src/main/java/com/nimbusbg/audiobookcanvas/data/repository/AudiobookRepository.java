@@ -24,6 +24,8 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.data.listeners.RosterListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.RosterFrozenListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.SweepPersistedListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.VoiceNameProvider;
 import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
@@ -275,6 +277,83 @@ public class AudiobookRepository
 
             List<Long> insertedLines = projectWithTextBlocksDao.setCharacterLines(lines);
             onInsertListener.onInsert(insertedLines);
+        });
+    }
+
+    // Pass-1 cast persistence. Reuses the EXACT/case-insensitive resolveCanonical path
+    // (alias-or-name -> else mint + voice). Ensures a Narrator canonical exists. No fuzzy/LLM merge.
+    public void runRosterSweep(int projectId,
+                               GptCompletion sweepResult,
+                               VoiceNameProvider voiceProvider,
+                               SweepPersistedListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                HashMap<String, String> resolved = new HashMap<>();
+
+                // Always ensure a canonical Narrator exists for the project.
+                resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider);
+
+                if (sweepResult != null && sweepResult.getCharacters() != null)
+                {
+                    for (GptCharacter c : sweepResult.getCharacters())
+                    {
+                        if (c == null || c.getCharacter() == null) { continue; }
+                        String surface = c.getCharacter().trim();
+                        if (surface.isEmpty()) { continue; }
+                        if (surface.equalsIgnoreCase("Narrator")) { continue; }
+                        String gender = (c.getGender() == null || c.getGender().isEmpty())
+                                ? "unknown" : c.getGender();
+                        resolveCanonical(projectId, surface, gender, resolved, voiceProvider);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                android.util.Log.e("AudiobookRepository", "runRosterSweep persist error", e);
+            }
+            finally
+            {
+                // ALWAYS signal completion so the Pass-1 sweep barrier can never deadlock.
+                if (listener != null) { listener.onSweepPersisted(); }
+            }
+        });
+    }
+
+    public void freezeRoster(int projectId, RosterFrozenListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                projectWithMetadataDao.updateRosterFrozenById(projectId, 1, System.currentTimeMillis());
+            }
+            catch (Exception e)
+            {
+                android.util.Log.e("AudiobookRepository", "freezeRoster error", e);
+            }
+            finally
+            {
+                // ALWAYS signal so Pass 2 is never blocked from starting.
+                if (listener != null) { listener.onRosterFrozen(true); }
+            }
+        });
+    }
+
+    public void isRosterFrozen(int projectId, RosterFrozenListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            boolean frozen = false;
+            try
+            {
+                frozen = projectWithMetadataDao.getRosterFrozenSync(projectId) == 1;
+            }
+            catch (Exception e)
+            {
+                // Default to "not frozen" -> safe re-sweep, and never hang startProcessing().
+                android.util.Log.e("AudiobookRepository", "isRosterFrozen error", e);
+            }
+            if (listener != null) { listener.onRosterFrozen(frozen); }
         });
     }
 

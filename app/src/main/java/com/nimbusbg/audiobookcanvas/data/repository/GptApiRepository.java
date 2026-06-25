@@ -16,6 +16,7 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.network.GptResponseFormat;
 import com.nimbusbg.audiobookcanvas.data.network.MergeAdjudicationResponseSchema;
+import com.nimbusbg.audiobookcanvas.data.network.RosterSweepResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptTextToSpeechRequest;
 import com.nimbusbg.audiobookcanvas.data.network.TextLanguageResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.singletons.OkHttpSingleton;
@@ -174,6 +175,37 @@ public class GptApiRepository
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
     }
     
+    // Pass-1 "sweep": lightweight, attribution-free extraction of the DISTINCT character
+    // mentions in one fragment as {character, gender}. No roster, no preceding context,
+    // no per-line work. Result parses into GptCompletion.characters[] (characterLines stays null).
+    public void sweepMentions(String blockText, String tag, ApiResponseListener responseListener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new RosterSweepResponseSchema().getSchema()));
+
+        String sweepPrompt = "You are a character-extraction service for a novel. " +
+                "List EVERY distinct character that appears or is mentioned in the following text fragment. " +
+                "Do NOT attribute lines, do NOT copy any text, do NOT analyse the fragment line by line. " +
+                "Return each character only once, using the clearest name or descriptor used for them in the fragment. " +
+                "For each character infer a gender from context. " +
+                "Never include the Narrator and never include narration as a character. " +
+                "Respond with well-formed JSON: an object with a 'characters' array; each element has a " +
+                "'character' (the name) and a 'gender' (one of male, female, unknown).";
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", sweepPrompt));
+        messages.add(new GptChatMessage("user", blockText));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        requestBody.setMax_completion_tokens(4000);
+
+        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
+        Gson gson = new Gson();
+        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+    }
+
     public void adjudicateMergeCluster(String clusterData, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = new GptChatRequest();

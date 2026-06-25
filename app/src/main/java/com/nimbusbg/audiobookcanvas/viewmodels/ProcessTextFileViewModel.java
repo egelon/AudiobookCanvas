@@ -15,7 +15,9 @@ import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.RosterFrozenListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.RosterListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.SweepPersistedListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.VoiceNameProvider;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
@@ -50,6 +52,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private boolean isErrorRetryStarted;
     private ArrayList<String> voices;
     private ArrayList<TextBlockWithData> textBlocks;
+    private final int projectId;
+    private int pass1SweepsInitiated = 0;
+    private int pass1SweepsCompleted = 0;
+    private final MutableLiveData<Boolean> buildingCastStatus = new MutableLiveData<>(false);
     
     private LiveData<ProjectWithTextBlocks> currentProjectWithTextBlocks;
     private MutableLiveData<Boolean> ttsInitStatus = new MutableLiveData<>();
@@ -101,7 +107,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     public ProcessTextFileViewModel(@NonNull Application application, int proj_id)
     {
         super(application);
-    
+        this.projectId = proj_id;
+
         databaseRepository = new AudiobookRepository(application);
         fileRepository = new TextFileRepository(application);
         gptApiRepository = new GptApiRepository(application);
@@ -146,7 +153,154 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     {
         return currentProjectWithTextBlocks;
     }
-    
+
+    public LiveData<Boolean> getBuildingCastStatus()
+    {
+        return buildingCastStatus;
+    }
+
+    // U2 single entry point. roster_frozen == 0 -> Pass 1 (sweep+freeze) then Pass 2.
+    // roster_frozen == 1 (resume) -> straight to the existing Pass-2 attribute loop.
+    public void startProcessing()
+    {
+        isProcessingStarted = true;
+        databaseRepository.isRosterFrozen(projectId, new RosterFrozenListener()
+        {
+            @Override
+            public void onRosterFrozen(boolean frozen)
+            {
+                if (frozen)
+                {
+                    fetchCharactersForUnprocessedTextBlocks();   // Pass 2 (unchanged)
+                }
+                else
+                {
+                    performPass1SweepForUnprocessedBlocks();     // Pass 1
+                }
+            }
+        });
+    }
+
+    private void performPass1SweepForUnprocessedBlocks()
+    {
+        List<TextBlock> toSweep = new ArrayList<>();
+        ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
+        if (data != null && data.textBlocks != null)
+        {
+            for (TextBlock b : data.textBlocks)
+            {
+                if (b.getState() == BlockState.NOT_REQUESTED)
+                {
+                    toSweep.add(b);
+                }
+            }
+        }
+
+        synchronized (this)
+        {
+            pass1SweepsCompleted = 0;
+            pass1SweepsInitiated = toSweep.size();
+        }
+
+        if (toSweep.isEmpty())
+        {
+            // Nothing to sweep -> freeze and fall through to the (no-op) Pass-2 loop.
+            freezeRosterThenStartPass2();
+            return;
+        }
+
+        buildingCastStatus.postValue(true);
+        for (TextBlock b : toSweep)
+        {
+            performPass1Sweep(b, "SWEEP_" + b.getId());
+        }
+    }
+
+    private void performPass1Sweep(TextBlock textBlock, String tag)
+    {
+        gptApiRepository.sweepMentions(textBlock.getText(), tag, new ApiResponseListener()
+        {
+            @Override
+            public void OnResponse(@NonNull Call call, @NonNull Response response)
+            {
+                OnSweepResponse(response, textBlock);
+            }
+
+            @Override
+            public void OnError(@NonNull Call call, @NonNull IOException e)
+            {
+                Log.d("ProcessTextFileViewModel", "Pass1 sweep error for block "
+                        + textBlock.getId() + ": " + e.getMessage());
+                onPass1SweepDone();   // count errors as done so the barrier never deadlocks
+            }
+        });
+    }
+
+    private void OnSweepResponse(Response response, TextBlock textBlock)
+    {
+        Gson gson = new Gson();
+        try
+        {
+            String jsonBody = response.body().string();
+            GptChatResponse gptResponse = gson.fromJson(jsonBody, GptChatResponse.class);
+
+            if (gptResponse == null || gptResponse.hasError()
+                    || gptResponse.getChoices() == null || gptResponse.getChoices().isEmpty())
+            {
+                onPass1SweepDone();
+                return;
+            }
+            if ("length".equals(gptResponse.getChoices().get(0).getFinish_reason()))
+            {
+                onPass1SweepDone();
+                return;
+            }
+
+            String content = gptResponse.getChoices().get(0).getMessage().getContent();
+            GptCompletion sweep = gson.fromJson(content, GptCompletion.class);
+            databaseRepository.runRosterSweep(
+                    textBlock.getProjectId(),
+                    sweep,
+                    () -> ttsRepository.getRandomVoiceName(),
+                    this::onPass1SweepDone);   // counted done only AFTER persistence
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "OnSweepResponse parse/IO error for block "
+                    + textBlock.getId() + ": " + e.getMessage());
+            onPass1SweepDone();
+        }
+    }
+
+    private synchronized void onPass1SweepDone()
+    {
+        pass1SweepsCompleted++;
+        if (pass1SweepsCompleted >= pass1SweepsInitiated)
+        {
+            if (!isProcessingStarted)
+            {
+                // User pressed Stop during Pass 1: do not freeze, do not start Pass 2.
+                buildingCastStatus.postValue(false);
+                return;
+            }
+            freezeRosterThenStartPass2();
+        }
+    }
+
+    private void freezeRosterThenStartPass2()
+    {
+        databaseRepository.freezeRoster(projectId, new RosterFrozenListener()
+        {
+            @Override
+            public void onRosterFrozen(boolean frozen)
+            {
+                buildingCastStatus.postValue(false);
+                if (!isProcessingStarted) { return; }
+                fetchCharactersForUnprocessedTextBlocks();   // Pass 2 over the complete frozen cast
+            }
+        });
+    }
+
     public void fetchCharactersForUnprocessedTextBlocks()
     {
         isProcessingStarted = true;
@@ -175,6 +329,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     {
         isProcessingStarted = false;
         isErrorRetryStarted = false;
+        buildingCastStatus.postValue(false);
         for (TextBlock textBlock : currentProjectWithTextBlocks.getValue().textBlocks)
         {
             if (textBlock.getState() == BlockState.WAITING_RESPONSE)

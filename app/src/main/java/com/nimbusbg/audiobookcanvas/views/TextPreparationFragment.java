@@ -39,6 +39,7 @@ public class TextPreparationFragment extends Fragment
     // which is exactly what we want: a single TTS observer is registered per view.
     private boolean ttsReady = false;
     private boolean ttsObserverRegistered = false;
+    private boolean buildingCast = false;
     
     @Override
     public void onCreate(Bundle savedInstanceState)
@@ -88,7 +89,16 @@ public class TextPreparationFragment extends Fragment
         appActivityContext = this.getActivity();
     
         processTextFileViewModel = new ViewModelProvider(NavHostFragment.findNavController(this).getViewModelStoreOwner(R.id.nav_graph), new ProcessTextFileViewModelFactory(requireActivity().getApplication(), projectId)).get(ProcessTextFileViewModel.class);
-        
+
+        processTextFileViewModel.getBuildingCastStatus().observe(getViewLifecycleOwner(), building -> {
+            buildingCast = building != null && building;
+            if (binding != null)
+            {
+                binding.buildingCastText.setVisibility(buildingCast ? View.VISIBLE : View.GONE);
+            }
+            refreshProcessingControls();
+        });
+
         toggleLoadingBarVisibility(View.VISIBLE);
     
         RecyclerView textBlocksRecyclerView = binding.textBlocksRecyclerView;
@@ -133,7 +143,7 @@ public class TextPreparationFragment extends Fragment
             @Override
             public void onClick(View view)
             {
-                processTextFileViewModel.fetchCharactersForUnprocessedTextBlocks();
+                processTextFileViewModel.startProcessing();
                 // Optimistic feedback; refreshProcessingControls() takes over on the next
                 // Room emission once blocks flip to WAITING_RESPONSE.
                 binding.enqueueBlocksBtn.setVisibility(View.GONE);
@@ -243,6 +253,16 @@ public class TextPreparationFragment extends Fragment
         if (!loaded)
         {
             binding.stopProcessingBtn.setVisibility(View.GONE);
+            binding.enqueueBlocksBtn.setVisibility(View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
+            return;
+        }
+
+        if (buildingCast)
+        {
+            // Pass 1 in flight: blocks stay NOT_REQUESTED (no Room emission), so this
+            // method is driven by the buildingCast observer. Show only Stop.
+            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);
             return;

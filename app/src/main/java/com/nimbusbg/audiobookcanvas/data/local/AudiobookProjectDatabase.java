@@ -41,7 +41,7 @@ import java.util.concurrent.Executors;
         EditHistory.class,
         MusicTrack.class,
         TextBlock.class
-}, version = 3, exportSchema = false)
+}, version = 4, exportSchema = false)
 
 @TypeConverters({Converters.class})
 
@@ -64,6 +64,17 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v3 -> v4: additive roster-freeze flag on audiobookProject (Phase 2 U2).
+    // Existing v3 projects MUST survive: explicit ALTER, not the destructive fallback.
+    static final Migration MIGRATION_3_4 = new Migration(3, 4)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE audiobookProject ADD COLUMN roster_frozen INTEGER NOT NULL DEFAULT 0");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
@@ -75,7 +86,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

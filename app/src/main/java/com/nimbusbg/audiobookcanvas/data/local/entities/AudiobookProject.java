@@ -49,6 +49,9 @@ public class AudiobookProject implements Serializable {
     @ColumnInfo(name = "last_modified")
     private Date lastModified;
 
+    @ColumnInfo(name = "roster_frozen", defaultValue = "0")
+    private int rosterFrozen;
+
     public AudiobookProject(@NonNull String projectVersion, @NonNull Boolean isCompleted, int lastProcessedBlockId, @NonNull String projectName, String inputFilePath, String outputXMLFilePath, String output_audiobook_path, @NonNull Date createdOn, @NonNull Date lastModified) {
         this.projectVersion = projectVersion;
         this.isCompleted = isCompleted;
@@ -139,5 +142,13 @@ public class AudiobookProject implements Serializable {
 
     public void setLastModified(Date lastModified) {
         this.lastModified = lastModified;
+    }
+
+    public int getRosterFrozen() {
+        return rosterFrozen;
+    }
+
+    public void setRosterFrozen(int rosterFrozen) {
+        this.rosterFrozen = rosterFrozen;
     }
 }
