@@ -13,7 +13,7 @@ The `## Architecture` summary below is a quick orientation only — defer to the
 
 ## What this is
 
-Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns a plain-text book into a multi-voice audiobook. The pipeline: import a `.txt` file → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via a fine-tuned GPT model) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-block audiobook page → optionally mix in background music.
+Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns a plain-text book into a multi-voice audiobook. The pipeline: import a `.txt` file → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-5.4`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-block audiobook page → optionally mix in background music.
 
 Despite the `org.jetbrains.kotlin.android` plugin being applied, **all source is Java** (Java 11 source level).
 
@@ -27,12 +27,12 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=pla
 ```
 
 - Android SDK lives at `F:\Programs\Android_SDK`, configured in `local.properties` (`sdk.dir`, not in VCS).
-- Gradle wrapper 8.9, AGP 8.6.0, `compileSdk 35`, `minSdk 29`, `targetSdk 33`. (AGP must stay ≥ 8.6.0 — required by `compileSdk 35` and by the `navigation`/`lifecycle` deps.)
+- Gradle wrapper 8.10.2, AGP 8.8.0, `compileSdk 35`, `minSdk 29`, `targetSdk 33`. (AGP must stay ≥ 8.6.0 — required by `compileSdk 35` and by the `navigation`/`lifecycle` deps.)
 - Tests: `junit` (unit, `test/`) and Espresso/AndroidX (instrumented, `androidTest/`) are wired in but there are essentially no tests yet. Single instrumented test: `./gradlew :app:connectedDebugAndroidTest --tests <ClassName>`.
 
 ## Runtime configuration
 
-The user's **OpenAI API key** is read from `SharedPreferences` (`openai_API_key`), set via the in-app Settings screen — there is no key in source. OpenAI endpoints and the user-facing prompts/strings live in `app/src/main/res/values/strings.xml` (`openai_completions_endpoint`, `openai_speech_endpoint`). The NER and language-detection model IDs are hardcoded in `GptApiRepository` (a fine-tuned `ft:gpt-4o-...` model for NER, `gpt-4o-2024-08-06` for language).
+The user's **OpenAI API key** is read from `SharedPreferences` (`openai_API_key`), set via the in-app Settings screen — there is no key in source. OpenAI endpoints and the user-facing prompts/strings live in `app/src/main/res/values/strings.xml` (`openai_completions_endpoint`, `openai_speech_endpoint`). The NER and language-detection model IDs are hardcoded in `GptApiRepository` (both use `gpt-5.4`). Because `gpt-5.4` is a reasoning model, requests set `reasoning_effort` + `max_completion_tokens` instead of the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`), which it rejects — see `GptChatRequest`.
 
 ## Architecture
 
@@ -47,7 +47,7 @@ MVVM with Android Architecture Components. Layers under `com.nimbusbg.audiobookc
   - `TextFileRepository` — reads the uploaded file as raw bytes (UTF-8) to preserve line endings, splits it into speech/narration segments (`processText`), and combines segments into `maxChunkSize`-bounded chunks. Note the dual strategy keyed on whether `dialogueStartChar == dialogueEndChar` (e.g. English quotes `“ ”` vs. Bulgarian em-dash `—`). There is dead/experimental chunking code (`chunkFileData`, `sanitiseChunk`) kept around — prefer `GetSanitisedChunks` / `processText`.
   - `GptApiRepository` — builds and enqueues OpenAI requests (NER completion, language ID, TTS speech) via `OkHttpSingleton`. Responses come back through `ApiResponseListener`.
   - `TtsRepository` — on-device Android `TextToSpeech` path: filters voices to the book's `Locale`, synthesizes a line to a `.wav` file. **Network (OpenAI) TTS is currently the active path** in `CharacterLinesViewModel.recordNetworkVoiceCharacterLine`; the on-device `recordCharacterLine` path is commented out.
-  - `AudioMixingRepository` — wraps the `android_audio_mixer` (JitPack) library: `stitchWavFiles` concatenates per-line WAVs sequentially into a block's audio; `addBackgroundMusic` mixes a track in parallel at a given volume. Background music is currently a bundled `R.raw.enchanted_duel` at 20%.
+  - `AudioMixingRepository` — wraps the `android_audio_mixer` (JitPack) library: `stitchWavFiles` concatenates per-line WAVs sequentially into a block's audio; `addBackgroundMusic` mixes a track in parallel at a given volume. Background music is currently a bundled `R.raw.enchanted_duel` at 20% (two more tracks, `enchanted_forest` and `symphony_of_shadows`, are also bundled in `res/raw/`).
   - `MediaStorageRepository` — file/folder management in app external storage and moving finished audio to the Music directory.
 - **`data/local/`** — Room. `AudiobookProjectDatabase` (`version = 1`, `fallbackToDestructiveMigration` — schema changes wipe data, no migrations written yet). Entities: `AudiobookProject`, `AppInfo`, `AudiobookData` (holds the detected language ISO code), `StoryCharacter`, `CharacterLine`, `TextBlock`, `MusicTrack`, `EditHistory`. `relations/` holds Room `@Relation` POJOs (e.g. `ProjectWithMetadata`, `TextBlockWithData`, `MetadataWithCharacters`) and the DAOs are split per-relation. A `TextBlock`'s lifecycle is tracked by the `BlockState` enum (`NOT_REQUESTED → WAITING_RESPONSE → NOT_REVIEWED → REVIEWED`, plus `ERROR`).
 - **`data/network/`** — Gson POJOs for OpenAI chat/TTS requests & responses, including the strict JSON-Schema response-format objects (`CharacterLinesResponseSchema`, `TextLanguageResponseSchema`, `LineProperties`, etc.) that force structured output from the model.
