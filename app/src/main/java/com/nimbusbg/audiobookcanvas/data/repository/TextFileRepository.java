@@ -5,6 +5,11 @@ import android.app.Application;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileSampleListener;
 
+import com.knuddels.jtokkit.Encodings;
+import com.knuddels.jtokkit.api.Encoding;
+import com.knuddels.jtokkit.api.EncodingRegistry;
+import com.knuddels.jtokkit.api.EncodingType;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
@@ -18,7 +23,13 @@ public class TextFileRepository
     private volatile boolean isCancelled = false;
     ArrayList<String> textChunks;
     private int maxChunkSize;
-    
+
+    // ~800-1,200 token target per block (plan §5.1). 1,000 is the midpoint.
+    private static final int TOKEN_BUDGET = 1000;
+
+    private static Encoding tokenEncoding;
+    private static boolean tokenEncodingInitialised = false;
+
     private char dialogueStartChar, dialogueEndChar;
     
     public static final ExecutorService fileOperationExecutor = Executors.newFixedThreadPool(1);
@@ -378,34 +389,80 @@ public class TextFileRepository
  
     
     
+    private static synchronized Encoding getTokenEncoding()
+    {
+        if (!tokenEncodingInitialised)
+        {
+            tokenEncodingInitialised = true;
+            try
+            {
+                EncodingRegistry registry = Encodings.newDefaultEncodingRegistry();
+                tokenEncoding = registry.getEncoding(EncodingType.CL100K_BASE);
+            }
+            catch (Throwable t)
+            {
+                // JTokkit could not be resolved/initialised -> fall back to char estimate.
+                tokenEncoding = null;
+            }
+        }
+        return tokenEncoding;
+    }
+
+    private int countTokens(String text)
+    {
+        if (text == null || text.isEmpty())
+        {
+            return 0;
+        }
+        Encoding enc = getTokenEncoding();
+        if (enc != null)
+        {
+            try
+            {
+                return enc.countTokens(text);
+            }
+            catch (Throwable t)
+            {
+                // fall through to estimate
+            }
+        }
+        // FALLBACK (JTokkit unavailable): approximate ~4 characters per token.
+        return (int) Math.ceil(text.length() / 4.0);
+    }
+
     public void GetSanitisedChunks(String fileContents, FileOperationListener listener)
     {
         fileOperationExecutor.execute(() -> {
             listener.OnFileLoaded(fileContents);
 
             ArrayList<String> segments = processText(fileContents, dialogueStartChar, dialogueEndChar);
-            StringBuilder stringBuilder = new StringBuilder();
             textChunks = new ArrayList<String>();
-            int currentChunkSize = 0;
+            StringBuilder stringBuilder = new StringBuilder();
+            int currentTokens = 0;
             for (String s : segments)
             {
-                if (currentChunkSize < maxChunkSize)
+                int segmentTokens = countTokens(s);
+                // Flush the accumulated chunk BEFORE adding s when it would overflow the budget,
+                // but only if the chunk already has content (never produce an empty chunk).
+                if (currentTokens > 0 && currentTokens + segmentTokens > TOKEN_BUDGET)
                 {
-                    currentChunkSize += s.length() + 1;
-                    stringBuilder.append(s).append("\n");
-                }
-                else
-                {
-                    if (stringBuilder.length() > 0)
-                    {
-                        stringBuilder.setLength(stringBuilder.length() - 1);
-                    }
                     textChunks.add(stringBuilder.toString());
-                    stringBuilder.delete(0, stringBuilder.length());
-                    currentChunkSize = 0;
+                    stringBuilder.setLength(0);
+                    currentTokens = 0;
                 }
+                // BUG FIX: always append the current segment s (the old else branch dropped it
+                // at every boundary). A segment is never split internally.
+                if (stringBuilder.length() > 0)
+                {
+                    stringBuilder.append("\n");
+                }
+                stringBuilder.append(s);
+                currentTokens += segmentTokens;
             }
-            textChunks.add(stringBuilder.toString());
+            if (stringBuilder.length() > 0)
+            {
+                textChunks.add(stringBuilder.toString());
+            }
 
             if (isCancelled)
             {
