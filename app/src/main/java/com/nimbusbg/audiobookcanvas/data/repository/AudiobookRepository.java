@@ -35,6 +35,7 @@ import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.ReconciliationProposalListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.MergeAppliedListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.AliasesLoadedListener;
 import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
 import com.nimbusbg.audiobookcanvas.data.model.ProposedMerge;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
@@ -724,6 +725,56 @@ public class AudiobookRepository
             {
                 listener.onError(e.getMessage());
             }
+        });
+    }
+
+    /**
+     * Manual, user-driven de-dup. Merge each loser StoryCharacter INTO the survivor on the
+     * DB executor by reusing the existing merge transaction. Loser names are resolved by id
+     * (the UI only knows ids). Returns the undo records via the listener.
+     */
+    public void mergeSelectedCharacters(int projectId, int survivorId,
+                                        List<Integer> loserIds, MergeAppliedListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                List<MergeUndoRecord> undoRecords = new ArrayList<>();
+                StoryCharacter survivor = projectWithTextBlocksDao.getCharacterById(survivorId);
+                if (survivor == null)
+                {
+                    listener.onError("Survivor character not found");
+                    return;
+                }
+                if (loserIds != null)
+                {
+                    for (Integer loserId : loserIds)
+                    {
+                        if (loserId == null || loserId == survivorId) { continue; }
+                        StoryCharacter loser = projectWithTextBlocksDao.getCharacterById(loserId);
+                        if (loser == null || loser.getId() == survivor.getId()) { continue; }
+
+                        MergeUndoRecord rec = projectWithTextBlocksDao.applyMergeTransaction(
+                                projectId, survivor.getId(), survivor.getName(),
+                                loser.getId(), loser.getName());
+                        undoRecords.add(rec);
+                    }
+                }
+                listener.onMergesApplied(undoRecords);
+            }
+            catch (Exception e)
+            {
+                listener.onError(e.getMessage());
+            }
+        });
+    }
+
+    /** Loads all character aliases for a project off the main thread. */
+    public void getAliasesForProject(int projectId, AliasesLoadedListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            List<CharacterAlias> aliases = characterAliasDao.getAliasesForProject(projectId);
+            listener.onAliasesLoaded(aliases != null ? aliases : new ArrayList<>());
         });
     }
 

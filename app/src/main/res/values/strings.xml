@@ -115,6 +115,16 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="delete_project_dialog_title">Delete project?</string>
     <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
     <string name="open_audiobook_btn_label">Open Audiobook</string>
+    <!-- Characters management screen -->
+    <string name="characters_btn_label">View characters</string>
+    <string name="characters_fragment_label">Characters</string>
+    <string name="characters_empty_title">No cast yet</string>
+    <string name="characters_empty_body">Characters appear here once the text has been processed.</string>
+    <string name="characters_selected_count">%d selected</string>
+    <string name="action_merge">Merge</string>
+    <string name="merge_characters_dialog_title">Keep which name?</string>
+    <string name="character_aliases_prefix">Also: %s</string>
+    <string name="characters_merge_need_two">Select at least two characters to merge</string>
     <string name="openai_completions_endpoint">https://api.openai.com/v1/chat/completions</string>
     <string name="openai_speech_endpoint">https://api.openai.com/v1/audio/speech</string>
     <string name="loading_text_loading_file">Loading file...</string>

@@ -155,7 +155,16 @@ public class ProjectSetupFragment extends Fragment
                 onChangeVoicesClicked(view);
             }
         });
-        
+
+        binding.charactersBtn.setOnClickListener(new View.OnClickListener()
+        {
+            @Override
+            public void onClick(View view)
+            {
+                onCharactersClicked(view);
+            }
+        });
+
         binding.processTxtBlockBtn.setOnClickListener(new View.OnClickListener()
         {
             @Override
@@ -311,7 +320,14 @@ public class ProjectSetupFragment extends Fragment
         bundle.putInt("projectID", getArguments().getInt("projectID"));
         Navigation.findNavController(getView()).navigate(R.id.actionChangeCharacterVoices, bundle);
     }
-    
+
+    public void onCharactersClicked(View view)
+    {
+        Bundle bundle = new Bundle();
+        bundle.putInt("projectID", getArguments().getInt("projectID"));
+        Navigation.findNavController(getView()).navigate(R.id.actionOpenCharacters, bundle);
+    }
+
     private Bundle MakeBundleForTextProcessing()
     {
         Bundle bundle = new Bundle();

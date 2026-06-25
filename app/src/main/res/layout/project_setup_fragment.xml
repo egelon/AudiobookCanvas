@@ -295,6 +295,14 @@
                 android:text="@string/pick_voices_label" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/charactersBtn"
+                style="@style/Widget.Audiobook.Button.Tonal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_sm"
+                android:text="@string/characters_btn_label" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/deleteProjectBtn"
                 style="@style/Widget.Audiobook.Button.Outlined"
                 android:layout_width="match_parent"

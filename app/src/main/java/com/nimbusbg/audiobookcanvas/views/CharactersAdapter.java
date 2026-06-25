@@ -1,0 +1,189 @@
+package com.nimbusbg.audiobookcanvas.views;
+
+import android.content.Context;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.card.MaterialCardView;
+import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
+import com.nimbusbg.audiobookcanvas.viewmodels.CharactersViewModel.CharacterRow;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.CharacterHolder>
+{
+    public interface SelectionListener
+    {
+        void onSelectionStarted();
+        void onSelectionChanged(int selectedCount);
+    }
+
+    private List<CharacterRow> rows = new ArrayList<>();
+    private SelectionListener selectionListener;
+
+    // Selection tracked by stable StoryCharacter id so it survives LiveData refreshes.
+    private final Set<Integer> selectedIds = new HashSet<>();
+    private boolean selectionMode = false;
+
+    public void setSelectionListener(SelectionListener listener)
+    {
+        this.selectionListener = listener;
+    }
+
+    public void setRows(List<CharacterRow> newRows)
+    {
+        this.rows = (newRows != null) ? newRows : new ArrayList<CharacterRow>();
+        // Drop ids that no longer exist (e.g. just-merged losers became tombstoned).
+        if (!selectedIds.isEmpty())
+        {
+            Set<Integer> present = new HashSet<>();
+            for (CharacterRow row : this.rows) { present.add(row.character.getId()); }
+            selectedIds.retainAll(present);
+        }
+        notifyDataSetChanged();
+    }
+
+    @NonNull
+    @Override
+    public CharacterHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType)
+    {
+        View v = LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.characters_item, parent, false);
+        return new CharacterHolder(v);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull CharacterHolder holder, int position)
+    {
+        CharacterRow row = rows.get(position);
+        StoryCharacter character = row.character;
+        Context context = holder.itemView.getContext();
+
+        holder.name.setText(character.getName());
+        holder.gender.setText(character.getGender());
+
+        if (row.aliases.isEmpty())
+        {
+            holder.aliases.setVisibility(View.GONE);
+        }
+        else
+        {
+            holder.aliases.setVisibility(View.VISIBLE);
+            String joined = android.text.TextUtils.join(", ", row.aliases);
+            holder.aliases.setText(context.getString(R.string.character_aliases_prefix, joined));
+        }
+
+        boolean isSelected = selectionMode && selectedIds.contains(character.getId());
+        holder.check.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+        if (holder.itemView instanceof MaterialCardView)
+        {
+            MaterialCardView card = (MaterialCardView) holder.itemView;
+            float density = context.getResources().getDisplayMetrics().density;
+            if (isSelected)
+            {
+                card.setStrokeColor(ContextCompat.getColor(context, R.color.md_primary));
+                card.setStrokeWidth(Math.round(2 * density));
+            }
+            else
+            {
+                card.setStrokeColor(ContextCompat.getColor(context, R.color.md_outline_variant));
+                card.setStrokeWidth(Math.round(density));
+            }
+        }
+    }
+
+    @Override
+    public int getItemCount()
+    {
+        return rows.size();
+    }
+
+    private void startSelection(int characterId)
+    {
+        selectionMode = true;
+        selectedIds.add(characterId);
+        notifyDataSetChanged();
+        if (selectionListener != null)
+        {
+            selectionListener.onSelectionStarted();
+            selectionListener.onSelectionChanged(selectedIds.size());
+        }
+    }
+
+    private void toggleSelection(int characterId)
+    {
+        if (selectedIds.contains(characterId)) { selectedIds.remove(characterId); }
+        else { selectedIds.add(characterId); }
+        notifyDataSetChanged();
+        if (selectionListener != null)
+        {
+            selectionListener.onSelectionChanged(selectedIds.size());
+        }
+    }
+
+    public void clearSelection()
+    {
+        if (!selectionMode && selectedIds.isEmpty()) { return; }
+        selectionMode = false;
+        selectedIds.clear();
+        notifyDataSetChanged();
+    }
+
+    public boolean isInSelectionMode() { return selectionMode; }
+
+    public List<Integer> getSelectedIds() { return new ArrayList<>(selectedIds); }
+
+    /** Selected characters in current display order — for the survivor-pick dialog. */
+    public List<StoryCharacter> getSelectedCharacters()
+    {
+        List<StoryCharacter> selected = new ArrayList<>();
+        for (CharacterRow row : rows)
+        {
+            if (selectedIds.contains(row.character.getId()))
+            {
+                selected.add(row.character);
+            }
+        }
+        return selected;
+    }
+
+    class CharacterHolder extends RecyclerView.ViewHolder
+    {
+        private final TextView name;
+        private final TextView gender;
+        private final TextView aliases;
+        private final ImageView check;
+
+        CharacterHolder(@NonNull View itemView)
+        {
+            super(itemView);
+            name = itemView.findViewById(R.id.character_item_name);
+            gender = itemView.findViewById(R.id.character_item_gender);
+            aliases = itemView.findViewById(R.id.character_item_aliases);
+            check = itemView.findViewById(R.id.character_item_check);
+
+            itemView.setOnClickListener(v -> {
+                int pos = getBindingAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION) { return; }
+                if (selectionMode) { toggleSelection(rows.get(pos).character.getId()); }
+            });
+            itemView.setOnLongClickListener(v -> {
+                int pos = getBindingAdapterPosition();
+                if (pos == RecyclerView.NO_POSITION) { return false; }
+                if (!selectionMode) { startSelection(rows.get(pos).character.getId()); }
+                return true;
+            });
+        }
+    }
+}
