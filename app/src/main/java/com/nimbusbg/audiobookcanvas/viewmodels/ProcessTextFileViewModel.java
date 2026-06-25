@@ -43,6 +43,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final TextFileRepository fileRepository;
     private final GptApiRepository gptApiRepository;
     private final TtsRepository ttsRepository;
+    private static final int MAX_CONTEXT_LINES = 3;
+    private static final int MAX_CONTEXT_CHARS = 400;
     private ArrayList<String> textChunks;
     private boolean isProcessingStarted;
     private boolean isErrorRetryStarted;
@@ -188,12 +190,13 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     public void performNamedEntityRecognition(TextBlock textBlock, String tag)
     {
         setTextBlockStateById(textBlock.getId(), BlockState.WAITING_RESPONSE);
+        final String precedingContext = buildPrecedingContext(textBlock);
         databaseRepository.buildRosterForProject(textBlock.getProjectId(), new RosterListener()
         {
             @Override
             public void onRoster(String roster)
             {
-                gptApiRepository.getCompletion(textBlock.getText(), roster, tag, new ApiResponseListener()
+                gptApiRepository.getCompletion(textBlock.getText(), roster, precedingContext, tag, new ApiResponseListener()
                 {
                     @Override
                     public void OnResponse(@NonNull Call call, @NonNull Response response)
@@ -211,8 +214,69 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             }
         });
     }
-    
-    
+
+    // Returns the trailing up-to-MAX_CONTEXT_LINES non-empty lines of the immediately-preceding
+    // block (in document/processing order), capped at MAX_CONTEXT_CHARS. This is READ-ONLY context
+    // for cross-block speaker attribution; it is never persisted or duplicated into block text.
+    // Returns null when there is no predecessor (e.g. the first block).
+    private String buildPrecedingContext(TextBlock textBlock)
+    {
+        ProjectWithTextBlocks projectWithBlocks = currentProjectWithTextBlocks.getValue();
+        if (projectWithBlocks == null || projectWithBlocks.textBlocks == null)
+        {
+            return null;
+        }
+        List<TextBlock> blocks = projectWithBlocks.textBlocks;
+        int currentIndex = blocks.indexOf(textBlock);
+        if (currentIndex <= 0)
+        {
+            return null;
+        }
+        String previousText = blocks.get(currentIndex - 1).getText();
+        return extractTrailingContext(previousText);
+    }
+
+    // Extracts the last MAX_CONTEXT_LINES non-empty newline-delimited lines (preserving order),
+    // total length capped at MAX_CONTEXT_CHARS.
+    private String extractTrailingContext(String text)
+    {
+        if (text == null || text.trim().isEmpty())
+        {
+            return null;
+        }
+        String[] allLines = text.split("\n");
+        ArrayList<String> trailing = new ArrayList<>();
+        for (int i = allLines.length - 1; i >= 0 && trailing.size() < MAX_CONTEXT_LINES; i--)
+        {
+            String line = allLines[i].trim();
+            if (!line.isEmpty())
+            {
+                trailing.add(0, line); // prepend to preserve original order
+            }
+        }
+        if (trailing.isEmpty())
+        {
+            return null;
+        }
+        StringBuilder context = new StringBuilder();
+        for (String line : trailing)
+        {
+            if (context.length() > 0)
+            {
+                context.append("\n");
+            }
+            context.append(line);
+        }
+        String result = context.toString();
+        if (result.length() > MAX_CONTEXT_CHARS)
+        {
+            // Keep the END (closest to the boundary) when over the cap.
+            result = result.substring(result.length() - MAX_CONTEXT_CHARS);
+        }
+        return result;
+    }
+
+
     private void OnCompletionResponse(Response response, TextBlock textBlock)
     {
         Gson gson = new Gson();

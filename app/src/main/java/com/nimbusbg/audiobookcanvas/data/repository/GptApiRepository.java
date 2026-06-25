@@ -34,7 +34,7 @@ public class GptApiRepository
     private String openaiSpeechEndpoint;
     private String API_key;
     private char dialogueStartChar, dialogueEndChar;
-    
+
     Context appContext;
     
     public GptApiRepository(Application application)
@@ -53,7 +53,7 @@ public class GptApiRepository
     public void setDialogueStartChar(char dialogueStartChar) { this.dialogueStartChar = dialogueStartChar; }
     public void setDialogueEndChar(char dialogueEndChar) { this.dialogueEndChar = dialogueEndChar; }
     
-    private GptChatRequest createCompletionRequestBody(String text, String roster)
+    private GptChatRequest createCompletionRequestBody(String text, String roster, String precedingContext)
     {
         GptChatRequest requestBody = new GptChatRequest();
 
@@ -100,7 +100,11 @@ public class GptApiRepository
                 "There must be exactly as many objects in this array, as the number of unique canonical character names in the 'canonical_name' attributes from the 'characterLines' array, except the Narrator. " +
                 "Each object of the 'characters' array contains 2 attributes - 'character' and 'gender'. " +
                 "The 'character' attribute contains the unique canonical name of a character, except the Narrator. " +
-                "The 'gender' contains the inferred gender of that character from the text fragment's context.\n";
+                "The 'gender' contains the inferred gender of that character from the text fragment's context.\n" +
+                "You may be given a [Preceding context] section containing the lines immediately BEFORE the input fragment. " +
+                "Use it ONLY to attribute speakers and keep dialogue continuity across the boundary. " +
+                "NEVER copy, annotate, or include any [Preceding context] line in your output. " +
+                "Your 'characterLines' must correspond ONLY to the [Input] lines, exactly one per input line.\n";
 
         String rosterSection = "\n[Known characters roster]\n" +
                 ((roster == null || roster.trim().isEmpty()) ? "(none yet)\n" : roster);
@@ -111,7 +115,13 @@ public class GptApiRepository
         // Create the system message object (fixed instructions + roster = the cacheable leading prefix).
         messages.add(new GptChatMessage("system", systemPrompt));
 
-        String prompt = "[Input]\n";
+        String prompt = "";
+        // Read-only preceding context from the previous block (omitted entirely when blank).
+        if (precedingContext != null && !precedingContext.trim().isEmpty())
+        {
+            prompt = prompt.concat("[Preceding context]\n").concat(precedingContext).concat("\n");
+        }
+        prompt = prompt.concat("[Input]\n");
         prompt = prompt.concat(text);
         prompt = prompt.concat("\n[Output]");
 
@@ -126,9 +136,9 @@ public class GptApiRepository
         return requestBody;
     }
 
-    public void getCompletion(String text, String roster, String tag, ApiResponseListener responseListener)
+    public void getCompletion(String text, String roster, String precedingContext, String tag, ApiResponseListener responseListener)
     {
-        GptChatRequest requestBody = createCompletionRequestBody(text, roster);
+        GptChatRequest requestBody = createCompletionRequestBody(text, roster, precedingContext);
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
