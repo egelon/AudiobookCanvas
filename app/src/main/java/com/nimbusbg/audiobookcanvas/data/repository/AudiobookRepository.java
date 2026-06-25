@@ -524,53 +524,36 @@ public class AudiobookRepository
                     names.add(nm);
                 }
 
-                // Generate candidates at the permissive CANDIDATE_FLOOR (0.50), NOT the strict 0.90
-                // default: borderline same-character pairs like "Jaina" / "Jaina Proudmoore" (~0.86)
-                // would otherwise never be offered. The LLM still adjudicates merge-vs-split, and the
-                // per-proposal similarity% gates auto-merge vs. manual review downstream.
-                List<List<String>> clusters = AliasMatcher.findCandidateClusters(names, AliasMatcher.CANDIDATE_FLOOR);
-                if (clusters.isEmpty())
+                // CONSOLIDATION: rather than pre-filtering candidates by lexical string similarity
+                // (which is blind to nicknames, short-vs-full names and titles, and which never even
+                // nominates pairs the LLM would catch from world knowledge), send the ENTIRE cast to the
+                // LLM in ONE pass and let it group names that denote the same person. The per-proposal
+                // similarity% still gates auto-merge vs. manual review downstream.
+                if (names.size() < 2)
                 {
                     listener.onProposals(new ArrayList<>());
                     return;
                 }
 
                 final List<ProposedMerge> proposals = Collections.synchronizedList(new ArrayList<>());
-                final AtomicInteger remaining = new AtomicInteger(clusters.size());
-
-                for (List<String> cluster : clusters)
-                {
-                    final String clusterData = buildClusterData(projectId, cluster);
-                    gptApiRepository.adjudicateMergeCluster(clusterData, "reconcile_p" + projectId,
-                            new ApiResponseListener()
+                final String castData = buildClusterData(projectId, names);
+                gptApiRepository.consolidateCast(castData, "reconcile_p" + projectId,
+                        new ApiResponseListener()
+                        {
+                            @Override
+                            public void OnResponse(@NonNull Call call, @NonNull Response response)
                             {
-                                @Override
-                                public void OnResponse(@NonNull Call call, @NonNull Response response)
-                                {
-                                    try
-                                    {
-                                        parseAdjudicationInto(proposals, projectId, existingByLower, cluster, response);
-                                    }
-                                    finally
-                                    {
-                                        if (remaining.decrementAndGet() == 0)
-                                        {
-                                            listener.onProposals(new ArrayList<>(proposals));
-                                        }
-                                    }
-                                }
+                                // Allowed member set = the whole cast, so the LLM may group any names.
+                                parseAdjudicationInto(proposals, projectId, existingByLower, names, response);
+                                listener.onProposals(new ArrayList<>(proposals));
+                            }
 
-                                @Override
-                                public void OnError(@NonNull Call call, @NonNull IOException e)
-                                {
-                                    // Treat a failed cluster as "no merge proposed" and continue.
-                                    if (remaining.decrementAndGet() == 0)
-                                    {
-                                        listener.onProposals(new ArrayList<>(proposals));
-                                    }
-                                }
-                            });
-                }
+                            @Override
+                            public void OnError(@NonNull Call call, @NonNull IOException e)
+                            {
+                                listener.onError(e.getMessage());
+                            }
+                        });
             }
             catch (Exception e)
             {

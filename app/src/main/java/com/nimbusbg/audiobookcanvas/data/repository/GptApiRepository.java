@@ -245,6 +245,47 @@ public class GptApiRepository
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
     }
 
+    // Whole-cast consolidation: given the ENTIRE roster of character names extracted from a book,
+    // group the ones that denote the same person (short-vs-full names, nicknames, titles) in ONE call,
+    // using world knowledge rather than only string similarity. Reuses the merge-adjudication schema.
+    public void consolidateCast(String castData, String tag, ApiResponseListener responseListener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new MergeAdjudicationResponseSchema().getSchema()));
+
+        String consolidationPrompt =
+                "You are a character-roster consolidation service for a novel. " +
+                "You are given the ENTIRE list of character names extracted from a book; because each name was " +
+                "captured from a different passage, the SAME character often appears under several surface forms. " +
+                "Partition ALL the given names into GROUPS, where every name in a group refers to the SAME real person. " +
+                "Merge names that denote one and the same individual, including: a short name vs. its fuller form " +
+                "(e.g. 'Jaina' and 'Jaina Proudmoore'), nicknames and diminutives (e.g. 'Bob' and 'Robert'), and a " +
+                "name with vs. without a title (e.g. 'Lady Jaina' and 'Jaina'). Use your knowledge of how names work, " +
+                "not just spelling similarity. " +
+                "NEVER merge two DISTINCT people who merely share a surname or family name (fathers and sons, siblings, " +
+                "spouses and other relatives are DIFFERENT people). NEVER merge on a shared title alone. When unsure " +
+                "whether two names are the same person, keep them in SEPARATE groups. " +
+                "A name that is its own person goes in its own singleton group. " +
+                "For each group: 'canonical_name' is the best display name (prefer the fullest/most formal name that " +
+                "appears among the members); 'members' lists the input names in that group, copied EXACTLY as given " +
+                "(each input name appears in exactly one group); 'confidence' is 0..1. " +
+                "Use any sample lines only as supporting evidence. " +
+                "Return well-formed JSON: a 'groups' array. Every input name must appear in exactly one group.";
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", consolidationPrompt));
+        messages.add(new GptChatMessage("user", "[Full character roster]\n" + castData + "\n[Output]"));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        requestBody.setMax_completion_tokens(16000);
+
+        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
+        Gson gson = new Gson();
+        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+    }
+
     public void getSpeech(String input, String voice, String tag, ApiResponseListener responseListener)
     {
         GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("tts-1", input, voice, "mp3");
