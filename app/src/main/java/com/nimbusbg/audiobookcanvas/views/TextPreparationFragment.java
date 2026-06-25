@@ -94,9 +94,20 @@ public class TextPreparationFragment extends Fragment
             buildingCast = building != null && building;
             if (binding != null)
             {
-                binding.buildingCastText.setVisibility(buildingCast ? View.VISIBLE : View.GONE);
+                binding.buildingCastOverlay.setVisibility(buildingCast ? View.VISIBLE : View.GONE);
             }
             refreshProcessingControls();
+        });
+
+        processTextFileViewModel.getPass1Complete().observe(getViewLifecycleOwner(), done -> {
+            if (Boolean.TRUE.equals(done) && getView() != null)
+            {
+                Bundle bundle = new Bundle();
+                bundle.putInt("projectID", projectId);
+                Navigation.findNavController(getView()).navigate(R.id.actionStartReconciliation, bundle);
+                // Reset the event so the replayed LiveData value can't re-navigate on return.
+                processTextFileViewModel.clearPass1Complete();
+            }
         });
 
         toggleLoadingBarVisibility(View.VISIBLE);
@@ -304,6 +315,19 @@ public class TextPreparationFragment extends Fragment
                     : R.string.enqueue_blocks_btn);
             binding.enqueueBlocksBtn.setVisibility(ttsReady && hasUnprocessed ? View.VISIBLE : View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(ttsReady && hasErrors ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
+    public void onResume()
+    {
+        super.onResume();
+        // If we just returned from reconciliation with a frozen roster, start Pass 2 (once).
+        // No-op on a normal resume (awaitingReconciliation == false), and no-op if the user
+        // rejected (roster still unfrozen). Guarded inside the ViewModel against double-start.
+        if (processTextFileViewModel != null)
+        {
+            processTextFileViewModel.startPass2IfFrozen();
         }
     }
 

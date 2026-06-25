@@ -321,6 +321,29 @@ public class AudiobookRepository
         });
     }
 
+    /**
+     * Wipe this project's entire cast: deletes all StoryCharacter + CharacterAlias rows.
+     * Safe in the reconciliation-reject path because Pass 2 has NOT run yet, so there are no
+     * CharacterLines pointing at these characters. Leaves roster_frozen as-is (0).
+     */
+    public void discardCast(int projectId, DeletedItemListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                projectWithTextBlocksDao.discardCastForProject(projectId);
+            }
+            catch (Exception e)
+            {
+                android.util.Log.e("AudiobookRepository", "discardCast error", e);
+            }
+            finally
+            {
+                if (listener != null) { listener.onDelete(); }
+            }
+        });
+    }
+
     public void freezeRoster(int projectId, RosterFrozenListener listener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
@@ -635,7 +658,19 @@ public class AudiobookRepository
                 }
                 if (losers.isEmpty()) { continue; }
 
-                proposals.add(new ProposedMerge(projectId, survivor, losers, group.getConfidence(), members));
+                // Weakest internal pairwise similarity among the resolved members (survivor + losers).
+                // members already contains the survivor, so this covers {survivor + members}.
+                double weakest = 1.0d;
+                for (int wi = 0; wi < members.size(); wi++)
+                {
+                    for (int wj = wi + 1; wj < members.size(); wj++)
+                    {
+                        weakest = Math.min(weakest, AliasMatcher.similarity(members.get(wi), members.get(wj)));
+                    }
+                }
+                ProposedMerge proposed = new ProposedMerge(projectId, survivor, losers, group.getConfidence(), members);
+                proposed.similarityPercent = (int) Math.round(weakest * 100.0d);
+                proposals.add(proposed);
             }
         }
         catch (Exception ignored)

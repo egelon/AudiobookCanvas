@@ -98,6 +98,22 @@ public interface ProjectWithTextBlocksDao
     @Query("UPDATE storyCharacter SET merged_into_id = :survivorId WHERE id = :loserId")
     void tombstoneCharacter(int loserId, int survivorId);
 
+    // ---- reconciliation reject: wipe the project's cast (Pass 2 not yet run) ----
+
+    @Query("DELETE FROM characterAlias WHERE project_id = :projectId")
+    void deleteAllAliasesForProject(int projectId);
+
+    @Query("DELETE FROM storyCharacter WHERE project_id = :projectId")
+    void deleteAllCharactersForProject(int projectId);
+
+    @Transaction
+    default void discardCastForProject(int projectId)
+    {
+        // Order: aliases first (they reference characters), then the characters themselves.
+        deleteAllAliasesForProject(projectId);
+        deleteAllCharactersForProject(projectId);
+    }
+
     // ---- undo primitives ----
 
     @Query("UPDATE storyCharacter SET merged_into_id = NULL WHERE id = :loserId")

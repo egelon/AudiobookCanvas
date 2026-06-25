@@ -71,6 +71,9 @@
             app:destination="@id/ProjectSetupFragment" />
         <action
             android:id="@+id/actionProcessedTextBlockSelected"
+            app:destination="@id/characterLinesFragment" />
+        <action
+            android:id="@+id/actionStartReconciliation"
             app:destination="@id/reconciliationFragment" />
     </fragment>
     <fragment
@@ -83,10 +86,8 @@
             app:argType="integer" />
         <argument
             android:name="textblockID"
-            app:argType="integer" />
-        <action
-            android:id="@+id/actionReconciliationComplete"
-            app:destination="@id/characterLinesFragment" />
+            app:argType="integer"
+            android:defaultValue="-1" />
     </fragment>
     <fragment
         android:id="@+id/characterLinesFragment"

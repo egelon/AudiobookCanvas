@@ -52,7 +52,8 @@ public class ReconciliationAdapter extends RecyclerView.Adapter<ReconciliationAd
         ProposedMerge merge = merges.get(position);
         holder.survivor.setText(merge.survivorName);
         holder.members.setText(TextUtils.join(", ", merge.displayMembers));
-        holder.confidence.setText(String.format("%d%%", Math.round(merge.confidence * 100)));
+        holder.confidence.setText(String.format(java.util.Locale.getDefault(),
+                "%d%% match", merge.similarityPercent));
         holder.toggle.setOnCheckedChangeListener(null);
         holder.toggle.setChecked(merge.approved);
         holder.toggle.setOnCheckedChangeListener((b, checked) -> {

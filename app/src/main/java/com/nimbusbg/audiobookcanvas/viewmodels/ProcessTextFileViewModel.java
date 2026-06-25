@@ -56,7 +56,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private int pass1SweepsInitiated = 0;
     private int pass1SweepsCompleted = 0;
     private final MutableLiveData<Boolean> buildingCastStatus = new MutableLiveData<>(false);
-    
+    private final MutableLiveData<Boolean> pass1Complete = new MutableLiveData<>(false);
+    // Set true when Pass 1 finishes and we navigate to reconciliation; consumed once on return.
+    private volatile boolean awaitingReconciliation = false;
+
     private LiveData<ProjectWithTextBlocks> currentProjectWithTextBlocks;
     private MutableLiveData<Boolean> ttsInitStatus = new MutableLiveData<>();
     
@@ -159,6 +162,36 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         return buildingCastStatus;
     }
 
+    public LiveData<Boolean> getPass1Complete()
+    {
+        return pass1Complete;
+    }
+
+    /** Fragment calls this after it has navigated to reconciliation, so the replayed
+     *  LiveData value can't re-trigger navigation when the view is recreated on return. */
+    public void clearPass1Complete()
+    {
+        pass1Complete.postValue(false);
+    }
+
+    /** Called by the Fragment in onResume. Starts Pass 2 exactly once, and only if a
+     *  reconciliation round just resolved by freezing the roster (approve/auto). If the
+     *  user rejected (cast wiped, still unfrozen) this is a no-op. */
+    public void startPass2IfFrozen()
+    {
+        if (!awaitingReconciliation) { return; }
+        awaitingReconciliation = false; // consume synchronously: re-entrant onResume calls bail out
+        databaseRepository.isRosterFrozen(projectId, new RosterFrozenListener()
+        {
+            @Override
+            public void onRosterFrozen(boolean frozen)
+            {
+                if (frozen) { fetchCharactersForUnprocessedTextBlocks(); }
+                // not frozen => rejected => cast wiped => do nothing
+            }
+        });
+    }
+
     // U2 single entry point. roster_frozen == 0 -> Pass 1 (sweep+freeze) then Pass 2.
     // roster_frozen == 1 (resume) -> straight to the existing Pass-2 attribute loop.
     public void startProcessing()
@@ -204,8 +237,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         if (toSweep.isEmpty())
         {
-            // Nothing to sweep -> freeze and fall through to the (no-op) Pass-2 loop.
-            freezeRosterThenStartPass2();
+            // Nothing to sweep -> signal completion so the Fragment can navigate to reconciliation.
+            signalPass1Complete();
             return;
         }
 
@@ -242,6 +275,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         try
         {
             String jsonBody = response.body().string();
+            Log.d("ProcessTextFileViewModel", "OnSweepResponse received response: " + jsonBody);
             GptChatResponse gptResponse = gson.fromJson(jsonBody, GptChatResponse.class);
 
             if (gptResponse == null || gptResponse.hasError()
@@ -283,22 +317,20 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                 buildingCastStatus.postValue(false);
                 return;
             }
-            freezeRosterThenStartPass2();
+            signalPass1Complete();
         }
     }
 
-    private void freezeRosterThenStartPass2()
+    private void signalPass1Complete()
     {
-        databaseRepository.freezeRoster(projectId, new RosterFrozenListener()
+        buildingCastStatus.postValue(false);
+        if (!isProcessingStarted)
         {
-            @Override
-            public void onRosterFrozen(boolean frozen)
-            {
-                buildingCastStatus.postValue(false);
-                if (!isProcessingStarted) { return; }
-                fetchCharactersForUnprocessedTextBlocks();   // Pass 2 over the complete frozen cast
-            }
-        });
+            // User pressed Stop during Pass 1: do not advance to reconciliation.
+            return;
+        }
+        awaitingReconciliation = true;
+        pass1Complete.postValue(true); // Fragment observes -> navigates to ReconciliationFragment
     }
 
     public void fetchCharactersForUnprocessedTextBlocks()
