@@ -24,8 +24,10 @@ public class TextFileRepository
     ArrayList<String> textChunks;
     private int maxChunkSize;
 
-    // ~800-1,200 token target per block (plan §5.1). 1,000 is the midpoint.
-    private static final int TOKEN_BUDGET = 1000;
+    // Per-block token target. Set to 5,000 (well above the plan's ~800-1,200 attribution-
+    // accuracy sweet spot) to favour fewer/larger blocks; NER max_completion_tokens is sized
+    // accordingly in GptApiRepository so the larger line-by-line output isn't truncated.
+    private static final int TOKEN_BUDGET = 5000;
 
     private static Encoding tokenEncoding;
     private static boolean tokenEncodingInitialised = false;

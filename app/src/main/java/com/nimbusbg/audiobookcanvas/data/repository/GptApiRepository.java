@@ -134,7 +134,9 @@ public class GptApiRepository
         // gpt-5.4 is a reasoning model: use reasoning_effort + max_completion_tokens
         // (it rejects temperature/top_p/penalties/max_tokens).
         requestBody.setReasoning_effort("low");
-        requestBody.setMax_completion_tokens(16000);
+        // Headroom for large (~5,000-token) blocks: line-by-line NER output runs ~2-2.5x the input,
+        // so the old 16K cap could truncate (finish_reason=length -> block ERROR). gpt-5.4 allows 128K.
+        requestBody.setMax_completion_tokens(32000);
         return requestBody;
     }
 
