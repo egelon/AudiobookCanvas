@@ -49,6 +49,10 @@ public interface ProjectWithMetadataDao
     @Transaction
     @Query("DELETE FROM audiobookProject WHERE id = :id")
     void deleteProjectWithMetadataById(int id);
+
+    @Transaction
+    @Query("DELETE FROM audiobookProject WHERE id IN (:ids)")
+    void deleteProjectsWithMetadataByIds(List<Integer> ids);
     
     
     

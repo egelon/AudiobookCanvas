@@ -1,6 +1,8 @@
 package com.nimbusbg.audiobookcanvas.views;
 
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -11,6 +13,9 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.view.ActionMode;
+import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
@@ -20,18 +25,24 @@ import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectListFragmentBinding;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class ProjectListFragment extends Fragment
 {
-    
+
     private ProjectListFragmentBinding binding;
     private ProjectWithMetadataViewModel projectWithMetadataViewModel;
+    private ProjectAdapter projectAdapter;
+    private ActionMode selectionActionMode;
+    private static final String KEY_SELECTED_PROJECT_IDS = "selected_project_ids";
+    private static final String DELETE_PROJECTS_REQUEST_KEY = "delete_projects_request";
     
     
     @Override
@@ -123,10 +134,10 @@ public class ProjectListFragment extends Fragment
             projectRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
             projectRecyclerView.setHasFixedSize(true);
     
-            final ProjectAdapter projectAdapter = new ProjectAdapter();
+            projectAdapter = new ProjectAdapter();
             projectRecyclerView.setAdapter(projectAdapter);
-    
-    
+
+
             projectAdapter.setOnProjectClickListener(new ProjectAdapter.OnProjectClickListener()
             {
                 @Override
@@ -135,8 +146,38 @@ public class ProjectListFragment extends Fragment
                     Bundle bundle = new Bundle();
                     bundle.putInt(bundleKey_projID, project.project.getId());
                     bundle.putBoolean(bundleKey_isNewProj, false);
-            
+
                     Navigation.findNavController(getView()).navigate(R.id.actionProjectSelected, bundle);
+                }
+            });
+
+            projectAdapter.setSelectionListener(new ProjectAdapter.SelectionListener()
+            {
+                @Override
+                public void onSelectionStarted()
+                {
+                    if (selectionActionMode == null)
+                    {
+                        selectionActionMode = ((AppCompatActivity) requireActivity())
+                                .startSupportActionMode(selectionActionModeCallback);
+                    }
+                }
+
+                @Override
+                public void onSelectionChanged(int selectedCount)
+                {
+                    if (selectedCount == 0)
+                    {
+                        // Nothing selected anymore — leave selection mode.
+                        if (selectionActionMode != null)
+                        {
+                            selectionActionMode.finish();
+                        }
+                    }
+                    else if (selectionActionMode != null)
+                    {
+                        selectionActionMode.setTitle(getString(R.string.projects_selected_count, selectedCount));
+                    }
                 }
             });
     
@@ -165,13 +206,160 @@ public class ProjectListFragment extends Fragment
                     Navigation.findNavController(getView()).navigate(R.id.actionProjectAdded);
                 }
             });
+
+            // Re-registered on every view (re)creation so the delete-confirmation dialog
+            // can deliver its result even after the screen was rotated while it was open.
+            getChildFragmentManager().setFragmentResultListener(DELETE_PROJECTS_REQUEST_KEY,
+                    getViewLifecycleOwner(), (requestKey, result) -> {
+                        if (result.getBoolean(ConfirmationDialogFragment.RESULT_CONFIRMED, false))
+                        {
+                            deleteSelectedProjects();
+                        }
+                    });
+
+            restoreSelectionState(savedInstanceState);
+        }
+    }
+
+    /** Re-enters multi-select mode after a configuration change (e.g. rotation). */
+    private void restoreSelectionState(Bundle savedInstanceState)
+    {
+        if (savedInstanceState == null || projectAdapter == null)
+        {
+            return;
+        }
+        int[] savedIds = savedInstanceState.getIntArray(KEY_SELECTED_PROJECT_IDS);
+        if (savedIds == null || savedIds.length == 0)
+        {
+            return;
+        }
+        List<Integer> ids = new ArrayList<Integer>(savedIds.length);
+        for (int id : savedIds)
+        {
+            ids.add(id);
+        }
+        projectAdapter.restoreSelection(ids);
+        selectionActionMode = ((AppCompatActivity) requireActivity())
+                .startSupportActionMode(selectionActionModeCallback);
+        if (selectionActionMode != null)
+        {
+            selectionActionMode.setTitle(getString(R.string.projects_selected_count, ids.size()));
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState)
+    {
+        super.onSaveInstanceState(outState);
+        if (projectAdapter != null && projectAdapter.isInSelectionMode())
+        {
+            List<Integer> ids = projectAdapter.getSelectedIds();
+            int[] arr = new int[ids.size()];
+            for (int i = 0; i < ids.size(); i++)
+            {
+                arr[i] = ids.get(i);
+            }
+            outState.putIntArray(KEY_SELECTED_PROJECT_IDS, arr);
         }
     }
     
+    private final ActionMode.Callback selectionActionModeCallback = new ActionMode.Callback()
+    {
+        @Override
+        public boolean onCreateActionMode(ActionMode mode, Menu menu)
+        {
+            mode.getMenuInflater().inflate(R.menu.project_selection_menu, menu);
+            // The delete icon ships as a white glyph, which is invisible on the light
+            // contextual-bar background. Tint it to colorOnSurface so it contrasts in
+            // both light and dark themes.
+            MenuItem deleteItem = menu.findItem(R.id.action_delete_selected);
+            if (deleteItem != null && deleteItem.getIcon() != null)
+            {
+                Drawable icon = DrawableCompat.wrap(deleteItem.getIcon().mutate());
+                int tint = MaterialColors.getColor(requireContext(),
+                        com.google.android.material.R.attr.colorOnSurface, Color.BLACK);
+                DrawableCompat.setTint(icon, tint);
+                deleteItem.setIcon(icon);
+            }
+            return true;
+        }
+
+        @Override
+        public boolean onPrepareActionMode(ActionMode mode, Menu menu)
+        {
+            return false;
+        }
+
+        @Override
+        public boolean onActionItemClicked(ActionMode mode, MenuItem item)
+        {
+            if (item.getItemId() == R.id.action_delete_selected)
+            {
+                confirmDeleteSelectedProjects();
+                return true;
+            }
+            return false;
+        }
+
+        @Override
+        public void onDestroyActionMode(ActionMode mode)
+        {
+            // The bar was dismissed (X, back, or after a delete) — drop selection state.
+            selectionActionMode = null;
+            if (projectAdapter != null)
+            {
+                projectAdapter.clearSelection();
+            }
+        }
+    };
+
+    private void confirmDeleteSelectedProjects()
+    {
+        if (projectAdapter == null || projectAdapter.getSelectedIds().isEmpty())
+        {
+            return;
+        }
+        ConfirmationDialogFragment.newInstance(
+                DELETE_PROJECTS_REQUEST_KEY,
+                R.string.delete_projects_dialog_title,
+                R.string.delete_projects_dialog_message,
+                R.string.action_delete,
+                R.string.action_cancel
+        ).show(getChildFragmentManager(), "confirm_delete_projects");
+    }
+
+    private void deleteSelectedProjects()
+    {
+        if (projectAdapter == null)
+        {
+            return;
+        }
+        // Read the selection at confirm-time (it is preserved across rotation), so the
+        // deletion targets whatever is currently selected.
+        final List<Integer> idsToDelete = projectAdapter.getSelectedIds();
+        if (idsToDelete.isEmpty())
+        {
+            return;
+        }
+        // Deletion runs on the database executor; the projects LiveData refreshes the
+        // list automatically once the rows are gone. Just close the contextual bar.
+        projectWithMetadataViewModel.deleteProjectsWithMetadataByIds(idsToDelete, () -> {});
+        if (selectionActionMode != null)
+        {
+            selectionActionMode.finish();
+        }
+    }
+
     @Override
     public void onDestroyView()
     {
         super.onDestroyView();
+        if (selectionActionMode != null)
+        {
+            selectionActionMode.finish();
+            selectionActionMode = null;
+        }
+        projectAdapter = null;
         binding = null;
     }
 }

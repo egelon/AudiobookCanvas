@@ -138,6 +138,11 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     {
         repository.deleteProjectWithMetadataById(id, onDeleteListener);
     }
+
+    public void deleteProjectsWithMetadataByIds(List<Integer> ids, DeletedItemListener onDeleteListener)
+    {
+        repository.deleteProjectsWithMetadataByIds(ids, onDeleteListener);
+    }
     
     //TODO: do the same for the other methods of the repository
     

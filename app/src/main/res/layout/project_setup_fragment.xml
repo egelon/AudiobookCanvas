@@ -294,6 +294,20 @@
                 android:layout_marginTop="@dimen/space_sm"
                 android:text="@string/pick_voices_label" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/deleteProjectBtn"
+                style="@style/Widget.Audiobook.Button.Outlined"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_lg"
+                android:text="@string/delete_project_btn_label"
+                android:textColor="@color/md_error"
+                app:icon="@drawable/ic_delete_project"
+                app:iconGravity="textStart"
+                app:iconTint="@color/md_error"
+                app:rippleColor="@color/md_error"
+                app:strokeColor="@color/md_error" />
+
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

@@ -66,6 +66,14 @@ public class AudiobookRepository
         });
     }
     
+    public void deleteProjectsWithMetadataByIds(final List<Integer> ids, final DeletedItemListener onDeleteListener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            projectWithMetadataDao.deleteProjectsWithMetadataByIds(ids);
+            onDeleteListener.onDelete();
+        });
+    }
+
     public void deleteTextBlocksByProjectId(int id, final DeletedItemListener onDeleteListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {

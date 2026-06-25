@@ -103,6 +103,14 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="text_preparation_fragment_title">Preparing Text File</string>
     <string name="change_txt_file_btn_label">Change file</string>
     <string name="action_delete_project">Delete</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="projects_selected_count">%1$d selected</string>
+    <string name="delete_projects_dialog_title">Delete projects?</string>
+    <string name="delete_projects_dialog_message">Delete the selected project(s)? This permanently removes their audio and cannot be undone.</string>
+    <string name="delete_project_btn_label">Delete project</string>
+    <string name="delete_project_dialog_title">Delete project?</string>
+    <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
     <string name="open_audiobook_btn_label">Open Audiobook</string>
     <string name="openai_completions_endpoint">https://api.openai.com/v1/chat/completions</string>
     <string name="openai_speech_endpoint">https://api.openai.com/v1/audio/speech</string>

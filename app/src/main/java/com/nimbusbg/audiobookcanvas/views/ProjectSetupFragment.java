@@ -38,8 +38,15 @@ public class ProjectSetupFragment extends Fragment
     String lastBookName;
     String lastAuthorName;
     String lastDescriptionText;
+    // True once the Room load has populated the fields and baselines. Guards the
+    // auto-save in onPause() from firing before the project data has arrived, which
+    // would otherwise compare empty EditTexts against null baselines and wipe the
+    // project with blank values.
+    private boolean isProjectLoaded;
     
     private ProjectWithMetadataViewModel projectWithMetadataViewModel;
+
+    private static final String DELETE_PROJECT_REQUEST_KEY = "delete_project_request";
     
     /*
         private ArrayList<String> contentChunks;
@@ -91,12 +98,23 @@ public class ProjectSetupFragment extends Fragment
         }
         else if (optionItemID == R.id.action_delete_project)
         {
-            deleteProject();
+            confirmDeleteProject();
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
     
+    private void confirmDeleteProject()
+    {
+        ConfirmationDialogFragment.newInstance(
+                DELETE_PROJECT_REQUEST_KEY,
+                R.string.delete_project_dialog_title,
+                R.string.delete_project_dialog_message,
+                R.string.action_delete,
+                R.string.action_cancel
+        ).show(getChildFragmentManager(), "confirm_delete_project");
+    }
+
     private void deleteProject()
     {
         if (getArguments() == null)
@@ -155,16 +173,47 @@ public class ProjectSetupFragment extends Fragment
                 onOpenAudiobookClicked(view);
             }
         });
+
+        binding.deleteProjectBtn.setOnClickListener(new View.OnClickListener()
+        {
+            @Override
+            public void onClick(View view)
+            {
+                confirmDeleteProject();
+            }
+        });
+
+        // Re-registered on every view (re)creation so the confirmation dialog can deliver
+        // its result back even after the screen was rotated while it was showing.
+        getChildFragmentManager().setFragmentResultListener(DELETE_PROJECT_REQUEST_KEY,
+                getViewLifecycleOwner(), (requestKey, result) -> {
+                    if (result.getBoolean(ConfirmationDialogFragment.RESULT_CONFIRMED, false))
+                    {
+                        deleteProject();
+                    }
+                });
         
+        // After a configuration change (e.g. rotation) Android automatically
+        // restores the user's in-progress edits in the EditTexts. The Room LiveData
+        // below delivers asynchronously (after view-state restoration), so if we let
+        // it repopulate the editable fields it would clobber those unsaved edits with
+        // the older persisted values. Only seed the editable fields from the DB on a
+        // fresh load.
+        boolean isViewStateRestored = savedInstanceState != null;
+
         // Note: the change-detection baselines (last*) are captured inside
         // loadSelectedProject()'s observer once the project data has actually been
         // loaded. Capturing them here would read the still-empty EditTexts, because
         // the Room LiveData delivers asynchronously after this method returns.
-        loadSelectedProject();
+        loadSelectedProject(isViewStateRestored);
     }
     
     private void updateCurrentProject()
     {
+        if (!isProjectLoaded || binding == null)
+        {
+            return;
+        }
         if(!Objects.equals(lastProjName, binding.projName.getText().toString()) ||
         !Objects.equals(lastAuthorName, binding.authorName.getText().toString()) ||
         !Objects.equals(lastBookName, binding.bookName.getText().toString()) ||
@@ -179,7 +228,7 @@ public class ProjectSetupFragment extends Fragment
         }
     }
     
-    private void loadSelectedProject()
+    private void loadSelectedProject(final boolean preserveUserEdits)
     {
         int projectID = getArguments().getInt("projectID");
         projectWithMetadataViewModel.getProjectWithMetadataById(projectID).observe(getViewLifecycleOwner(), new Observer<ProjectWithMetadata>()
@@ -189,12 +238,17 @@ public class ProjectSetupFragment extends Fragment
             {
                 if(projectData != null)
                 {
-                    // Update your UI here.
-                    binding.projName.setText(projectData.project.getProjectName());
+                    // Update your UI here. Skip the user-editable fields when the view
+                    // was restored after a config change — Android has already restored
+                    // any unsaved edits there and we must not overwrite them.
+                    if (!preserveUserEdits)
+                    {
+                        binding.projName.setText(projectData.project.getProjectName());
+                        binding.bookName.setText(projectData.audiobookData.getBookTitle());
+                        binding.authorName.setText(projectData.audiobookData.getAuthor());
+                        binding.descriptionText.setText(projectData.audiobookData.getDescription());
+                    }
                     binding.projFileVersion.setText(projectData.project.getProjectVersion());
-                    binding.bookName.setText(projectData.audiobookData.getBookTitle());
-                    binding.authorName.setText(projectData.audiobookData.getAuthor());
-                    binding.descriptionText.setText(projectData.audiobookData.getDescription());
                     binding.textFilePath.setText(projectData.project.getInputFilePath());
 
                     // Capture the change-detection baseline from the persisted values
@@ -204,6 +258,7 @@ public class ProjectSetupFragment extends Fragment
                     lastBookName = projectData.audiobookData.getBookTitle();
                     lastAuthorName = projectData.audiobookData.getAuthor();
                     lastDescriptionText = projectData.audiobookData.getDescription();
+                    isProjectLoaded = true;
     
                     int lastBlockID = projectData.project.getLastProcessedBlockId();
                     binding.lastProcessedBlock.setText(String.valueOf(lastBlockID));
@@ -276,6 +331,18 @@ public class ProjectSetupFragment extends Fragment
         Toast.makeText(this.getActivity(), "Open Audiobook", Toast.LENGTH_LONG).show();
     }
     
+    @Override
+    public void onPause()
+    {
+        super.onPause();
+        // Persist any in-progress edits when leaving the screen. Saving only happens
+        // explicitly via the Save menu action, but the user also expects edits to
+        // survive when they navigate away (back button, Process / Change Voices, or
+        // backgrounding the app). updateCurrentProject() is a no-op unless a field
+        // actually changed, so this is cheap and safe to call here.
+        updateCurrentProject();
+    }
+
     @Override
     public void onDestroyView()
     {
