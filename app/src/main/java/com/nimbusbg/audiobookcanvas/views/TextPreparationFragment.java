@@ -19,6 +19,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
@@ -132,39 +133,37 @@ public class TextPreparationFragment extends Fragment
             @Override
             public void onClick(View view)
             {
-                
-                    processTextFileViewModel.fetchCharactersForUnprocessedTextBlocks();
-                    binding.enqueueBlocksBtn.setVisibility(View.GONE);
-                
+                processTextFileViewModel.fetchCharactersForUnprocessedTextBlocks();
+                // Optimistic feedback; refreshProcessingControls() takes over on the next
+                // Room emission once blocks flip to WAITING_RESPONSE.
+                binding.enqueueBlocksBtn.setVisibility(View.GONE);
+                binding.retryErrorBlocksBtn.setVisibility(View.GONE);
                 binding.stopProcessingBtn.setVisibility(View.VISIBLE);
             }
         });
-        
+
         binding.retryErrorBlocksBtn.setOnClickListener(new View.OnClickListener()
         {
             @Override
             public void onClick(View view)
             {
-                
-                    processTextFileViewModel.retryErrorTextBlocks();
-                    binding.retryErrorBlocksBtn.setVisibility(View.GONE);
-                
+                processTextFileViewModel.retryErrorTextBlocks();
+                binding.enqueueBlocksBtn.setVisibility(View.GONE);
+                binding.retryErrorBlocksBtn.setVisibility(View.GONE);
                 binding.stopProcessingBtn.setVisibility(View.VISIBLE);
             }
         });
-    
+
         binding.stopProcessingBtn.setOnClickListener(new View.OnClickListener()
         {
             @Override
             public void onClick(View view)
             {
-            
                 processTextFileViewModel.stopCharacterRequests();
-            
+                // Hide Stop immediately; the Continue/Retry buttons are surfaced (only if
+                // actually applicable) by refreshProcessingControls() once the cancelled
+                // blocks settle back and the Room observer re-emits.
                 binding.stopProcessingBtn.setVisibility(View.GONE);
-                binding.enqueueBlocksBtn.setText(R.string.continue_processing_btn_label);
-                binding.enqueueBlocksBtn.setVisibility(View.VISIBLE);
-                binding.retryErrorBlocksBtn.setVisibility(View.VISIBLE);
             }
         });
         
@@ -226,10 +225,13 @@ public class TextPreparationFragment extends Fragment
     }
 
     /**
-     * Derives the processing-control visibility from the ViewModel's processing
-     * state rather than leaving it in whatever state the click handlers left the
-     * (now destroyed) views in. Because the ViewModel survives rotation, this
-     * restores the correct Stop/Enqueue buttons after the view is recreated.
+     * Derives the processing-control visibility from the actual text-block states
+     * rather than from whatever the click handlers last left the views in. This is
+     * the single source of truth, called on every Room emission, so the buttons stay
+     * correct when processing finishes on its own and after a rotation:
+     *  - Stop: shown only while at least one request is in flight (WAITING_RESPONSE).
+     *  - Continue: shown when idle and there are still unprocessed blocks.
+     *  - Retry errors: shown when idle and at least one block failed.
      */
     private void refreshProcessingControls()
     {
@@ -238,10 +240,38 @@ public class TextPreparationFragment extends Fragment
             return;
         }
         boolean loaded = binding.progressBar.getVisibility() == View.GONE;
-        boolean processing = processTextFileViewModel.isProcessingStarted()
-                || processTextFileViewModel.isErrorRetryStarted();
-        if (processing)
+        if (!loaded)
         {
+            binding.stopProcessingBtn.setVisibility(View.GONE);
+            binding.enqueueBlocksBtn.setVisibility(View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
+            return;
+        }
+
+        boolean hasWaiting = false;
+        boolean hasUnprocessed = false;
+        boolean hasErrors = false;
+        boolean hasProcessed = false;
+        ProjectWithTextBlocks data = processTextFileViewModel.getProjectWithTextBlocks().getValue();
+        if (data != null && data.textBlocks != null)
+        {
+            for (TextBlock block : data.textBlocks)
+            {
+                switch (block.getState())
+                {
+                    case WAITING_RESPONSE: hasWaiting = true; break;
+                    case NOT_REQUESTED: hasUnprocessed = true; break;
+                    case ERROR: hasErrors = true; break;
+                    case NOT_REVIEWED:
+                    case REVIEWED: hasProcessed = true; break;
+                    default: break;
+                }
+            }
+        }
+
+        if (hasWaiting)
+        {
+            // A request is still in flight — processing is active.
             binding.stopProcessingBtn.setVisibility(View.VISIBLE);
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);
@@ -249,7 +279,11 @@ public class TextPreparationFragment extends Fragment
         else
         {
             binding.stopProcessingBtn.setVisibility(View.GONE);
-            binding.enqueueBlocksBtn.setVisibility(loaded && ttsReady ? View.VISIBLE : View.GONE);
+            binding.enqueueBlocksBtn.setText(hasProcessed
+                    ? R.string.continue_processing_btn_label
+                    : R.string.enqueue_blocks_btn);
+            binding.enqueueBlocksBtn.setVisibility(ttsReady && hasUnprocessed ? View.VISIBLE : View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(ttsReady && hasErrors ? View.VISIBLE : View.GONE);
         }
     }
 
