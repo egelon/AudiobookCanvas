@@ -16,7 +16,7 @@
     <string name="character_settings_fragment_label">Characters</string>
     
     <!-- Get Started screen UI element labels -->
-    <string name="welcome_text">Create a new audio book audiobookProject from a .txt file with the text of your book, or edit an already created audiobookProject</string>
+    <string name="welcome_text">Create a new audio book audiobookProject from a book file (TXT, EPUB, PDF or DOCX) with the text of your book, or edit an already created audiobookProject</string>
     
     
     <!-- Preference Titles -->
@@ -72,7 +72,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="project_name_label">Project name:</string>
     <string name="proj_file_version_label">Project file version:</string>
     <string name="no_text_file_selected_label">No Text File Selected</string>
-    <string name="select_file_btn_label">Select txt file</string>
+    <string name="select_file_btn_label">Select book file</string>
     <string name="book_name_label">Book Name:</string>
     <string name="author_name_label">Author Name:</string>
     <string name="project_description_label">Description:</string>
