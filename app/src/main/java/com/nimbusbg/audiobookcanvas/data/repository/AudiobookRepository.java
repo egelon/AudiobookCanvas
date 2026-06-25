@@ -523,7 +523,11 @@ public class AudiobookRepository
                     names.add(nm);
                 }
 
-                List<List<String>> clusters = AliasMatcher.findCandidateClusters(names);
+                // Generate candidates at the permissive CANDIDATE_FLOOR (0.50), NOT the strict 0.90
+                // default: borderline same-character pairs like "Jaina" / "Jaina Proudmoore" (~0.86)
+                // would otherwise never be offered. The LLM still adjudicates merge-vs-split, and the
+                // per-proposal similarity% gates auto-merge vs. manual review downstream.
+                List<List<String>> clusters = AliasMatcher.findCandidateClusters(names, AliasMatcher.CANDIDATE_FLOOR);
                 if (clusters.isEmpty())
                 {
                     listener.onProposals(new ArrayList<>());
