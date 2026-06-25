@@ -15,7 +15,9 @@ import java.io.Serializable;
                         parentColumns = "id",
                         childColumns = "project_id",
                         onDelete = ForeignKey.CASCADE)},
-        indices = {@Index(value = {"name", "project_id"}, unique = true)}) // Unique constraint)
+        indices = {
+                @Index(value = {"name", "project_id"}, unique = true),
+                @Index(value = {"merged_into_id"})}) // Unique constraint)
 public class StoryCharacter  implements Serializable {
     @NonNull
     @ColumnInfo(name = "id")
@@ -37,6 +39,13 @@ public class StoryCharacter  implements Serializable {
     @NonNull
     @ColumnInfo(name = "project_id")
     private int projectId;
+
+    // Soft-merge tombstone: when non-null, this character was merged INTO the
+    // StoryCharacter whose id this holds (survivor). Tombstoned rows are excluded
+    // from active listings. Logical FK only (not a Room @ForeignKey) so the v2->v3
+    // additive ADD COLUMN migration matches the entity schema. Nullable -> Integer.
+    @ColumnInfo(name = "merged_into_id")
+    private Integer mergedIntoId;
 
     public StoryCharacter(String name, String gender, String voice, final int projectId) {
         this.name = name;
@@ -87,5 +96,15 @@ public class StoryCharacter  implements Serializable {
     public void setId(int id)
     {
         this.id = id;
+    }
+
+    public Integer getMergedIntoId()
+    {
+        return mergedIntoId;
+    }
+
+    public void setMergedIntoId(Integer mergedIntoId)
+    {
+        this.mergedIntoId = mergedIntoId;
     }
 }

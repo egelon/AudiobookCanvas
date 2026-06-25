@@ -118,6 +118,11 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="loading_text_splitting_file">Splitting into pages...</string>
     <string name="loading_text_saved_loading_from_database">Text blocks saved. Loading...</string>
     <string name="character_lines_fragment_label">Character Lines</string>
+    <string name="reconciliation_fragment_label">Reconcile Characters</string>
+    <string name="reconciliation_section_title">Possible duplicate characters</string>
+    <string name="reconciliation_empty_message">No duplicate characters detected.</string>
+    <string name="reconciliation_apply_btn">Apply &amp; Continue</string>
+    <string name="reconciliation_skip_btn">Skip</string>
     <string name="enqueue_blocks_btn">Start processing</string>
     <string name="stop_processing_btn">Stop processing</string>
     <string name="retry_errors_btn_label">Retry errors</string>

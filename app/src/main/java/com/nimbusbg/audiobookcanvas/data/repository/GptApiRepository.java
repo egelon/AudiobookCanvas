@@ -15,6 +15,7 @@ import com.nimbusbg.audiobookcanvas.data.network.CharacterLinesResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.network.GptResponseFormat;
+import com.nimbusbg.audiobookcanvas.data.network.MergeAdjudicationResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptTextToSpeechRequest;
 import com.nimbusbg.audiobookcanvas.data.network.TextLanguageResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.singletons.OkHttpSingleton;
@@ -173,6 +174,43 @@ public class GptApiRepository
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
     }
     
+    public void adjudicateMergeCluster(String clusterData, String tag, ApiResponseListener responseListener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new MergeAdjudicationResponseSchema().getSchema()));
+
+        String adjudicationPrompt =
+                "You are a character-identity adjudication service for a novel. " +
+                "You are given a CLUSTER of candidate character names that a string-similarity pre-filter " +
+                "flagged as POSSIBLY referring to the same person (e.g. honorific/typo/inflection variants). " +
+                "The pre-filter only NOMINATES; you decide. " +
+                "Partition the candidate names into GROUPS, where every name inside a group refers to the SAME real person. " +
+                "You MAY split the cluster into several groups, and you MAY place a name in its own singleton group when it is a distinct person. " +
+                "NEVER merge two distinct people who merely share a surname or family name (fathers and sons, siblings, spouses, relatives are DIFFERENT people). " +
+                "NEVER merge on a shared title alone. Only merge when the names plausibly denote one and the same individual. " +
+                "When unsure, keep names SEPARATE (their own groups). " +
+                "For each group: 'canonical_name' is the best display name for that person (prefer the fullest/most formal candidate that actually appears in the cluster); " +
+                "'members' lists the cluster names that belong to that person, copied EXACTLY as given in the input (each input name appears in exactly one group); " +
+                "'confidence' is 0..1 for how sure you are the members are the same person. " +
+                "Use the sample lines only as evidence of who speaks. " +
+                "Return well-formed JSON: a 'groups' array as specified. Every input name must appear in exactly one group.";
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", adjudicationPrompt));
+
+        String userPrompt = "[Candidate cluster]\n" + clusterData + "\n[Output]";
+        messages.add(new GptChatMessage("user", userPrompt));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        requestBody.setMax_completion_tokens(8000);
+
+        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
+        Gson gson = new Gson();
+        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+    }
+
     public void getSpeech(String input, String voice, String tag, ApiResponseListener responseListener)
     {
         GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("tts-1", input, voice, "mp3");

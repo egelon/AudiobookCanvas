@@ -2,6 +2,7 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 
+import androidx.annotation.NonNull;
 import androidx.lifecycle.LiveData;
 
 import com.nimbusbg.audiobookcanvas.data.listeners.DeletedItemListener;
@@ -29,12 +30,30 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
 import com.nimbusbg.audiobookcanvas.data.network.GptCharacter;
 import com.nimbusbg.audiobookcanvas.data.network.GptCharacterLine;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
+import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.ReconciliationProposalListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.MergeAppliedListener;
+import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
+import com.nimbusbg.audiobookcanvas.data.model.ProposedMerge;
+import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
+import com.nimbusbg.audiobookcanvas.data.network.MergeAdjudicationResult;
+import com.nimbusbg.audiobookcanvas.data.network.MergeGroup;
+import com.nimbusbg.audiobookcanvas.util.AliasMatcher;
+import com.google.gson.Gson;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import okhttp3.Call;
+import okhttp3.Response;
 
 public class AudiobookRepository
 {
@@ -42,6 +61,7 @@ public class AudiobookRepository
     private final ProjectWithTextBlocksDao projectWithTextBlocksDao;
     private final TextBlockWithDataDao textBlockWithDataDao;
     private final CharacterAliasDao characterAliasDao;
+    private final GptApiRepository gptApiRepository;
     private LiveData<List<ProjectWithMetadata>> allProjects;
     private long lastInsertedRowID;
     private int lastInsertedProjID;
@@ -53,6 +73,7 @@ public class AudiobookRepository
         projectWithTextBlocksDao = database.projectWithTextBlocksDao();
         textBlockWithDataDao = database.textBlockWithDataDao();
         characterAliasDao = database.characterAliasDao();
+        gptApiRepository = new GptApiRepository(application);
     }
     
     public void insertProjectWithMetadata(AudiobookProject project, AppInfo appInfo, AudiobookData audiobookData, final InsertedItemListener onInsertListener)
@@ -171,7 +192,7 @@ public class AudiobookRepository
     public void buildRosterForProject(int projectId, RosterListener listener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            List<StoryCharacter> characters = projectWithTextBlocksDao.getCharactersForProjectSync(projectId);
+            List<StoryCharacter> characters = projectWithTextBlocksDao.getActiveCharactersForProjectSync(projectId);
             List<CharacterAlias> aliases = characterAliasDao.getAliasesForProject(projectId);
 
             HashMap<Integer, ArrayList<String>> aliasesByCharacter = new HashMap<>();
@@ -368,6 +389,245 @@ public class AudiobookRepository
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
             textBlockWithDataDao.updateCharacterVoice(selectedCharacterName, newVoice, projectId);
+        });
+    }
+
+    // ===================== Phase 2 U1: reconciliation =====================
+
+    private static final int SAMPLE_LINES_PER_NAME = 2;
+
+    /**
+     * Gather active canonical names (excluding Narrator + tombstoned), cluster them with
+     * AliasMatcher, adjudicate each non-trivial cluster with the LLM, and deliver PROPOSED merges.
+     * The listener is invoked once, off the main thread.
+     */
+    public void proposeReconciliation(int projectId, ReconciliationProposalListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                List<StoryCharacter> active = projectWithTextBlocksDao.getActiveCharactersForProjectSync(projectId);
+
+                // Validation map: lowercased name -> exact existing name.
+                HashMap<String, String> existingByLower = new HashMap<>();
+                List<String> names = new ArrayList<>();
+                for (StoryCharacter c : active)
+                {
+                    if (c == null || c.getName() == null) { continue; }
+                    String nm = c.getName().trim();
+                    if (nm.isEmpty()) { continue; }
+                    if (nm.equalsIgnoreCase("Narrator")) { continue; }
+                    existingByLower.put(nm.toLowerCase(Locale.ROOT), nm);
+                    names.add(nm);
+                }
+
+                List<List<String>> clusters = AliasMatcher.findCandidateClusters(names);
+                if (clusters.isEmpty())
+                {
+                    listener.onProposals(new ArrayList<>());
+                    return;
+                }
+
+                final List<ProposedMerge> proposals = Collections.synchronizedList(new ArrayList<>());
+                final AtomicInteger remaining = new AtomicInteger(clusters.size());
+
+                for (List<String> cluster : clusters)
+                {
+                    final String clusterData = buildClusterData(projectId, cluster);
+                    gptApiRepository.adjudicateMergeCluster(clusterData, "reconcile_p" + projectId,
+                            new ApiResponseListener()
+                            {
+                                @Override
+                                public void OnResponse(@NonNull Call call, @NonNull Response response)
+                                {
+                                    try
+                                    {
+                                        parseAdjudicationInto(proposals, projectId, existingByLower, cluster, response);
+                                    }
+                                    finally
+                                    {
+                                        if (remaining.decrementAndGet() == 0)
+                                        {
+                                            listener.onProposals(new ArrayList<>(proposals));
+                                        }
+                                    }
+                                }
+
+                                @Override
+                                public void OnError(@NonNull Call call, @NonNull IOException e)
+                                {
+                                    // Treat a failed cluster as "no merge proposed" and continue.
+                                    if (remaining.decrementAndGet() == 0)
+                                    {
+                                        listener.onProposals(new ArrayList<>(proposals));
+                                    }
+                                }
+                            });
+                }
+            }
+            catch (Exception e)
+            {
+                listener.onError(e.getMessage());
+            }
+        });
+    }
+
+    private String buildClusterData(int projectId, List<String> cluster)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Candidate names (may be ONE person or SEVERAL different people):\n");
+        for (String name : cluster)
+        {
+            sb.append("- ").append(name).append("\n");
+            List<String> samples =
+                    projectWithTextBlocksDao.getSampleLinesForCharacterInProject(projectId, name, SAMPLE_LINES_PER_NAME);
+            if (samples != null)
+            {
+                for (String line : samples)
+                {
+                    if (line == null) { continue; }
+                    String trimmed = line.trim();
+                    if (trimmed.length() > 160) { trimmed = trimmed.substring(0, 160); }
+                    sb.append("    sample: ").append(trimmed).append("\n");
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    private void parseAdjudicationInto(List<ProposedMerge> proposals,
+                                       int projectId,
+                                       HashMap<String, String> existingByLower,
+                                       List<String> cluster,
+                                       Response response)
+    {
+        try
+        {
+            String jsonBody = response.body().string();
+            Gson gson = new Gson();
+            GptChatResponse gptResponse = gson.fromJson(jsonBody, GptChatResponse.class);
+            if (gptResponse == null || gptResponse.hasError() || gptResponse.getChoices() == null
+                    || gptResponse.getChoices().isEmpty())
+            {
+                return;
+            }
+            if ("length".equals(gptResponse.getChoices().get(0).getFinish_reason()))
+            {
+                return; // truncated structured output is unusable
+            }
+            String content = gptResponse.getChoices().get(0).getMessage().getContent();
+            MergeAdjudicationResult result = gson.fromJson(content, MergeAdjudicationResult.class);
+            if (result == null || result.getGroups() == null) { return; }
+
+            // Restrict membership to names that are actually in THIS cluster (case-insensitive).
+            Set<String> clusterLower = new LinkedHashSet<>();
+            for (String n : cluster) { clusterLower.add(n.toLowerCase(Locale.ROOT)); }
+
+            for (MergeGroup group : result.getGroups())
+            {
+                if (group == null || group.getMembers() == null) { continue; }
+
+                // Resolve members to exact existing names, deduped, in-cluster only.
+                LinkedHashSet<String> resolved = new LinkedHashSet<>();
+                for (String m : group.getMembers())
+                {
+                    if (m == null) { continue; }
+                    String lower = m.trim().toLowerCase(Locale.ROOT);
+                    if (!clusterLower.contains(lower)) { continue; }
+                    String exact = existingByLower.get(lower);
+                    if (exact != null) { resolved.add(exact); }
+                }
+                if (resolved.size() < 2) { continue; } // singleton/empty = no merge
+
+                // Survivor: prefer the group's canonical_name if it maps to a resolved member.
+                String survivor = null;
+                if (group.getCanonical_name() != null)
+                {
+                    String canonExact = existingByLower.get(group.getCanonical_name().trim().toLowerCase(Locale.ROOT));
+                    if (canonExact != null && resolved.contains(canonExact)) { survivor = canonExact; }
+                }
+                List<String> members = new ArrayList<>(resolved);
+                if (survivor == null) { survivor = members.get(0); }
+
+                List<String> losers = new ArrayList<>();
+                for (String m : members)
+                {
+                    if (!m.equalsIgnoreCase(survivor)) { losers.add(m); }
+                }
+                if (losers.isEmpty()) { continue; }
+
+                proposals.add(new ProposedMerge(projectId, survivor, losers, group.getConfidence(), members));
+            }
+        }
+        catch (Exception ignored)
+        {
+            // Parse failure for this cluster => no proposal; other clusters still proceed.
+        }
+    }
+
+    /**
+     * Apply each approved merge atomically on the DB executor. Each ProposedMerge can expand to
+     * multiple loser->survivor transactions. Returns the undo records via the listener.
+     */
+    public void applyMerges(List<ProposedMerge> approvedMerges, MergeAppliedListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                List<MergeUndoRecord> undoRecords = new ArrayList<>();
+                if (approvedMerges != null)
+                {
+                    for (ProposedMerge merge : approvedMerges)
+                    {
+                        if (merge == null || !merge.approved || merge.survivorName == null
+                                || merge.loserNames == null) { continue; }
+
+                        StoryCharacter survivor =
+                                projectWithTextBlocksDao.getCharacterByNameAndProject(merge.projectId, merge.survivorName);
+                        if (survivor == null) { continue; }
+
+                        for (String loserName : merge.loserNames)
+                        {
+                            if (loserName == null || loserName.equalsIgnoreCase(survivor.getName())) { continue; }
+                            StoryCharacter loser =
+                                    projectWithTextBlocksDao.getCharacterByNameAndProject(merge.projectId, loserName);
+                            if (loser == null || loser.getId() == survivor.getId()) { continue; }
+
+                            MergeUndoRecord rec = projectWithTextBlocksDao.applyMergeTransaction(
+                                    merge.projectId, survivor.getId(), survivor.getName(),
+                                    loser.getId(), loser.getName());
+                            undoRecords.add(rec);
+                        }
+                    }
+                }
+                listener.onMergesApplied(undoRecords);
+            }
+            catch (Exception e)
+            {
+                listener.onError(e.getMessage());
+            }
+        });
+    }
+
+    /** Reverse applied merges (in-screen undo). Undoes in reverse order. */
+    public void undoMerges(List<MergeUndoRecord> undoRecords, MergeAppliedListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                if (undoRecords != null)
+                {
+                    for (int i = undoRecords.size() - 1; i >= 0; i--)
+                    {
+                        projectWithTextBlocksDao.undoMergeTransaction(undoRecords.get(i));
+                    }
+                }
+                listener.onMergesApplied(new ArrayList<>());
+            }
+            catch (Exception e)
+            {
+                listener.onError(e.getMessage());
+            }
         });
     }
 }

@@ -6,6 +6,7 @@ import android.os.AsyncTask;
 import androidx.annotation.NonNull;
 import androidx.room.Database;
 import androidx.room.Room;
+import androidx.room.migration.Migration;
 import androidx.room.RoomDatabase;
 import androidx.room.TypeConverters;
 import androidx.sqlite.db.SupportSQLiteDatabase;
@@ -40,7 +41,7 @@ import java.util.concurrent.Executors;
         EditHistory.class,
         MusicTrack.class,
         TextBlock.class
-}, version = 2, exportSchema = false)
+}, version = 3, exportSchema = false)
 
 @TypeConverters({Converters.class})
 
@@ -50,7 +51,19 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
     
     private static final int NUMBER_OF_THREADS = 8;
     public static final ExecutorService databaseWriteExecutor = Executors.newFixedThreadPool(NUMBER_OF_THREADS);
-    
+
+    // v2 -> v3: additive soft-merge tombstone column on storyCharacter (Phase 2 U1).
+    // Existing projects MUST survive: explicit ALTER, not the destructive fallback.
+    static final Migration MIGRATION_2_3 = new Migration(2, 3)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE storyCharacter ADD COLUMN merged_into_id INTEGER");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_storyCharacter_merged_into_id ON storyCharacter (merged_into_id)");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
@@ -62,6 +75,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();
