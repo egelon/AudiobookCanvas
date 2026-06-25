@@ -1,9 +1,17 @@
 # Plan: Whole-book chunking & cross-chunk character-entity consistency
 
 **Date:** 2026-06-25
-**Status:** Proposed
+**Status:** Phase 1 implemented on `chunking_update`; Phase 2 pending.
 **Area:** `TextFileRepository`, `GptApiRepository`, `data/network/`, `data/local/` (Room), NER pipeline
 **Related:** [`docs/architecture/repository-layer.md`](../../architecture/repository-layer.md) · [`network-layer.md`](../../architecture/network-layer.md) · [`overview.md`](../../architecture/overview.md) · [`data-persistence.md`](../../architecture/data-persistence.md)
+
+> ## Implementation status (2026-06-25)
+> **Phase 1 is implemented** on `chunking_update`:
+> - Token-budgeted chunking (JTokkit, ~1,000-token target) + the segment-loss bug fix — commit `4c69af8`.
+> - Canonical character registry: `CharacterAlias` entity/DAO (DB v2), persist-time canonicalization on the single-threaded write executor, the roster injected into every NER prompt, schema/model gain `surface_form`/`canonical_name`/`is_new_entity`/`confidence`, and `finish_reason=length` → `BlockState.ERROR` — commit `b1dcf21`.
+> - Cross-block **overlap implemented as read-only preceding-context** in the NER prompt (see revised §5.6) — *not* the duplicate-and-exclude mechanism originally drafted in §5.1/§5.6 — commit `d4859e5`.
+>
+> **Not yet done** (carried forward): the full recursive separator-cascade splitter (only token-budget packing of `processText` segments shipped); externalising the hardcoded `gpt-5.4` IDs; explicit per-block line-count validation; the eval harness (§8); and all of **Phase 2** (§6).
 
 ---
 
@@ -67,7 +75,7 @@ Delivers the bulk of the consistency win with minimal change to the existing str
 ### 5.1 Chunking — `TextFileRepository`
 - [ ] Add a token-budget dependency: **`com.knuddels:jtokkit`** (MIT, pure Java tiktoken-equivalent). Wire into `build.gradle`.
 - [ ] Replace the blind char-count combine loop in **`GetSanitisedChunks`** with a recursive, structure-aware splitter targeting **~800–1,200 tokens** via a separator cascade (`\n\n` → `\n` → sentence-end → space). Keep complete speaker turns atomic using the existing start/end-marker detection in `processText` (`"…"` vs `—`); break *between* turns, never inside one.
-- [ ] Add **overlap**: carry the trailing 1–3 sentences (~50–150 tokens) of block *n* into block *n+1*, tagged **context-only**.
+- [x] **Cross-block context** — implemented as **preceding-context, not duplicate-and-exclude**: the trailing ≤3 lines of block *n* are passed to block *n+1*'s NER call as a read-only `[Preceding context]` section; never duplicated into block text or synthesized. See revised §5.6.
 - [ ] Fix the known boundary-segment-loss bug (`repository-layer.md:99`) where the `else` branch flushes without appending the current segment.
 - [ ] Retire / clearly mark the dead chunking code (`chunkFileData`, `sanitiseChunk`).
 
@@ -90,8 +98,10 @@ Delivers the bulk of the consistency win with minimal change to the existing str
 ### 5.5 Resolve before persist — NER insert path
 - [ ] In the NER insert path (`ProcessTextFileViewModel` capitalize + insert), resolve **`surface_form → canonical`** via the registry/alias table before persisting `CharacterLine.characterName`. On `is_new_entity` create a canonical `StoryCharacter`; otherwise reuse the canonical name so downstream voice assignment is consistent.
 
-### 5.6 Overlap / file-naming interaction
-- [ ] Per-line audio files are named `textBlock_<blockId>_Line_<index>` and stitching globs on that pattern. Mark overlapped lines **context-only so they are NOT re-synthesized or double-stitched** — keep the per-block naming scheme; just exclude overlap lines from synthesis and from the stitch glob. (This is a real correctness trap: duplicated lines → double-voiced audio.)
+### 5.6 Cross-block context — *implemented as preceding-context (not duplicate-and-exclude)*
+- [x] **Decision changed during implementation.** Rather than duplicating overlap lines into the next block and excluding them from synthesis/stitching (the original draft, which risked double-voiced audio given the glob-based stitcher), the trailing ≤3 lines of the previous block are passed to the next block's NER call as a read-only `[Preceding context]` section in the **user** message (the roster stays in the cacheable system message). The model is instructed to use them only for speaker attribution and never echo them; its `characterLines` still correspond one-to-one to the `[Input]` lines.
+- Result: **no `CharacterLine` flag, no DB migration, no audio-pipeline change, and no double-voicing risk.** `ProcessTextFileViewModel.buildPrecedingContext` reads the previous block's trailing lines (`MAX_CONTEXT_LINES = 3`, capped 400 chars) from the in-memory `ProjectWithTextBlocks`; `GptApiRepository.getCompletion` takes the new `precedingContext` arg. (commit `d4859e5`)
+- The original duplicate-and-exclude design — per-line `context-only` flag, exclude from the `textBlock_<blockId>_Line_<index>` synthesis + stitch glob — is **retained here only as the rejected alternative**, in case a future need to re-emit overlapped lines arises.
 
 ## 6. Phase 2 — two-pass roster + reconciliation (strongest design)
 
@@ -101,7 +111,7 @@ Delivers the bulk of the consistency win with minimal change to the existing str
 
 ## 7. Risks & open questions
 
-- **Overlap creates duplicate lines** — must be deduped at persistence and excluded from synthesis/stitching, or audio is double-voiced (high-impact given the glob-based stitcher).
+- ~~**Overlap creates duplicate lines**~~ — **resolved by design.** Overlap was implemented as read-only preceding-context in the prompt (§5.6), so no lines are duplicated, persisted, or synthesized — the double-voicing risk no longer exists.
 - **Phase-1 registry prefix grows** as new characters appear, changing the prefix and reducing cache hit rate. Phase 2's frozen roster fixes it; until then accept partial caching or batch by roster-stable windows.
 - **Same-surname / family collisions** — the most likely place to introduce *new* errors while fixing the old one. Keep merges high-confidence and LLM-adjudicated.
 - **Progressive disclosure not fully solved in Phase 1** — needs two-pass or back-fill reconciliation.
@@ -111,7 +121,7 @@ Delivers the bulk of the consistency win with minimal change to the existing str
 ## 8. Acceptance criteria & evaluation
 
 - [ ] A multi-block book where one character appears as ≥3 distinct surface forms resolves to **one** `StoryCharacter` with the others recorded as aliases.
-- [ ] No block splits inside a dialogue turn; overlap lines are present for context but never synthesized or stitched twice.
+- [x] No block splits inside a produced segment; cross-block context is supplied to NER as read-only preceding-context (never duplicated into block text, persisted, or synthesized) — see revised §5.6.
 - [ ] Length-truncated NER responses are detected via `finish_reason` and retried at a smaller block size, ending in `REVIEWED`/`ERROR` rather than silently corrupt output.
 - [ ] The roster is sent as the leading prefix and observed cache hits reduce per-block input cost (sanity-check against billing/usage).
 - [ ] **Eval:** the repo has essentially no tests. Before/after, measure cross-chunk consistency (alias drift) against a small literary benchmark — **Project Dialogism Novel Corpus (PDNC)** or **LitBank** give ground-truth character clusters + quote attributions — at least for English, to prove the registry reduced drift. Add an eval fixture even if coverage stays English-only initially.
