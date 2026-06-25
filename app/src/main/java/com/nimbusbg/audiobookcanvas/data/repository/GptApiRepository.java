@@ -59,7 +59,7 @@ public class GptApiRepository
         
         // adding params to json object.
 
-        requestBody.setModel("ft:gpt-4o-2024-08-06:personal::A3PcsOfF");
+        requestBody.setModel("gpt-5.4");
         requestBody.setResponse_format(new GptResponseFormat(new CharacterLinesResponseSchema().getSchema()));
 
         String namedEntityRecognitionPrompt = "You are a Named Entity Recognition web server. Perform Named Entity Recognition on the following text fragment, following these rules. " +
@@ -109,11 +109,11 @@ public class GptApiRepository
         messages.add(new GptChatMessage("user", prompt));
 
         requestBody.setMessages(messages);
-        requestBody.setTemperature(0);
-        requestBody.setMax_tokens(1700);
-        requestBody.setTop_p(1);
-        requestBody.setFrequency_penalty(0.0);
-        requestBody.setPresence_penalty(0.0);
+        // gpt-5.4 is a reasoning model: use reasoning_effort + max_completion_tokens
+        // (it rejects temperature/top_p/penalties/max_tokens). Headroom is generous so
+        // low-effort reasoning tokens don't truncate the structured NER output.
+        requestBody.setReasoning_effort("low");
+        requestBody.setMax_completion_tokens(16000);
         return requestBody;
     }
     
@@ -128,7 +128,7 @@ public class GptApiRepository
     public void getTextLanguage(String textSample, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-4o-2024-08-06");
+        requestBody.setModel("gpt-5.4");
         requestBody.setResponse_format(new GptResponseFormat(new TextLanguageResponseSchema().getSchema()));
         String languageRecognitionPrompt = "You are a language recogniser service. You need to recognise the language of the following snippet of text.\n"+
                 "Your response needs to be a well-formed JSON, containing an object with the following properties: \n"+
@@ -144,12 +144,11 @@ public class GptApiRepository
         messages.add(new GptChatMessage("user", textSample));
     
         requestBody.setMessages(messages);
-        requestBody.setTemperature(0);
-        requestBody.setMax_tokens(1700);
-        requestBody.setTop_p(1);
-        requestBody.setFrequency_penalty(0.0);
-        requestBody.setPresence_penalty(0.0);
-        
+        // gpt-5.4 reasoning model: reasoning_effort + max_completion_tokens instead of
+        // the unsupported temperature/top_p/penalties/max_tokens.
+        requestBody.setReasoning_effort("low");
+        requestBody.setMax_completion_tokens(4000);
+
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);

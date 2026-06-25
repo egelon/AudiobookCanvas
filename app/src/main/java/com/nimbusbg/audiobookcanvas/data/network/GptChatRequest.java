@@ -6,92 +6,63 @@ public class GptChatRequest
 {
     String model;
     private List<GptChatMessage> messages;
-    
-    int temperature;
-    int max_tokens;
-    int top_p;
-    double frequency_penalty;
-    double presence_penalty;
-    
+
+    // Reasoning models (e.g. gpt-5.4) use these instead of the classic sampling
+    // params: they reject temperature/top_p/frequency_penalty/presence_penalty and
+    // require max_completion_tokens in place of max_tokens. Both are nullable so Gson
+    // omits them from the JSON when unset.
+    private String reasoning_effort;
+    private Integer max_completion_tokens;
+
     private GptResponseFormat response_format;
-    
+
     // Add getters and setters.
-    
+
     public String getModel()
     {
         return model;
     }
-    
+
     public void setModel(String model)
     {
         this.model = model;
     }
-    
+
     public List<GptChatMessage> getMessages()
     {
         return messages;
     }
-    
+
     public void setMessages(List<GptChatMessage> messages)
     {
         this.messages = messages;
     }
-    
-    public int getTemperature()
+
+    public String getReasoning_effort()
     {
-        return temperature;
+        return reasoning_effort;
     }
-    
-    public void setTemperature(int temperature)
+
+    public void setReasoning_effort(String reasoning_effort)
     {
-        this.temperature = temperature;
+        this.reasoning_effort = reasoning_effort;
     }
-    
-    public int getMax_tokens()
+
+    public Integer getMax_completion_tokens()
     {
-        return max_tokens;
+        return max_completion_tokens;
     }
-    
-    public void setMax_tokens(int max_tokens)
+
+    public void setMax_completion_tokens(Integer max_completion_tokens)
     {
-        this.max_tokens = max_tokens;
+        this.max_completion_tokens = max_completion_tokens;
     }
-    
-    public int getTop_p()
-    {
-        return top_p;
-    }
-    
-    public void setTop_p(int top_p)
-    {
-        this.top_p = top_p;
-    }
-    
-    public double getFrequency_penalty()
-    {
-        return frequency_penalty;
-    }
-    
-    public void setFrequency_penalty(double frequency_penalty)
-    {
-        this.frequency_penalty = frequency_penalty;
-    }
-    
-    public double getPresence_penalty()
-    {
-        return presence_penalty;
-    }
-    
-    public void setPresence_penalty(double presence_penalty)
-    {
-        this.presence_penalty = presence_penalty;
-    }
-    
+
     public GptResponseFormat getResponse_format()
     {
         return response_format;
     }
-    
+
     public void setResponse_format(GptResponseFormat response_format)
     {
         this.response_format = response_format;
