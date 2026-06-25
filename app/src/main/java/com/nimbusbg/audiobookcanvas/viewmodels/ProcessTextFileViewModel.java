@@ -15,7 +15,9 @@ import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.RosterListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.VoiceNameProvider;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
@@ -190,20 +192,26 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     public void performNamedEntityRecognition(TextBlock textBlock, String tag)
     {
         setTextBlockStateById(textBlock.getId(), BlockState.WAITING_RESPONSE);
-        gptApiRepository.getCompletion(textBlock.getText(), tag, new ApiResponseListener()
+        databaseRepository.buildRosterForProject(textBlock.getProjectId(), new RosterListener()
         {
             @Override
-            public void OnResponse(@NonNull Call call, @NonNull Response response)
+            public void onRoster(String roster)
             {
-                Log.d("ProcessTextFileViewModel", "OnResponse received for request: " + call.request().body().toString());
-    
-                OnCompletionResponse(response, textBlock);
-            }
+                gptApiRepository.getCompletion(textBlock.getText(), roster, tag, new ApiResponseListener()
+                {
+                    @Override
+                    public void OnResponse(@NonNull Call call, @NonNull Response response)
+                    {
+                        Log.d("ProcessTextFileViewModel", "OnResponse received for request: " + call.request().body().toString());
+                        OnCompletionResponse(response, textBlock);
+                    }
 
-            @Override
-            public void OnError(@NonNull Call call, @NonNull IOException e)
-            {
-                OnCompletionError(e.getMessage(), textBlock);
+                    @Override
+                    public void OnError(@NonNull Call call, @NonNull IOException e)
+                    {
+                        OnCompletionError(e.getMessage(), textBlock);
+                    }
+                });
             }
         });
     }
@@ -228,15 +236,30 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                 }
                 else
                 {
-                    storeCharactersForTextBlock(gptResponse, textBlock, new InsertedMultipleItemsListener()
+                    String finishReason = null;
+                    if (gptResponse.getChoices() != null && !gptResponse.getChoices().isEmpty())
                     {
-                        @Override
-                        public void onInsert(List<Long> itemIds)
+                        finishReason = gptResponse.getChoices().get(0).getFinish_reason();
+                    }
+                    if ("length".equals(finishReason))
+                    {
+                        // Length-truncated structured output is unrepairable: do NOT persist partial lines.
+                        Log.d("ProcessTextFileViewModel", "NER response truncated (finish_reason=length) for block "
+                                + textBlock.getId() + " - marking ERROR.");
+                        setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
+                    }
+                    else
+                    {
+                        storeCharactersForTextBlock(gptResponse, textBlock, new InsertedMultipleItemsListener()
                         {
-                            Log.d("ProcessTextFileViewModel", "OnCompletionResponse - inserted " + String.valueOf(itemIds.size()) + " characters for text block ID: " + String.valueOf(textBlock.getId()));
-                            setTextBlockStateById(textBlock.getId(), BlockState.NOT_REVIEWED);
-                        }
-                    });
+                            @Override
+                            public void onInsert(List<Long> itemIds)
+                            {
+                                Log.d("ProcessTextFileViewModel", "OnCompletionResponse - inserted " + String.valueOf(itemIds.size()) + " lines for text block ID: " + String.valueOf(textBlock.getId()));
+                                setTextBlockStateById(textBlock.getId(), BlockState.NOT_REVIEWED);
+                            }
+                        });
+                    }
                 }
             }
             catch (com.google.gson.JsonSyntaxException ex)
@@ -278,58 +301,16 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         String responseContent = apiResponse.getChoices().get(0).getMessage().getContent();
         try {
             GptCompletion completion = gson.fromJson(responseContent, GptCompletion.class);
-            
-            // Capitalize the 'character' member of each GptCharacterLine
-            for (GptCharacterLine characterLine : completion.getCharacterLines()) {
-                characterLine.setCharacter(capitalizeFirstLetter(characterLine.getCharacter()));
-            }
-            
-            // Capitalize the 'character' member of each GptCharacter
-            for (GptCharacter character : completion.getCharacters()) {
-                character.setCharacter(capitalizeFirstLetter(character.getCharacter()));
-            }
-            
-            List<CharacterLine> characterLinesList = addCharacterLines(textBlock.getId(), completion.getCharacterLines());
-            List<StoryCharacter> storyCharacters = addAllStoryCharacters(completion.getCharacters(), textBlock.getProjectId());
-            
-            databaseRepository.storeCharacterLinesAndCharacters(characterLinesList, storyCharacters, onInsertListener);
+            databaseRepository.persistNerResult(
+                    textBlock.getProjectId(),
+                    textBlock.getId(),
+                    completion,
+                    () -> ttsRepository.getRandomVoiceName(),
+                    onInsertListener);
         } catch (com.google.gson.JsonSyntaxException ex) {
             Log.d("ProcessTextFileViewModel", "storeCharactersForTextBlock couldn't parse completion json: " + ex);
             setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
         }
-    }
-    
-    private String capitalizeFirstLetter(String input) {
-        if (input == null || input.isEmpty()) {
-            return input;
-        }
-        return Character.toTitleCase(input.charAt(0)) + input.substring(1);
-    }
-    
-    private List<StoryCharacter> addAllStoryCharacters(List<GptCharacter> characters, int projectId) {
-        ArrayList<StoryCharacter> result = new ArrayList<>();
-        result.add(new StoryCharacter("Narrator", "none", ttsRepository.getRandomVoiceName(), projectId));
-    
-        for (GptCharacter character : characters)
-        {
-            String characterName = character.getCharacter();
-            String characterGender = character.getGender();
-    
-            result.add(new StoryCharacter(characterName, characterGender, ttsRepository.getRandomVoiceName(), projectId));
-        }
-        return result;
-    }
-    
-    private ArrayList<CharacterLine> addCharacterLines(int textBlockId, List<GptCharacterLine> completionLines)
-    {
-        ArrayList<CharacterLine> result = new ArrayList<>();
-        int i=0;
-        for (GptCharacterLine characterLine : completionLines)
-        {
-            result.add(new CharacterLine(textBlockId, i, characterLine.getCharacter(), characterLine.getLine()));
-            i++;
-        }
-        return result;
     }
 
     public void destroyTTS()

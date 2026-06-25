@@ -47,4 +47,13 @@ public interface ProjectWithTextBlocksDao
     
     @Query("Select * FROM storyCharacter WHERE name = :name")
     StoryCharacter getCharacterByName(String name);
+
+    @Query("SELECT * FROM storyCharacter WHERE id = :id")
+    StoryCharacter getCharacterById(int id);
+
+    @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId AND name = :name COLLATE NOCASE LIMIT 1")
+    StoryCharacter getCharacterByNameAndProject(int projectId, String name);
+
+    @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId ORDER BY id ASC")
+    List<StoryCharacter> getCharactersForProjectSync(int projectId);
 }

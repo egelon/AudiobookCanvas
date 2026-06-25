@@ -22,16 +22,26 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
+import com.nimbusbg.audiobookcanvas.data.listeners.RosterListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.VoiceNameProvider;
+import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
+import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
+import com.nimbusbg.audiobookcanvas.data.network.GptCharacter;
+import com.nimbusbg.audiobookcanvas.data.network.GptCharacterLine;
+import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 
 public class AudiobookRepository
 {
     private final ProjectWithMetadataDao projectWithMetadataDao;
     private final ProjectWithTextBlocksDao projectWithTextBlocksDao;
     private final TextBlockWithDataDao textBlockWithDataDao;
+    private final CharacterAliasDao characterAliasDao;
     private LiveData<List<ProjectWithMetadata>> allProjects;
     private long lastInsertedRowID;
     private int lastInsertedProjID;
@@ -42,6 +52,7 @@ public class AudiobookRepository
         projectWithMetadataDao = database.projectWithMetadataDao();
         projectWithTextBlocksDao = database.projectWithTextBlocksDao();
         textBlockWithDataDao = database.textBlockWithDataDao();
+        characterAliasDao = database.characterAliasDao();
     }
     
     public void insertProjectWithMetadata(AudiobookProject project, AppInfo appInfo, AudiobookData audiobookData, final InsertedItemListener onInsertListener)
@@ -156,7 +167,171 @@ public class AudiobookRepository
             onInsertListener.onInsert(insertedLines);
         });
     }
-    
+
+    public void buildRosterForProject(int projectId, RosterListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            List<StoryCharacter> characters = projectWithTextBlocksDao.getCharactersForProjectSync(projectId);
+            List<CharacterAlias> aliases = characterAliasDao.getAliasesForProject(projectId);
+
+            HashMap<Integer, ArrayList<String>> aliasesByCharacter = new HashMap<>();
+            for (CharacterAlias a : aliases)
+            {
+                aliasesByCharacter
+                        .computeIfAbsent(a.getCanonicalCharacterId(), k -> new ArrayList<>())
+                        .add(a.getAlias());
+            }
+
+            StringBuilder sb = new StringBuilder();
+            for (StoryCharacter c : characters)
+            {
+                sb.append("- ").append(c.getName())
+                  .append(" (").append(c.getGender()).append(")");
+                ArrayList<String> al = aliasesByCharacter.get(c.getId());
+                if (al != null && !al.isEmpty())
+                {
+                    sb.append(" [aliases: ");
+                    for (int i = 0; i < al.size(); i++)
+                    {
+                        if (i > 0) { sb.append(", "); }
+                        sb.append(al.get(i));
+                    }
+                    sb.append("]");
+                }
+                sb.append("\n");
+            }
+            listener.onRoster(sb.toString());
+        });
+    }
+
+    // Authoritative, single-threaded NER-result persist + canonicalization.
+    public void persistNerResult(int projectId,
+                                 int textBlockId,
+                                 GptCompletion completion,
+                                 VoiceNameProvider voiceProvider,
+                                 InsertedMultipleItemsListener onInsertListener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            // Per-block cache: lowercased surface form -> resolved canonical name.
+            HashMap<String, String> resolved = new HashMap<>();
+
+            // Gender hints from the model's characters[] array (lowercased surface -> gender).
+            HashMap<String, String> genderHints = new HashMap<>();
+            if (completion.getCharacters() != null)
+            {
+                for (GptCharacter c : completion.getCharacters())
+                {
+                    if (c == null || c.getCharacter() == null) { continue; }
+                    String g = (c.getGender() == null) ? "unknown" : c.getGender();
+                    genderHints.put(c.getCharacter().trim().toLowerCase(Locale.ROOT), g);
+                }
+            }
+
+            // Always ensure a canonical Narrator exists for the project.
+            resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider);
+
+            ArrayList<CharacterLine> lines = new ArrayList<>();
+            int index = 0;
+            if (completion.getCharacterLines() != null)
+            {
+                for (GptCharacterLine gl : completion.getCharacterLines())
+                {
+                    String surface = gl.getSurface_form();
+                    if (surface == null || surface.trim().isEmpty())
+                    {
+                        surface = gl.getCharacter(); // legacy fallback
+                    }
+                    if (surface == null || surface.trim().isEmpty())
+                    {
+                        surface = "Unknown";
+                    }
+                    String genderHint = genderHints.get(surface.trim().toLowerCase(Locale.ROOT));
+                    String canonicalName = resolveCanonical(projectId, surface, genderHint, resolved, voiceProvider);
+                    lines.add(new CharacterLine(textBlockId, index, canonicalName, gl.getLine()));
+                    index++;
+                }
+            }
+
+            List<Long> insertedLines = projectWithTextBlocksDao.setCharacterLines(lines);
+            onInsertListener.onInsert(insertedLines);
+        });
+    }
+
+    // Exact OR case-insensitive alias/canonical-name resolution ONLY. Never fuzzy.
+    private String resolveCanonical(int projectId,
+                                    String surfaceForm,
+                                    String genderHint,
+                                    HashMap<String, String> cache,
+                                    VoiceNameProvider voiceProvider)
+    {
+        String surface = (surfaceForm == null) ? "" : surfaceForm.trim();
+        if (surface.isEmpty()) { surface = "Unknown"; }
+        String key = surface.toLowerCase(Locale.ROOT);
+
+        String cached = cache.get(key);
+        if (cached != null) { return cached; }
+
+        // 1) Existing alias within this project.
+        CharacterAlias alias = characterAliasDao.findAliasByName(projectId, surface);
+        if (alias != null)
+        {
+            StoryCharacter canon = projectWithTextBlocksDao.getCharacterById(alias.getCanonicalCharacterId());
+            if (canon != null)
+            {
+                cache.put(key, canon.getName());
+                return canon.getName();
+            }
+        }
+
+        // 2) Existing canonical character name within this project.
+        StoryCharacter existing = projectWithTextBlocksDao.getCharacterByNameAndProject(projectId, surface);
+        if (existing != null)
+        {
+            characterAliasDao.insertAlias(new CharacterAlias(projectId, surface, existing.getId()));
+            cache.put(key, existing.getName());
+            return existing.getName();
+        }
+
+        // 3) New canonical character + alias row.
+        String canonicalName = capitalizeFirstLetter(surface);
+        String gender;
+        if (surface.equalsIgnoreCase("Narrator"))
+        {
+            gender = "none";
+        }
+        else if (genderHint != null && !genderHint.isEmpty())
+        {
+            gender = genderHint;
+        }
+        else
+        {
+            gender = "unknown";
+        }
+
+        projectWithTextBlocksDao.insertCharacter(
+                new StoryCharacter(canonicalName, gender, voiceProvider.nextVoiceName(), projectId));
+        StoryCharacter created = projectWithTextBlocksDao.getCharacterByNameAndProject(projectId, canonicalName);
+        if (created != null)
+        {
+            characterAliasDao.insertAlias(new CharacterAlias(projectId, surface, created.getId()));
+            if (!canonicalName.equalsIgnoreCase(surface))
+            {
+                characterAliasDao.insertAlias(new CharacterAlias(projectId, canonicalName, created.getId()));
+            }
+        }
+        cache.put(key, canonicalName);
+        return canonicalName;
+    }
+
+    private String capitalizeFirstLetter(String input)
+    {
+        if (input == null || input.isEmpty())
+        {
+            return input;
+        }
+        return Character.toTitleCase(input.charAt(0)) + input.substring(1);
+    }
+
     public LiveData<List<CharacterLine>> getCharacterLinesByTextBlockId(int id)
     {
         return textBlockWithDataDao.getCharacterLinesByTextBlockId(id);

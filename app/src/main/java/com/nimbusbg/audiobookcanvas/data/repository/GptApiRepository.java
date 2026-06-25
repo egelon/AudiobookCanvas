@@ -53,10 +53,10 @@ public class GptApiRepository
     public void setDialogueStartChar(char dialogueStartChar) { this.dialogueStartChar = dialogueStartChar; }
     public void setDialogueEndChar(char dialogueEndChar) { this.dialogueEndChar = dialogueEndChar; }
     
-    private GptChatRequest createCompletionRequestBody(String text)
+    private GptChatRequest createCompletionRequestBody(String text, String roster)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        
+
         // adding params to json object.
 
         requestBody.setModel("gpt-5.4");
@@ -80,46 +80,55 @@ public class GptApiRepository
                 "His face was impassive. - this is also a narration line, spoken by the Narrator. \n" +
                 "Your response needs to be well-formed JSON. " +
                 "The first element is an array, called 'characterLines'. " +
-                "Each object from this array contains a 'line' and a 'character' attribute. " +
+                "Each object from this array contains a 'line', a 'character', a 'surface_form', a 'canonical_name', an 'is_new_entity' and a 'confidence' attribute. " +
                 "The 'line' attribute contains a copy of the corresponding text line from the input. " +
                 "The end of this text line is always marked with the new line symbol. " +
                 "Do not change this text line in any way - copy it verbatim from the input! " +
                 "Do not split long input lines into multiple character lines! " +
-                "The 'character' attribute contains the name of the character, inferred from the text. " +
-                "Mark the name of each character at the end of his or her dialogue line. " +
+                "You are given a roster of characters already identified earlier in this same book, in the [Known characters roster] section below. " +
+                "The roster lists, one per line, each canonical character name, their gender, and any known aliases (alternative surface forms). " +
+                "For each line you must map the speaker to this roster: " +
+                "'surface_form' is the exact name or descriptor used for the speaker in this fragment (for example 'the man', 'Bob', 'Mr. Marley'); " +
+                "'canonical_name' is the roster canonical name if the speaker matches a roster entry by its canonical name OR any listed alias - copy it exactly; otherwise provide your best canonical name for this newly introduced character; " +
+                "'is_new_entity' is true only if the speaker does NOT correspond to any existing roster entry, and false otherwise; " +
+                "'confidence' is a number between 0 and 1 expressing your confidence in the attribution. " +
+                "Set the 'character' attribute equal to 'canonical_name'. " +
+                "For narration lines use 'Narrator' for 'character', 'canonical_name' and 'surface_form', with 'is_new_entity' false and 'confidence' 1. " +
+                "If the roster is empty, treat every distinct character as new (is_new_entity true). " +
                 "There must be exactly as many character lines in your output, as there are lines in the input. " +
-                "Each object in the 'characterLines' array contains exactly one 'line' and one 'character' attribute. " +
                 "After the 'characterLines' array, there needs to be a 'characters' array. " +
-                "There must be exactly as many objects in this array, as the number of unique character names in the 'character' attributes from the 'characterLines' array. " +
+                "There must be exactly as many objects in this array, as the number of unique canonical character names in the 'canonical_name' attributes from the 'characterLines' array, except the Narrator. " +
                 "Each object of the 'characters' array contains 2 attributes - 'character' and 'gender'. " +
-                "The 'character' attribute contains the unique name of a character from the 'character' attributes of the 'characterLines' array, except the Narrator. " +
+                "The 'character' attribute contains the unique canonical name of a character, except the Narrator. " +
                 "The 'gender' contains the inferred gender of that character from the text fragment's context.\n";
-    
-    
+
+        String rosterSection = "\n[Known characters roster]\n" +
+                ((roster == null || roster.trim().isEmpty()) ? "(none yet)\n" : roster);
+        String systemPrompt = namedEntityRecognitionPrompt + rosterSection;
+
         List<GptChatMessage> messages = new ArrayList<>();
-        
-        // Create the system message object
-        messages.add(new GptChatMessage("system", namedEntityRecognitionPrompt));
-        
-        String prompt = "[Input]\n";;
+
+        // Create the system message object (fixed instructions + roster = the cacheable leading prefix).
+        messages.add(new GptChatMessage("system", systemPrompt));
+
+        String prompt = "[Input]\n";
         prompt = prompt.concat(text);
         prompt = prompt.concat("\n[Output]");
-        
-        // Create the second message object
+
+        // Create the second message object (variable block text - kept LAST).
         messages.add(new GptChatMessage("user", prompt));
 
         requestBody.setMessages(messages);
         // gpt-5.4 is a reasoning model: use reasoning_effort + max_completion_tokens
-        // (it rejects temperature/top_p/penalties/max_tokens). Headroom is generous so
-        // low-effort reasoning tokens don't truncate the structured NER output.
+        // (it rejects temperature/top_p/penalties/max_tokens).
         requestBody.setReasoning_effort("low");
         requestBody.setMax_completion_tokens(16000);
         return requestBody;
     }
-    
-    public void getCompletion(String text, String tag, ApiResponseListener responseListener)
+
+    public void getCompletion(String text, String roster, String tag, ApiResponseListener responseListener)
     {
-        GptChatRequest requestBody =  createCompletionRequestBody(text);
+        GptChatRequest requestBody = createCompletionRequestBody(text, roster);
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);

@@ -16,6 +16,8 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
+import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
+import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.EditHistory;
 import com.nimbusbg.audiobookcanvas.data.local.entities.MusicTrack;
@@ -33,11 +35,12 @@ import java.util.concurrent.Executors;
         AudiobookData.class,
         AudiobookProject.class,
         StoryCharacter.class,
+        CharacterAlias.class,
         CharacterLine.class,
         EditHistory.class,
         MusicTrack.class,
         TextBlock.class
-}, version = 1, exportSchema = false)
+}, version = 2, exportSchema = false)
 
 @TypeConverters({Converters.class})
 
@@ -51,6 +54,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
+    public abstract CharacterAliasDao characterAliasDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
