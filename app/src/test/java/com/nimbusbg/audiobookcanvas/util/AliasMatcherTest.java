@@ -82,6 +82,45 @@ public class AliasMatcherTest {
         }
     }
 
+    @Test
+    public void findCandidatePairs_nominatesGivenNameVsFullName() {
+        List<AliasMatcher.CandidatePair> pairs =
+                AliasMatcher.findCandidatePairs(Arrays.asList("Bob", "Bob Marley"));
+
+        assertEquals(1, pairs.size());
+        assertTrue("expected a similarity > 0", pairs.get(0).getSimilarity() > 0d);
+    }
+
+    @Test
+    public void findCandidatePairs_appliesSurnameGuard() {
+        List<AliasMatcher.CandidatePair> pairs =
+                AliasMatcher.findCandidatePairs(Arrays.asList("John Smith", "Mary Smith"));
+
+        assertTrue("John Smith / Mary Smith must not be nominated as a pair", pairs.isEmpty());
+    }
+
+    @Test
+    public void findCandidatePairs_nominatesTypoWithHighSimilarity() {
+        List<AliasMatcher.CandidatePair> pairs =
+                AliasMatcher.findCandidatePairs(Arrays.asList("Smith", "Smtih"));
+
+        assertEquals(1, pairs.size());
+        assertTrue("expected a high similarity for a single-typo pair",
+                pairs.get(0).getSimilarity() >= 0.85d);
+    }
+
+    @Test
+    public void findCandidatePairs_isSortedBySimilarityDescending() {
+        List<AliasMatcher.CandidatePair> pairs = AliasMatcher.findCandidatePairs(
+                Arrays.asList("Smith", "Smtih", "Smithson", "Carpenter"));
+
+        assertTrue("expected at least two nominated pairs to compare ordering", pairs.size() >= 2);
+        for (int i = 1; i < pairs.size(); i++) {
+            assertTrue("pairs must be sorted by similarity descending",
+                    pairs.get(i - 1).getSimilarity() >= pairs.get(i).getSimilarity());
+        }
+    }
+
     /** Returns the (single) cluster that contains {@code member}, or null if none. */
     private static List<String> singleClusterContaining(List<List<String>> clusters, String member) {
         List<String> found = null;

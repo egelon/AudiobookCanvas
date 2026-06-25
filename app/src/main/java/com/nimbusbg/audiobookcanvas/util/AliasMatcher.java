@@ -5,6 +5,7 @@ import org.apache.commons.text.similarity.JaroWinklerSimilarity;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +45,14 @@ public final class AliasMatcher {
      * {@link #DEFAULT_THRESHOLD}, so a shared surname alone can never merge them.
      */
     private static final double GIVEN_TOKEN_THRESHOLD = 0.85d;
+
+    /**
+     * Similarity floor below which two names are not even candidate duplicates. Pairs scoring
+     * under this are never nominated by {@link #findCandidatePairs(Collection)}. This is a
+     * deliberately permissive floor (well below {@link #DEFAULT_THRESHOLD}) so the scored list
+     * can surface weaker hypotheses for a downstream adjudicator/UI to rank.
+     */
+    public static final double CANDIDATE_FLOOR = 0.50d;
 
     private static final JaroWinklerSimilarity JARO_WINKLER = new JaroWinklerSimilarity();
 
@@ -174,6 +183,79 @@ public final class AliasMatcher {
             }
         }
         return clusters;
+    }
+
+    /**
+     * Immutable carrier for a single nominated candidate duplicate pair and its normalised
+     * Jaro-Winkler similarity. {@link #getA() a}/{@link #getB() b} are the original (representative)
+     * names; {@link #getSimilarity() similarity} is in {@code [0, 1]}.
+     */
+    public static final class CandidatePair {
+        public final String a;
+        public final String b;
+        public final double similarity;
+
+        public CandidatePair(String a, String b, double similarity) {
+            this.a = a;
+            this.b = b;
+            this.similarity = similarity;
+        }
+
+        public String getA() {
+            return a;
+        }
+
+        public String getB() {
+            return b;
+        }
+
+        public double getSimilarity() {
+            return similarity;
+        }
+    }
+
+    /**
+     * Nominates candidate duplicate pairs with a similarity score, sorted by similarity
+     * descending. For every distinct pair of input names (de-duplicated case-insensitively using
+     * the same representative rule as {@link #findCandidateClusters(Collection)}), the normalised
+     * Jaro-Winkler {@link #similarity(String, String) similarity} is computed; the pair is included
+     * iff the similarity is {@code >= }{@link #CANDIDATE_FLOOR} <em>and</em> it passes the same
+     * surname-only guard ({@link #pairwiseCandidate(String, String)}) used for clustering, so two
+     * multi-token names with dissimilar given/leading tokens are excluded even when their full
+     * strings are similar.
+     *
+     * <p>This only NOMINATES candidates with a score — it never decides or applies any merge.</p>
+     *
+     * @param names input names (nulls/blanks ignored)
+     * @return candidate pairs sorted by similarity descending; never null
+     */
+    public static List<CandidatePair> findCandidatePairs(Collection<String> names) {
+        List<String> reps = distinctRepresentatives(names);
+        int n = reps.size();
+        List<CandidatePair> pairs = new ArrayList<>();
+        if (n < 2) {
+            return pairs;
+        }
+
+        String[] norm = new String[n];
+        for (int i = 0; i < n; i++) {
+            norm[i] = normalize(reps.get(i));
+        }
+
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                if (norm[i].isEmpty() || norm[j].isEmpty()) {
+                    continue;
+                }
+                double sim = norm[i].equals(norm[j]) ? 1d : JARO_WINKLER.apply(norm[i], norm[j]);
+                if (sim >= CANDIDATE_FLOOR && pairwiseCandidate(norm[i], norm[j])) {
+                    pairs.add(new CandidatePair(reps.get(i), reps.get(j), sim));
+                }
+            }
+        }
+
+        pairs.sort(Comparator.comparingDouble((CandidatePair p) -> p.similarity).reversed());
+        return pairs;
     }
 
     // ---------------------------------------------------------------------------------------
