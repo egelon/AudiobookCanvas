@@ -92,7 +92,18 @@ public class CharacterSettingsFragment extends Fragment
                             {
                                 return;
                             }
-                            loadCharacters(metadataWithCharacters.storyCharacters);
+                            // Exclude reconciliation-merged (tombstoned) characters so
+                            // merged-away duplicates don't appear in voice assignment.
+                            // (@Relation can't filter in SQL, so filter here.)
+                            List<StoryCharacter> activeCharacters = new ArrayList<>();
+                            for (StoryCharacter c : metadataWithCharacters.storyCharacters)
+                            {
+                                if (c.getMergedIntoId() == null)
+                                {
+                                    activeCharacters.add(c);
+                                }
+                            }
+                            loadCharacters(activeCharacters);
                         }
 
                         @Override
