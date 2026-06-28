@@ -11,6 +11,7 @@ import androidx.preference.PreferenceManager;
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
+import com.nimbusbg.audiobookcanvas.data.network.CastUpdateResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.CharacterLinesResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
@@ -280,6 +281,61 @@ public class GptApiRepository
         requestBody.setMessages(messages);
         requestBody.setReasoning_effort("low");
         requestBody.setMax_completion_tokens(16000);
+
+        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
+        Gson gson = new Gson();
+        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+    }
+
+    // Incremental cast growth: given the PREVIOUS chunk (context only), the CURRENT chunk, and the
+    // cast discovered so far, return the COMPLETE updated cast (canonical_name + aliases + gender + age).
+    // Reconciles surface forms across the chunk boundary and adds people first seen in the current chunk.
+    public void updateCast(String previousChunk, String currentChunk, String currentRoster, String tag, ApiResponseListener responseListener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new CastUpdateResponseSchema().getSchema()));
+
+        String castUpdatePrompt =
+                "You maintain the cast of characters for a novel that is being read one chunk at a time, in order. " +
+                "You are given the PREVIOUS chunk (context only), the CURRENT chunk, and the CURRENT CAST discovered so far. " +
+                "Return the COMPLETE updated cast as a list of distinct people. " +
+                "For each person give: 'canonical_name' (the best display name - prefer the fullest/most formal form seen so far); " +
+                "'aliases' (EVERY current-cast name that refers to this person, copied EXACTLY as given in the current cast); " +
+                "'gender' (male, female, or unknown); and 'age' (child, young, adult, or old; use unknown only if it truly cannot be guessed). " +
+                "Rules: " +
+                "(1) Merge names that denote the SAME individual - a short name vs. its fuller form (e.g. 'Jaina' vs. 'Jaina Proudmoore'), " +
+                "nicknames and diminutives (e.g. 'Bob' vs. 'Robert'), and a name with vs. without a title (e.g. 'Lady Jaina' vs. 'Jaina'). " +
+                "(2) If an existing cast entry is an unnamed descriptor (e.g. 'the sorceress', 'a man') and the current or previous chunk " +
+                "reveals their real name, set 'canonical_name' to that real name and keep the descriptor in 'aliases'. " +
+                "(3) If a person's gender was unknown and the context now reveals it, set it. " +
+                "(4) Add brand-new people who first appear in the current chunk (their 'aliases' may be empty or contain only the surface form used). " +
+                "(5) NEVER merge two DISTINCT people who merely share a surname or family name (fathers and sons, siblings, spouses and other " +
+                "relatives are DIFFERENT people); NEVER merge on a shared title alone; when unsure, keep them SEPARATE. " +
+                "(6) NEVER include the Narrator and never treat narration as a character. " +
+                "(7) Every name in the current cast must appear in exactly one entry's 'aliases'. " +
+                "Use your knowledge of how names and stories work, not just spelling.";
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", castUpdatePrompt));
+
+        String userPrompt = "";
+        // Read-only previous chunk for cross-boundary context (omitted entirely when blank).
+        if (previousChunk != null && !previousChunk.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Previous chunk]\n").concat(previousChunk).concat("\n\n");
+        }
+        // Cast discovered so far (omitted entirely when blank).
+        if (currentRoster != null && !currentRoster.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Current cast]\n").concat(currentRoster).concat("\n\n");
+        }
+        userPrompt = userPrompt.concat("[Current chunk]\n").concat(currentChunk).concat("\n[Output]");
+        messages.add(new GptChatMessage("user", userPrompt));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        requestBody.setMax_completion_tokens(8000);
 
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
