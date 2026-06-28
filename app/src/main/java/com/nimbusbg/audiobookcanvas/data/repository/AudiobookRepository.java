@@ -233,6 +233,41 @@ public class AudiobookRepository
         });
     }
 
+    public void buildCastUpdateRoster(int projectId, RosterListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                List<StoryCharacter> characters = projectWithTextBlocksDao.getActiveCharactersForProjectSync(projectId);
+
+                StringBuilder sb = new StringBuilder();
+                for (StoryCharacter c : characters)
+                {
+                    if (c.getName() == null || c.getName().equalsIgnoreCase("Narrator"))
+                    {
+                        continue;
+                    }
+
+                    String gender = c.getGender();
+                    if (gender == null || gender.trim().isEmpty()) { gender = "unknown"; }
+
+                    String age = c.getAge();
+                    if (age == null || age.trim().isEmpty()) { age = "unknown"; }
+
+                    sb.append(c.getName())
+                      .append(" | ").append(gender)
+                      .append(" | ").append(age)
+                      .append("\n");
+                }
+                listener.onRoster(sb.toString());
+            }
+            catch (Exception e)
+            {
+                listener.onRoster("");
+            }
+        });
+    }
+
     // Authoritative, single-threaded NER-result persist + canonicalization.
     public void persistNerResult(int projectId,
                                  int textBlockId,
@@ -258,7 +293,9 @@ public class AudiobookRepository
             }
 
             // Always ensure a canonical Narrator exists for the project.
-            resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, allowMint);
+            // Narrator is a system speaker: it must always exist regardless of the
+            // per-line mint policy, otherwise narration lines reference a missing character.
+            resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, true);
 
             ArrayList<CharacterLine> lines = new ArrayList<>();
             int index = 0;
