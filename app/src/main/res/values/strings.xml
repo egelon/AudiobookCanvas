@@ -42,6 +42,9 @@
     <string name="character_reconciliation_header">Character reconciliation</string>
     <string name="auto_merge_duplicate_characters_title">Automatically merge duplicated characters</string>
     <string name="auto_merge_threshold_title">Merge similar characters above this certainty threshold</string>
+    <string name="chunking_header">Chunking</string>
+    <string name="chunk_size_tokens_title">Chunk size (tokens)</string>
+    <string name="max_retries_per_chunk_title">Max retries per chunk</string>
     <string name="named_entity_recognition_prompt">Perform Named Entity Recognition on the following text fragment.\n
 This symbol always marks the start of a dialogue line: \"“\".\n
 This symbol always marks the end of a dialogue line: \"”\".\n

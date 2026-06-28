@@ -1,9 +1,11 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
+import android.content.Context;
 
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileSampleListener;
+import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 
 import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
@@ -33,11 +35,14 @@ public class TextFileRepository
     private static boolean tokenEncodingInitialised = false;
 
     private char dialogueStartChar, dialogueEndChar;
-    
+
+    private final Context appContext;
+
     public static final ExecutorService fileOperationExecutor = Executors.newFixedThreadPool(1);
-    
+
     public TextFileRepository(Application application)
     {
+        this.appContext = application.getApplicationContext();
         maxChunkSize = 2500;
     }
     
@@ -437,6 +442,9 @@ public class TextFileRepository
         fileOperationExecutor.execute(() -> {
             listener.OnFileLoaded(fileContents);
 
+            // Read the user-configured per-block token budget once at the start of chunk building.
+            int tokenBudget = ChunkingPreferences.getChunkSizeTokens(appContext);
+
             ArrayList<String> segments = processText(fileContents, dialogueStartChar, dialogueEndChar);
             textChunks = new ArrayList<String>();
             StringBuilder stringBuilder = new StringBuilder();
@@ -446,7 +454,7 @@ public class TextFileRepository
                 int segmentTokens = countTokens(s);
                 // Flush the accumulated chunk BEFORE adding s when it would overflow the budget,
                 // but only if the chunk already has content (never produce an empty chunk).
-                if (currentTokens > 0 && currentTokens + segmentTokens > TOKEN_BUDGET)
+                if (currentTokens > 0 && currentTokens + segmentTokens > tokenBudget)
                 {
                     textChunks.add(stringBuilder.toString());
                     stringBuilder.setLength(0);

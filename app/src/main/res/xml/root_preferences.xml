@@ -51,4 +51,25 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="@string/chunking_header">
+
+        <SeekBarPreference
+            android:defaultValue="2500"
+            android:key="chunk_size_tokens"
+            android:max="10000"
+            android:title="@string/chunk_size_tokens_title"
+            app:min="500"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:defaultValue="5"
+            android:key="max_retries_per_chunk"
+            android:max="10"
+            android:title="@string/max_retries_per_chunk_title"
+            app:min="0"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
+
+    </PreferenceCategory>
+
 </PreferenceScreen>
