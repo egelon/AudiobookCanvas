@@ -33,6 +33,10 @@ public class StoryCharacter  implements Serializable {
     private String gender;
 
     @NonNull
+    @ColumnInfo(name = "age")
+    private String age = "unknown";
+
+    @NonNull
     @ColumnInfo(name = "voice")
     private String voice;
     
@@ -68,6 +72,14 @@ public class StoryCharacter  implements Serializable {
 
     public void setGender(String gender) {
         this.gender = gender;
+    }
+
+    public String getAge() {
+        return age;
+    }
+
+    public void setAge(String age) {
+        this.age = age;
     }
 
     public String getVoice() {
