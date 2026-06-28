@@ -1,7 +1,7 @@
 package com.nimbusbg.audiobookcanvas.viewmodels;
 
 import android.app.Application;
-import android.net.Uri;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.util.Log;
 
@@ -12,101 +12,141 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
-import com.nimbusbg.audiobookcanvas.data.listeners.RosterFrozenListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.RosterListener;
-import com.nimbusbg.audiobookcanvas.data.listeners.SweepPersistedListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.VoiceNameProvider;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
+import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
+import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
+import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
+import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
 import okhttp3.Response;
 
 
+/**
+ * Drives per-project text processing as a STRICTLY SEQUENTIAL, one-chunk-at-a-time pipeline.
+ * For each TextBlock in ascending-id order it (1) updates the project cast in a context-aware
+ * pass ({@code updateCast} + {@code applyCastUpdate}) and then (2) attributes the block's lines
+ * via NER with minting disabled ({@code getCompletion} + {@code persistNerResult(..., false)}).
+ *
+ * <p>There is no parallelism and no sweep/reconciliation barrier any more. The previous two-pass
+ * orchestration members are kept only as inert shims so {@code TextPreparationFragment} and its
+ * factory keep compiling unchanged.</p>
+ */
 public class ProcessTextFileViewModel extends AndroidViewModel
 {
     private final AudiobookRepository databaseRepository;
     private final TextFileRepository fileRepository;
     private final GptApiRepository gptApiRepository;
     private final TtsRepository ttsRepository;
-    private static final int MAX_CONTEXT_LINES = 3;
-    private static final int MAX_CONTEXT_CHARS = 400;
+
     private ArrayList<String> textChunks;
     private boolean isProcessingStarted;
     private boolean isErrorRetryStarted;
     private ArrayList<String> voices;
     private ArrayList<TextBlockWithData> textBlocks;
     private final int projectId;
-    private int pass1SweepsInitiated = 0;
-    private int pass1SweepsCompleted = 0;
+
+    // --- INERT shims (kept so the Fragment's observers/navigation still compile) ---
+    // Never posted true under the sequential driver.
     private final MutableLiveData<Boolean> buildingCastStatus = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> pass1Complete = new MutableLiveData<>(false);
-    // Set true when Pass 1 finishes and we navigate to reconciliation; consumed once on return.
-    private volatile boolean awaitingReconciliation = false;
 
     private LiveData<ProjectWithTextBlocks> currentProjectWithTextBlocks;
     private MutableLiveData<Boolean> ttsInitStatus = new MutableLiveData<>();
-    
+
+    // --- Sequential driver state ---
+    private volatile boolean stopped = false;
+    private int attemptsMade = 0;            // failures for the CURRENT chunk (reset on success)
+    private int maxRetries = 0;              // read once per start from ChunkingPreferences
+    private int totalChunks = 0;
+    private long chunkStartMillis = 0L;      // SystemClock.elapsedRealtime() at chunk entry
+    private long totalChunkMillis = 0L;      // accumulated time of successfully timed chunks
+    private int timedChunks = 0;             // number of chunks contributing to the ETA average
+    private final ScheduledExecutorService backoffExecutor =
+            Executors.newSingleThreadScheduledExecutor();
+
+    // Resolves a voice name for newly minted cast members / canonical characters.
+    // Assigned in the constructor (after ttsRepository) to satisfy definite-assignment.
+    private final VoiceNameProvider voiceNameProvider;
+
+    // --- New progress / ETA / feed / halt LiveData ---
+    private final MutableLiveData<int[]> progress = new MutableLiveData<>();
+    private final MutableLiveData<Long> etaMillis = new MutableLiveData<>();
+    private final MutableLiveData<List<CastChangeEvent>> castFeed = new MutableLiveData<>();
+    private final MutableLiveData<Integer> halted = new MutableLiveData<>();
+    private final MutableLiveData<Integer> currentlyProcessing = new MutableLiveData<>();
+    // Internal newest-first ring (capped at 20); a copy is posted on every change.
+    private final LinkedList<CastChangeEvent> castFeedBuffer = new LinkedList<>();
+
     public TextToSpeech tts;
-    
+
     public boolean isProcessingStarted()
     {
         return isProcessingStarted;
     }
-    
+
     public boolean isErrorRetryStarted()
     {
         return isErrorRetryStarted;
     }
-    
+
     public void setDialogueStartChar(char start)
     {
         fileRepository.setDialogueStartChar(start);
         gptApiRepository.setDialogueStartChar(start);
     }
-    
+
     public void insertTextBlocks(int projID, InsertedItemListener listener)
     {
         databaseRepository.insertTextBlocks(projID, textChunks, listener);
     }
-    
+
     public void setDialogueEndChar(char end)
     {
         fileRepository.setDialogueEndChar(end);
         gptApiRepository.setDialogueEndChar(end);
     }
-    
+
     public ArrayList<String> getTextChunks()
     {
         return textChunks;
     }
-    
+
     public int getNumberTextChunks()
     {
         return textChunks.size();
     }
-    
+
     public void setTextChunks(ArrayList<String> textChunks)
     {
         this.textChunks = textChunks;
     }
-    
+
     public ProcessTextFileViewModel(@NonNull Application application, int proj_id)
     {
         super(application);
@@ -116,10 +156,11 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         fileRepository = new TextFileRepository(application);
         gptApiRepository = new GptApiRepository(application);
         ttsRepository = new TtsRepository(application);
+        voiceNameProvider = () -> ttsRepository.getRandomVoiceName();
         ttsInitStatus.postValue(false);
         currentProjectWithTextBlocks = databaseRepository.getProjectWithTextBlocksById(proj_id);
     }
-    
+
     public LiveData<Boolean> getTtsInitStatus()
     {
         if(ttsInitStatus.getValue() == false)
@@ -128,7 +169,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         }
         return ttsInitStatus;
     }
-    
+
     private void waitForTTS()
     {
         String languageISOCode = currentProjectWithTextBlocks.getValue().audiobookData.getLanguage();
@@ -139,7 +180,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             {
                 ttsInitStatus.postValue(true); // Update LiveData
             }
-        
+
             @Override
             public void OnInitFailure()
             {
@@ -147,15 +188,20 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             }
         });
     }
-    
+
     public void chunkInputFile(String fileContents, FileOperationListener listener) {
         fileRepository.GetSanitisedChunks(fileContents, listener);
     }
-    
+
     public LiveData<ProjectWithTextBlocks> getProjectWithTextBlocks()
     {
         return currentProjectWithTextBlocks;
     }
+
+    // ----------------------------------------------------------------------------------------
+    // INERT shims kept for the Fragment. The overlay (buildingCastStatus) and the reconciliation
+    // navigation (pass1Complete) belong to the removed two-pass flow; they are never triggered.
+    // ----------------------------------------------------------------------------------------
 
     public LiveData<Boolean> getBuildingCastStatus()
     {
@@ -167,398 +213,432 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         return pass1Complete;
     }
 
-    /** Fragment calls this after it has navigated to reconciliation, so the replayed
-     *  LiveData value can't re-trigger navigation when the view is recreated on return. */
+    /** Inert: kept so the Fragment's navigation reset still compiles. */
     public void clearPass1Complete()
     {
         pass1Complete.postValue(false);
     }
 
-    /** Called by the Fragment in onResume. Starts Pass 2 exactly once, and only if a
-     *  reconciliation round just resolved by freezing the roster (approve/auto). If the
-     *  user rejected (cast wiped, still unfrozen) this is a no-op. */
+    /** Inert no-op: there is no Pass 2 / reconciliation hand-off in the sequential driver. */
     public void startPass2IfFrozen()
     {
-        if (!awaitingReconciliation) { return; }
-        awaitingReconciliation = false; // consume synchronously: re-entrant onResume calls bail out
-        databaseRepository.isRosterFrozen(projectId, new RosterFrozenListener()
-        {
-            @Override
-            public void onRosterFrozen(boolean frozen)
-            {
-                if (frozen) { fetchCharactersForUnprocessedTextBlocks(); }
-                // not frozen => rejected => cast wiped => do nothing
-            }
-        });
+        // intentionally empty
     }
 
-    // U2 single entry point. roster_frozen == 0 -> Pass 1 (sweep+freeze) then Pass 2.
-    // roster_frozen == 1 (resume) -> straight to the existing Pass-2 attribute loop.
+    // ----------------------------------------------------------------------------------------
+    // New driver-facing LiveData
+    // ----------------------------------------------------------------------------------------
+
+    /** {@code new int[]{processedCount, totalChunks}}. */
+    public LiveData<int[]> getProgress()
+    {
+        return progress;
+    }
+
+    /** Estimated remaining time in millis; null until at least one chunk has completed. */
+    public LiveData<Long> getEtaMillis()
+    {
+        return etaMillis;
+    }
+
+    /** Newest-first cast-change feed, capped at 20 entries. */
+    public LiveData<List<CastChangeEvent>> getCastFeed()
+    {
+        return castFeed;
+    }
+
+    /** Index of the chunk that halted after exhausting retries, else null. */
+    public LiveData<Integer> getHalted()
+    {
+        return halted;
+    }
+
+    /** Index of the chunk currently being processed, else null. */
+    public LiveData<Integer> getCurrentlyProcessing()
+    {
+        return currentlyProcessing;
+    }
+
+    /** Clears a previously-reported halt (e.g. before resuming). */
+    public void clearHalted()
+    {
+        halted.postValue(null);
+    }
+
+    // ----------------------------------------------------------------------------------------
+    // Sequential driver
+    // ----------------------------------------------------------------------------------------
+
     public void startProcessing()
     {
         isProcessingStarted = true;
-        databaseRepository.isRosterFrozen(projectId, new RosterFrozenListener()
-        {
-            @Override
-            public void onRosterFrozen(boolean frozen)
-            {
-                if (frozen)
-                {
-                    fetchCharactersForUnprocessedTextBlocks();   // Pass 2 (unchanged)
-                }
-                else
-                {
-                    performPass1SweepForUnprocessedBlocks();     // Pass 1
-                }
-            }
-        });
-    }
-
-    private void performPass1SweepForUnprocessedBlocks()
-    {
-        List<TextBlock> toSweep = new ArrayList<>();
-        ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
-        if (data != null && data.textBlocks != null)
-        {
-            for (TextBlock b : data.textBlocks)
-            {
-                if (b.getState() == BlockState.NOT_REQUESTED)
-                {
-                    toSweep.add(b);
-                }
-            }
-        }
-
-        synchronized (this)
-        {
-            pass1SweepsCompleted = 0;
-            pass1SweepsInitiated = toSweep.size();
-        }
-
-        if (toSweep.isEmpty())
-        {
-            // Nothing to sweep -> signal completion so the Fragment can navigate to reconciliation.
-            signalPass1Complete();
-            return;
-        }
-
-        buildingCastStatus.postValue(true);
-        for (TextBlock b : toSweep)
-        {
-            performPass1Sweep(b, "SWEEP_" + b.getId());
-        }
-    }
-
-    private void performPass1Sweep(TextBlock textBlock, String tag)
-    {
-        gptApiRepository.sweepMentions(textBlock.getText(), tag, new ApiResponseListener()
-        {
-            @Override
-            public void OnResponse(@NonNull Call call, @NonNull Response response)
-            {
-                OnSweepResponse(response, textBlock);
-            }
-
-            @Override
-            public void OnError(@NonNull Call call, @NonNull IOException e)
-            {
-                Log.d("ProcessTextFileViewModel", "Pass1 sweep error for block "
-                        + textBlock.getId() + ": " + e.getMessage());
-                onPass1SweepDone();   // count errors as done so the barrier never deadlocks
-            }
-        });
-    }
-
-    private void OnSweepResponse(Response response, TextBlock textBlock)
-    {
-        Gson gson = new Gson();
-        try
-        {
-            String jsonBody = response.body().string();
-            Log.d("ProcessTextFileViewModel", "OnSweepResponse received response: " + jsonBody);
-            GptChatResponse gptResponse = gson.fromJson(jsonBody, GptChatResponse.class);
-
-            if (gptResponse == null || gptResponse.hasError()
-                    || gptResponse.getChoices() == null || gptResponse.getChoices().isEmpty())
-            {
-                onPass1SweepDone();
-                return;
-            }
-            if ("length".equals(gptResponse.getChoices().get(0).getFinish_reason()))
-            {
-                onPass1SweepDone();
-                return;
-            }
-
-            String content = gptResponse.getChoices().get(0).getMessage().getContent();
-            GptCompletion sweep = gson.fromJson(content, GptCompletion.class);
-            databaseRepository.runRosterSweep(
-                    textBlock.getProjectId(),
-                    sweep,
-                    () -> ttsRepository.getRandomVoiceName(),
-                    this::onPass1SweepDone);   // counted done only AFTER persistence
-        }
-        catch (Exception e)
-        {
-            Log.d("ProcessTextFileViewModel", "OnSweepResponse parse/IO error for block "
-                    + textBlock.getId() + ": " + e.getMessage());
-            onPass1SweepDone();
-        }
-    }
-
-    private synchronized void onPass1SweepDone()
-    {
-        pass1SweepsCompleted++;
-        if (pass1SweepsCompleted >= pass1SweepsInitiated)
-        {
-            if (!isProcessingStarted)
-            {
-                // User pressed Stop during Pass 1: do not freeze, do not start Pass 2.
-                buildingCastStatus.postValue(false);
-                return;
-            }
-            signalPass1Complete();
-        }
-    }
-
-    private void signalPass1Complete()
-    {
-        buildingCastStatus.postValue(false);
-        if (!isProcessingStarted)
-        {
-            // User pressed Stop during Pass 1: do not advance to reconciliation.
-            return;
-        }
-        awaitingReconciliation = true;
-        pass1Complete.postValue(true); // Fragment observes -> navigates to ReconciliationFragment
-    }
-
-    public void fetchCharactersForUnprocessedTextBlocks()
-    {
-        isProcessingStarted = true;
-        for(TextBlock textBlock : currentProjectWithTextBlocks.getValue().textBlocks)
-        {
-            if(textBlock.getState() == BlockState.NOT_REQUESTED)
-            {
-                performNamedEntityRecognition(textBlock, "TAG_" + String.valueOf(textBlock.getId()));
-            }
-        }
-    }
-    
-    public void retryErrorTextBlocks()
-    {
-        isErrorRetryStarted = true;
-        for(TextBlock textBlock : currentProjectWithTextBlocks.getValue().textBlocks)
-        {
-            if(textBlock.getState() == BlockState.ERROR)
-            {
-                performNamedEntityRecognition(textBlock, "TAG_" + String.valueOf(textBlock.getId()));
-            }
-        }
-    }
-    
-    public void stopCharacterRequests()
-    {
-        isProcessingStarted = false;
         isErrorRetryStarted = false;
-        buildingCastStatus.postValue(false);
-        for (TextBlock textBlock : currentProjectWithTextBlocks.getValue().textBlocks)
+
+        ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
+        if (data == null || data.textBlocks == null)
         {
-            if (textBlock.getState() == BlockState.WAITING_RESPONSE)
+            return;
+        }
+
+        final List<TextBlock> blocks = new ArrayList<>(data.textBlocks);
+        Collections.sort(blocks, (a, b) -> Integer.compare(a.getId(), b.getId()));
+
+        totalChunks = blocks.size();
+        maxRetries = ChunkingPreferences.getMaxRetriesPerChunk(getApplication());
+
+        // Resume-safe: first index whose state is NOT already processed.
+        int startIndex = blocks.size();
+        for (int j = 0; j < blocks.size(); j++)
+        {
+            BlockState s = blocks.get(j).getState();
+            if (s != BlockState.NOT_REVIEWED && s != BlockState.REVIEWED)
             {
-                setTextBlockStateById(textBlock.getId(), BlockState.NOT_REQUESTED);
+                startIndex = j;
+                break;
             }
         }
-        
-        Log.d("ProcessTextFileViewModel", "stopRequests");
-        gptApiRepository.stopQueuedRequests();
+
+        stopped = false;
+        attemptsMade = 0;
+        halted.postValue(null);
+        etaMillis.postValue(null);
+        progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
+
+        processChunk(blocks, startIndex);
     }
-    
-    public void performNamedEntityRecognition(TextBlock textBlock, String tag)
+
+    private void processChunk(final List<TextBlock> blocks, final int i)
     {
-        setTextBlockStateById(textBlock.getId(), BlockState.WAITING_RESPONSE);
-        final String precedingContext = buildPrecedingContext(textBlock);
-        databaseRepository.buildRosterForProject(textBlock.getProjectId(), new RosterListener()
+        if (stopped) { return; }
+
+        if (i >= blocks.size())
+        {
+            // All chunks done.
+            progress.postValue(new int[]{totalChunks, totalChunks});
+            currentlyProcessing.postValue(null);
+            isProcessingStarted = false;
+            isErrorRetryStarted = false;
+            return;
+        }
+
+        final TextBlock block = blocks.get(i);
+        final String prev = (i > 0) ? blocks.get(i - 1).getText() : "";
+        final String tag = "TAG_" + block.getId();
+
+        chunkStartMillis = SystemClock.elapsedRealtime();
+        currentlyProcessing.postValue(i);
+        setTextBlockStateById(block.getId(), BlockState.WAITING_RESPONSE);
+
+        // Step 1: current cast roster ("name | gender | age", Narrator excluded).
+        databaseRepository.buildCastUpdateRoster(projectId, new RosterListener()
         {
             @Override
-            public void onRoster(String roster)
+            public void onRoster(String currentRoster)
             {
-                gptApiRepository.getCompletion(textBlock.getText(), roster, precedingContext, tag, new ApiResponseListener()
+                if (stopped) { return; }
+
+                // Step 2: context-aware cast update.
+                gptApiRepository.updateCast(prev, block.getText(), currentRoster, tag, new ApiResponseListener()
                 {
                     @Override
                     public void OnResponse(@NonNull Call call, @NonNull Response response)
                     {
-                        Log.d("ProcessTextFileViewModel", "OnResponse received for request: " + call.request().body().toString());
-                        OnCompletionResponse(response, textBlock);
+                        if (stopped) { return; }
+
+                        String content = extractAssistantContent(response);
+                        if (content == null)
+                        {
+                            failChunk(blocks, i, "updateCast: empty/truncated response");
+                            return;
+                        }
+
+                        CastUpdate castUpdate;
+                        try
+                        {
+                            castUpdate = new Gson().fromJson(content, CastUpdate.class);
+                        }
+                        catch (Exception ex)
+                        {
+                            castUpdate = null;
+                        }
+                        if (castUpdate == null)
+                        {
+                            failChunk(blocks, i, "updateCast: unparseable CastUpdate");
+                            return;
+                        }
+
+                        // Step 3: apply the cast update to the project.
+                        databaseRepository.applyCastUpdate(projectId, castUpdate, voiceNameProvider, new CastUpdateListener()
+                        {
+                            @Override
+                            public void onCastApplied(List<CastChangeEvent> events)
+                            {
+                                if (stopped) { return; }
+                                pushCastEvents(events);
+
+                                // Step 4: NER roster (existing format).
+                                databaseRepository.buildRosterForProject(projectId, new RosterListener()
+                                {
+                                    @Override
+                                    public void onRoster(String nerRoster)
+                                    {
+                                        if (stopped) { return; }
+
+                                        // Step 5: attribute lines (no minting downstream).
+                                        gptApiRepository.getCompletion(block.getText(), nerRoster, prev, tag, new ApiResponseListener()
+                                        {
+                                            @Override
+                                            public void OnResponse(@NonNull Call call, @NonNull Response response)
+                                            {
+                                                if (stopped) { return; }
+
+                                                String nerContent = extractAssistantContent(response);
+                                                if (nerContent == null)
+                                                {
+                                                    failChunk(blocks, i, "NER: empty/truncated response");
+                                                    return;
+                                                }
+
+                                                GptCompletion completion;
+                                                try
+                                                {
+                                                    completion = new Gson().fromJson(nerContent, GptCompletion.class);
+                                                }
+                                                catch (Exception ex)
+                                                {
+                                                    completion = null;
+                                                }
+                                                if (completion == null)
+                                                {
+                                                    failChunk(blocks, i, "NER: unparseable completion");
+                                                    return;
+                                                }
+
+                                                // Step 6: persist with allowMint=false.
+                                                databaseRepository.persistNerResult(
+                                                        projectId,
+                                                        block.getId(),
+                                                        completion,
+                                                        voiceNameProvider,
+                                                        false,
+                                                        new InsertedMultipleItemsListener()
+                                                        {
+                                                            @Override
+                                                            public void onInsert(List<Long> itemIds)
+                                                            {
+                                                                if (stopped) { return; }
+                                                                onChunkPersisted(blocks, i, block);
+                                                            }
+                                                        });
+                                            }
+
+                                            @Override
+                                            public void OnError(@NonNull Call call, @NonNull IOException e)
+                                            {
+                                                failChunk(blocks, i, "NER error: " + e.getMessage());
+                                            }
+                                        });
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public void onError(String message)
+                            {
+                                failChunk(blocks, i, "applyCastUpdate error: " + message);
+                            }
+                        });
                     }
 
                     @Override
                     public void OnError(@NonNull Call call, @NonNull IOException e)
                     {
-                        OnCompletionError(e.getMessage(), textBlock);
+                        failChunk(blocks, i, "updateCast error: " + e.getMessage());
                     }
                 });
             }
         });
     }
 
-    // Returns the trailing up-to-MAX_CONTEXT_LINES non-empty lines of the immediately-preceding
-    // block (in document/processing order), capped at MAX_CONTEXT_CHARS. This is READ-ONLY context
-    // for cross-block speaker attribution; it is never persisted or duplicated into block text.
-    // Returns null when there is no predecessor (e.g. the first block).
-    private String buildPrecedingContext(TextBlock textBlock)
+    private void onChunkPersisted(final List<TextBlock> blocks, final int i, final TextBlock block)
     {
-        ProjectWithTextBlocks projectWithBlocks = currentProjectWithTextBlocks.getValue();
-        if (projectWithBlocks == null || projectWithBlocks.textBlocks == null)
-        {
-            return null;
-        }
-        List<TextBlock> blocks = projectWithBlocks.textBlocks;
-        int currentIndex = blocks.indexOf(textBlock);
-        if (currentIndex <= 0)
-        {
-            return null;
-        }
-        String previousText = blocks.get(currentIndex - 1).getText();
-        return extractTrailingContext(previousText);
+        if (stopped) { return; }
+
+        setTextBlockStateById(block.getId(), BlockState.NOT_REVIEWED);
+
+        totalChunkMillis += SystemClock.elapsedRealtime() - chunkStartMillis;
+        timedChunks++;
+
+        final int processedCount = i + 1;
+        attemptsMade = 0;
+        progress.postValue(new int[]{processedCount, totalChunks});
+        postEta(processedCount);
+
+        processChunk(blocks, i + 1);
     }
 
-    // Extracts the last MAX_CONTEXT_LINES non-empty newline-delimited lines (preserving order),
-    // total length capped at MAX_CONTEXT_CHARS.
-    private String extractTrailingContext(String text)
+    private void failChunk(final List<TextBlock> blocks, final int i, String msg)
     {
-        if (text == null || text.trim().isEmpty())
-        {
-            return null;
-        }
-        String[] allLines = text.split("\n");
-        ArrayList<String> trailing = new ArrayList<>();
-        for (int i = allLines.length - 1; i >= 0 && trailing.size() < MAX_CONTEXT_LINES; i--)
-        {
-            String line = allLines[i].trim();
-            if (!line.isEmpty())
-            {
-                trailing.add(0, line); // prepend to preserve original order
-            }
-        }
-        if (trailing.isEmpty())
-        {
-            return null;
-        }
-        StringBuilder context = new StringBuilder();
-        for (String line : trailing)
-        {
-            if (context.length() > 0)
-            {
-                context.append("\n");
-            }
-            context.append(line);
-        }
-        String result = context.toString();
-        if (result.length() > MAX_CONTEXT_CHARS)
-        {
-            // Keep the END (closest to the boundary) when over the cap.
-            result = result.substring(result.length() - MAX_CONTEXT_CHARS);
-        }
-        return result;
-    }
+        if (stopped) { return; }
 
+        attemptsMade++;
+        Log.d("ProcessTextFileViewModel", "Chunk " + i + " attempt " + attemptsMade + " failed: " + msg);
 
-    private void OnCompletionResponse(Response response, TextBlock textBlock)
-    {
-        Gson gson = new Gson();
-        try {
-            String jsonBody = response.body().string();
-            Log.d("ProcessTextFileViewModel", "OnCompletionResponse received response: " + jsonBody);
-    
-            try
-            {
-                GptChatResponse gptResponse = gson.fromJson(jsonBody, GptChatResponse.class);
-            
-                if(gptResponse.hasError())
-                {
-                    Log.d("gptResponse", "error: " + gptResponse.getError().getMessage());
-                    Log.d("gptResponse", "error type: " + gptResponse.getError().getType());
-                    setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
-                }
-                else
-                {
-                    String finishReason = null;
-                    if (gptResponse.getChoices() != null && !gptResponse.getChoices().isEmpty())
-                    {
-                        finishReason = gptResponse.getChoices().get(0).getFinish_reason();
-                    }
-                    if ("length".equals(finishReason))
-                    {
-                        // Length-truncated structured output is unrepairable: do NOT persist partial lines.
-                        Log.d("ProcessTextFileViewModel", "NER response truncated (finish_reason=length) for block "
-                                + textBlock.getId() + " - marking ERROR.");
-                        setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
-                    }
-                    else
-                    {
-                        storeCharactersForTextBlock(gptResponse, textBlock, new InsertedMultipleItemsListener()
-                        {
-                            @Override
-                            public void onInsert(List<Long> itemIds)
-                            {
-                                Log.d("ProcessTextFileViewModel", "OnCompletionResponse - inserted " + String.valueOf(itemIds.size()) + " lines for text block ID: " + String.valueOf(textBlock.getId()));
-                                setTextBlockStateById(textBlock.getId(), BlockState.NOT_REVIEWED);
-                            }
-                        });
-                    }
-                }
-            }
-            catch (com.google.gson.JsonSyntaxException ex)
-            {
-                Log.d("ProcessTextFileViewModel", "OnCompletionResponse Problem parsing response: " + ex);
-                setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
-            }
-        }
-        catch (IOException e)
+        if (RetryBackoff.shouldRetry(attemptsMade, maxRetries))
         {
-            // Handle the exception.
-            Log.d("ProcessTextFileViewModel", "OnCompletionResponse exception: " + e.getMessage());
-            setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
-        }
-    }
-    
-    private void OnCompletionError(String error,  TextBlock textBlock)
-    {
-        Log.d("ProcessTextFileViewModel", "OnCompletionError exception: " + error);
-        if (error.equals("Canceled"))
-        {
-            setTextBlockStateById(textBlock.getId(), BlockState.NOT_REQUESTED);
+            long delay = RetryBackoff.delayMillis(attemptsMade);
+            backoffExecutor.schedule(() -> processChunk(blocks, i), delay, TimeUnit.MILLISECONDS);
         }
         else
         {
-            setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
+            TextBlock block = blocks.get(i);
+            setTextBlockStateById(block.getId(), BlockState.ERROR);
+            halted.postValue(i);
+            currentlyProcessing.postValue(null);
+            isProcessingStarted = false;
+            isErrorRetryStarted = false;
         }
     }
-    
+
+    private void postEta(int processedCount)
+    {
+        if (timedChunks > 0)
+        {
+            long avg = totalChunkMillis / timedChunks;
+            int remaining = totalChunks - processedCount;
+            if (remaining < 0) { remaining = 0; }
+            etaMillis.postValue(avg * remaining);
+        }
+        else
+        {
+            etaMillis.postValue(null);
+        }
+    }
+
+    private void pushCastEvents(List<CastChangeEvent> events)
+    {
+        if (events == null || events.isEmpty()) { return; }
+        synchronized (castFeedBuffer)
+        {
+            for (CastChangeEvent e : events)
+            {
+                if (e == null) { continue; }
+                castFeedBuffer.addFirst(e); // newest-first
+                while (castFeedBuffer.size() > 20)
+                {
+                    castFeedBuffer.removeLast();
+                }
+            }
+            castFeed.postValue(new ArrayList<>(castFeedBuffer));
+        }
+    }
+
+    /**
+     * Extracts the assistant message content from an OpenAI chat Response using the same parsing
+     * rules as the legacy {@code OnCompletionResponse}: returns null when the body is missing/parse
+     * fails, the response carries an error, choices are empty, finish_reason is "length", or the
+     * message is missing. A null return means the caller should treat the chunk as failed.
+     */
+    private String extractAssistantContent(Response response)
+    {
+        try
+        {
+            if (response == null || response.body() == null)
+            {
+                return null;
+            }
+            String jsonBody = response.body().string();
+            GptChatResponse gptResponse = new Gson().fromJson(jsonBody, GptChatResponse.class);
+
+            if (gptResponse == null || gptResponse.hasError()
+                    || gptResponse.getChoices() == null || gptResponse.getChoices().isEmpty())
+            {
+                return null;
+            }
+            if ("length".equals(gptResponse.getChoices().get(0).getFinish_reason()))
+            {
+                // Length-truncated structured output is unrepairable.
+                return null;
+            }
+            if (gptResponse.getChoices().get(0).getMessage() == null)
+            {
+                return null;
+            }
+            return gptResponse.getChoices().get(0).getMessage().getContent();
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "extractAssistantContent error: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Resume after a halt: clear the halt flag and re-drive from the first unprocessed/ERROR block. */
+    public void retryErrorTextBlocks()
+    {
+        isErrorRetryStarted = true;
+        isProcessingStarted = true;
+        clearHalted();
+
+        ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
+        if (data == null || data.textBlocks == null)
+        {
+            return;
+        }
+
+        final List<TextBlock> blocks = new ArrayList<>(data.textBlocks);
+        Collections.sort(blocks, (a, b) -> Integer.compare(a.getId(), b.getId()));
+
+        totalChunks = blocks.size();
+        maxRetries = ChunkingPreferences.getMaxRetriesPerChunk(getApplication());
+
+        int startIndex = blocks.size();
+        for (int j = 0; j < blocks.size(); j++)
+        {
+            BlockState s = blocks.get(j).getState();
+            if (s != BlockState.NOT_REVIEWED && s != BlockState.REVIEWED)
+            {
+                startIndex = j;
+                break;
+            }
+        }
+
+        stopped = false;
+        attemptsMade = 0;
+        etaMillis.postValue(null);
+        progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
+
+        processChunk(blocks, startIndex);
+    }
+
+    public void stopCharacterRequests()
+    {
+        stopped = true;
+        isProcessingStarted = false;
+        isErrorRetryStarted = false;
+
+        Log.d("ProcessTextFileViewModel", "stopRequests");
+        gptApiRepository.stopQueuedRequests();
+
+        // Revert any in-flight block so the UI controls (Continue/Retry) settle correctly.
+        ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
+        if (data != null && data.textBlocks != null)
+        {
+            for (TextBlock textBlock : data.textBlocks)
+            {
+                if (textBlock.getState() == BlockState.WAITING_RESPONSE)
+                {
+                    setTextBlockStateById(textBlock.getId(), BlockState.NOT_REQUESTED);
+                }
+            }
+        }
+
+        currentlyProcessing.postValue(null);
+    }
+
     public void setTextBlockStateById(int textBlock_Id, BlockState state)
     {
         databaseRepository.setTextBlockStateById(textBlock_Id, state);
-    }
-    
-    
-    
-    public void storeCharactersForTextBlock(GptChatResponse apiResponse, TextBlock textBlock, InsertedMultipleItemsListener onInsertListener) {
-        Gson gson = new Gson();
-        String responseContent = apiResponse.getChoices().get(0).getMessage().getContent();
-        try {
-            GptCompletion completion = gson.fromJson(responseContent, GptCompletion.class);
-            databaseRepository.persistNerResult(
-                    textBlock.getProjectId(),
-                    textBlock.getId(),
-                    completion,
-                    () -> ttsRepository.getRandomVoiceName(),
-                    true,
-                    onInsertListener);
-        } catch (com.google.gson.JsonSyntaxException ex) {
-            Log.d("ProcessTextFileViewModel", "storeCharactersForTextBlock couldn't parse completion json: " + ex);
-            setTextBlockStateById(textBlock.getId(), BlockState.ERROR);
-        }
     }
 
     public void destroyTTS()
@@ -572,10 +652,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     {
         super.onCleared();
         // The nav-graph-scoped ViewModel is cleared only on genuine teardown
-        // (never on rotation). Release any in-flight GPT requests here instead of
-        // from the fragment's onDestroyView, which fires on every rotation.
+        // (never on rotation). Release any in-flight GPT requests and the backoff
+        // scheduler here instead of from the fragment's onDestroyView.
+        stopped = true;
         gptApiRepository.stopQueuedRequests();
+        backoffExecutor.shutdownNow();
     }
-
 }
-
