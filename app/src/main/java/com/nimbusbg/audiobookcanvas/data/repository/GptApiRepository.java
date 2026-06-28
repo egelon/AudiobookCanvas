@@ -73,6 +73,8 @@ public class GptApiRepository
                 "They are never read by any other character. " +
                 "Always mark narration lines with the Narrator character. " +
                 "Dialogue lines are always read by some other character, different from the Narrator. " +
+                "Any text that appears between the dialogue start symbol \"" + dialogueStartChar + "\" and the dialogue end symbol \"" + dialogueEndChar + "\" can NEVER be spoken by the Narrator - it is always spoken by some other character. " +
+                "Never attribute such text to the Narrator, even when you are unsure who the speaker is (use Unknown instead). " +
                 "If you see a dialogue line, but cannot infer the character's name from the context of the rest of the text, use Unknown as the name of the character. " +
                 "Each dialogue or narration story line always starts on a new line. " +
                 "Examples: \n" +
@@ -81,7 +83,9 @@ public class GptApiRepository
                 "His face was impassive. - this is also a narration line, spoken by the Narrator. \n" +
                 "Your response needs to be well-formed JSON. " +
                 "The first element is an array, called 'characterLines'. " +
-                "Each object from this array contains a 'line', a 'character', a 'surface_form', a 'canonical_name', an 'is_new_entity' and a 'confidence' attribute. " +
+                "Each object from this array contains a 'reasoning', a 'line', a 'character', a 'surface_form', a 'canonical_name', an 'is_new_entity' and a 'confidence' attribute, in that order. " +
+                "The 'reasoning' attribute comes FIRST and must contain a short justification of who speaks this line and why - explicitly state whether it is narration or dialogue, and if dialogue, which character speaks it and what evidence supports that. " +
+                "You MUST write the 'reasoning' before deciding the 'character': use it to think through the attribution so you do not mislabel a character's dialogue line as the Narrator. " +
                 "The 'line' attribute contains a copy of the corresponding text line from the input. " +
                 "The end of this text line is always marked with the new line symbol. " +
                 "Do not change this text line in any way - copy it verbatim from the input! " +

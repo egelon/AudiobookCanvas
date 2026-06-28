@@ -17,6 +17,9 @@ public class CharacterLinesResponseSchema
                 "        \"items\": {\n" +
                 "          \"type\": \"object\",\n" +
                 "          \"properties\": {\n" +
+                "            \"reasoning\": {\n" +
+                "              \"type\": \"string\"\n" +
+                "            },\n" +
                 "            \"line\": {\n" +
                 "              \"type\": \"string\"\n" +
                 "            },\n" +
@@ -37,6 +40,7 @@ public class CharacterLinesResponseSchema
                 "            }\n" +
                 "          },\n" +
                 "          \"required\": [\n" +
+                "            \"reasoning\",\n" +
                 "            \"line\",\n" +
                 "            \"character\",\n" +
                 "            \"surface_form\",\n" +

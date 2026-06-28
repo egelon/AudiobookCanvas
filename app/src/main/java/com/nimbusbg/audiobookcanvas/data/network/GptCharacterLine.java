@@ -2,12 +2,23 @@ package com.nimbusbg.audiobookcanvas.data.network;
 
 public class GptCharacterLine
 {
+    String reasoning;
     String line;
     String character;
     String surface_form;
     String canonical_name;
     boolean is_new_entity;
     double confidence;
+
+    public String getReasoning()
+    {
+        return reasoning;
+    }
+
+    public void setReasoning(String reasoning)
+    {
+        this.reasoning = reasoning;
+    }
 
     public String getLine()
     {
