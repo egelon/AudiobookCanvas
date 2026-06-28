@@ -42,6 +42,11 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.MergeAdjudicationResult;
 import com.nimbusbg.audiobookcanvas.data.network.MergeGroup;
 import com.nimbusbg.audiobookcanvas.util.AliasMatcher;
+import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
+import com.nimbusbg.audiobookcanvas.util.CastOp;
+import com.nimbusbg.audiobookcanvas.util.CastReconciler;
+import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
+import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 import com.google.gson.Gson;
 
 import java.io.IOException;
@@ -233,6 +238,7 @@ public class AudiobookRepository
                                  int textBlockId,
                                  GptCompletion completion,
                                  VoiceNameProvider voiceProvider,
+                                 boolean allowMint,
                                  InsertedMultipleItemsListener onInsertListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
@@ -252,7 +258,7 @@ public class AudiobookRepository
             }
 
             // Always ensure a canonical Narrator exists for the project.
-            resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider);
+            resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, allowMint);
 
             ArrayList<CharacterLine> lines = new ArrayList<>();
             int index = 0;
@@ -270,7 +276,7 @@ public class AudiobookRepository
                         surface = "Unknown";
                     }
                     String genderHint = genderHints.get(surface.trim().toLowerCase(Locale.ROOT));
-                    String canonicalName = resolveCanonical(projectId, surface, genderHint, resolved, voiceProvider);
+                    String canonicalName = resolveCanonical(projectId, surface, genderHint, resolved, voiceProvider, allowMint);
                     lines.add(new CharacterLine(textBlockId, index, canonicalName, gl.getLine()));
                     index++;
                 }
@@ -294,7 +300,7 @@ public class AudiobookRepository
                 HashMap<String, String> resolved = new HashMap<>();
 
                 // Always ensure a canonical Narrator exists for the project.
-                resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider);
+                resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, true);
 
                 if (sweepResult != null && sweepResult.getCharacters() != null)
                 {
@@ -306,7 +312,7 @@ public class AudiobookRepository
                         if (surface.equalsIgnoreCase("Narrator")) { continue; }
                         String gender = (c.getGender() == null || c.getGender().isEmpty())
                                 ? "unknown" : c.getGender();
-                        resolveCanonical(projectId, surface, gender, resolved, voiceProvider);
+                        resolveCanonical(projectId, surface, gender, resolved, voiceProvider, true);
                     }
                 }
             }
@@ -386,7 +392,8 @@ public class AudiobookRepository
                                     String surfaceForm,
                                     String genderHint,
                                     HashMap<String, String> cache,
-                                    VoiceNameProvider voiceProvider)
+                                    VoiceNameProvider voiceProvider,
+                                    boolean allowMint)
     {
         String surface = (surfaceForm == null) ? "" : surfaceForm.trim();
         if (surface.isEmpty()) { surface = "Unknown"; }
@@ -414,6 +421,32 @@ public class AudiobookRepository
             characterAliasDao.insertAlias(new CharacterAlias(projectId, surface, existing.getId()));
             cache.put(key, existing.getName());
             return existing.getName();
+        }
+
+        // No exact / alias match. With the roster frozen (allowMint == false) we MUST NOT mint a
+        // new character: snap to the closest existing active character (fuzzy >= 0.85), else
+        // attribute the line to the Narrator. No new StoryCharacter / alias rows are created here.
+        if (!allowMint)
+        {
+            String best = null;
+            double bestSim = 0d;
+            List<StoryCharacter> active = projectWithTextBlocksDao.getActiveCharactersForProjectSync(projectId);
+            if (active != null)
+            {
+                for (StoryCharacter c : active)
+                {
+                    if (c == null || c.getName() == null) { continue; }
+                    double sim = AliasMatcher.similarity(surface, c.getName());
+                    if (sim > bestSim)
+                    {
+                        bestSim = sim;
+                        best = c.getName();
+                    }
+                }
+            }
+            String resolvedName = (best != null && bestSim >= 0.85d) ? best : "Narrator";
+            cache.put(key, resolvedName);
+            return resolvedName;
         }
 
         // 3) New canonical character + alias row.
@@ -744,6 +777,86 @@ public class AudiobookRepository
                     }
                 }
                 listener.onMergesApplied(undoRecords);
+            }
+            catch (Exception e)
+            {
+                listener.onError(e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Apply a consolidated cast update (from the LLM) to a project's active roster on the DB
+     * executor. Plans the diff via {@link CastReconciler}, then for each op INSERTs / MERGEs /
+     * RENAMEs / SET_ATTRS, collecting a UI feed of {@link CastChangeEvent}s. The listener ALWAYS
+     * fires: onCastApplied on success, onError on failure.
+     */
+    public void applyCastUpdate(int projectId, CastUpdate castUpdate,
+                                VoiceNameProvider voiceProvider, CastUpdateListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            try
+            {
+                List<StoryCharacter> activeRoster =
+                        projectWithTextBlocksDao.getActiveCharactersForProjectSync(projectId);
+                List<CastOp> ops = CastReconciler.plan(activeRoster, castUpdate);
+
+                List<CastChangeEvent> events = new ArrayList<>();
+                if (ops != null)
+                {
+                    for (CastOp op : ops)
+                    {
+                        if (op == null) { continue; }
+                        switch (op.kind)
+                        {
+                            case INSERT:
+                            {
+                                StoryCharacter created = new StoryCharacter(
+                                        op.name, op.gender, voiceProvider.nextVoiceName(), projectId);
+                                created.setAge(op.age);
+                                projectWithTextBlocksDao.insertCharacter(created);
+                                events.add(CastChangeEvent.added(op.name));
+                                break;
+                            }
+                            case MERGE:
+                            {
+                                projectWithTextBlocksDao.applyMergeTransaction(
+                                        projectId, op.survivorId, op.survivorName,
+                                        op.loserId, op.loserName);
+                                events.add(CastChangeEvent.merged(op.loserName, op.survivorName));
+                                break;
+                            }
+                            case RENAME:
+                            {
+                                projectWithTextBlocksDao.renameCharacterInProject(
+                                        projectId, op.characterId, op.fromName, op.toName);
+                                events.add(CastChangeEvent.renamed(op.fromName, op.toName));
+                                break;
+                            }
+                            case SET_ATTRS:
+                            {
+                                if (op.gender != null)
+                                {
+                                    projectWithTextBlocksDao.updateCharacterGender(op.characterId, op.gender);
+                                }
+                                if (op.age != null)
+                                {
+                                    projectWithTextBlocksDao.updateCharacterAge(op.characterId, op.age);
+                                }
+                                if (op.gender != null)
+                                {
+                                    StoryCharacter c = projectWithTextBlocksDao.getCharacterById(op.characterId);
+                                    String name = (c != null) ? c.getName() : op.name;
+                                    events.add(CastChangeEvent.genderSet(name, op.gender));
+                                }
+                                break;
+                            }
+                            default:
+                                break;
+                        }
+                    }
+                }
+                listener.onCastApplied(events);
             }
             catch (Exception e)
             {

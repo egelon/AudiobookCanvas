@@ -553,6 +553,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                     textBlock.getId(),
                     completion,
                     () -> ttsRepository.getRandomVoiceName(),
+                    true,
                     onInsertListener);
         } catch (com.google.gson.JsonSyntaxException ex) {
             Log.d("ProcessTextFileViewModel", "storeCharactersForTextBlock couldn't parse completion json: " + ex);

@@ -98,6 +98,33 @@ public interface ProjectWithTextBlocksDao
     @Query("UPDATE storyCharacter SET merged_into_id = :survivorId WHERE id = :loserId")
     void tombstoneCharacter(int loserId, int survivorId);
 
+    // ---- in-place character edits (rename / attribute updates) ----
+
+    @Query("UPDATE storyCharacter SET name = :newName WHERE id = :characterId")
+    void updateCharacterName(int characterId, String newName);
+
+    @Query("UPDATE storyCharacter SET gender = :g WHERE id = :id")
+    void updateCharacterGender(int id, String g);
+
+    @Query("UPDATE storyCharacter SET age = :a WHERE id = :id")
+    void updateCharacterAge(int id, String a);
+
+    /**
+     * Atomically RENAME a surviving character in place, project-scoped:
+     *  1) UPDATE the character row's name fromName -> toName,
+     *  2) re-point this project's CharacterLine.character_name fromName -> toName
+     *     (reuses the same repoint query applyMergeTransaction uses),
+     *  3) retain the old name as an alias of the same character
+     *     (reuses the same OnConflict-IGNORE alias insert applyMergeTransaction uses).
+     */
+    @Transaction
+    default void renameCharacterInProject(int projectId, int characterId, String fromName, String toName)
+    {
+        updateCharacterName(characterId, toName);
+        repointCharacterLinesForProject(projectId, fromName, toName);
+        insertAliasReturningId(new CharacterAlias(projectId, fromName, characterId));
+    }
+
     // ---- reconciliation reject: wipe the project's cast (Pass 2 not yet run) ----
 
     @Query("DELETE FROM characterAlias WHERE project_id = :projectId")
