@@ -1,7 +1,7 @@
 # Sequential, incremental NER (one pass over the book, chunk-by-chunk)
 
 **Branch:** `chunking_update`
-**Status:** Draft for review
+**Status:** Implemented (Phases 0–3 landed; compiles + unit tests green; on-device testing pending)
 **Supersedes:** the two-pass sweep→reconcile→attribute flow from
 `2026-06-25-phase2-reconciliation-and-two-pass.md` and the whole-cast
 pre-attribution consolidation (`consolidateCast`, commit `d0cfa9b`).
