@@ -53,6 +53,17 @@
             app:icon="@drawable/ic_volume_up"
             app:iconGravity="textStart" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/playAudioBtn"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:text="@string/play_audio_btn_label"
+            android:visibility="gone"
+            app:icon="@drawable/ic_play_arrow"
+            app:iconGravity="textStart" />
+
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -184,6 +184,28 @@ public class CharacterLinesViewModel extends AndroidViewModel
     {
         return numCharacterLines;
     }
+
+    /**
+     * The stitched per-block audio file in app external storage (the merged voices,
+     * before background music is mixed in and moved to the Music directory). This is
+     * the reliably-present file to preview with the Play button — same path that
+     * {@link #addBackgroundMusic} reads as its source.
+     *
+     * @return the audio File, or null if the block / project metadata isn't loaded yet
+     */
+    public File getGeneratedAudioFile()
+    {
+        TextBlockWithData data = currentTextBlockWithData.getValue();
+        ProjectWithMetadata metadata = projectMetadata.getValue();
+        if (data == null || metadata == null)
+        {
+            return null;
+        }
+        String audiobookName = metadata.project.getOutput_audiobook_path();
+        String generatedAudioPath = data.textBlock.getGeneratedAudioPath();
+        File tmpFolder = mediaStorageRepository.makeFolderInAppStorage(audiobookName);
+        return mediaStorageRepository.getAudioFile(tmpFolder.getAbsolutePath(), generatedAudioPath);
+    }
     
     public void recordAllCharacterLines(MixingProcessListener processingListener)
     {

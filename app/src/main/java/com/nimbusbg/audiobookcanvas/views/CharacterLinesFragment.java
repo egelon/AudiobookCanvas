@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.views;
 
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -29,6 +30,8 @@ import com.nimbusbg.audiobookcanvas.databinding.CharacterLinesFragmentBinding;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.CharacterLinesViewModelFactory;
 import com.nimbusbg.audiobookcanvas.viewmodels.CharacterLinesViewModel;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,6 +47,10 @@ public class CharacterLinesFragment extends Fragment
     // Guards against re-registering the (nested) TTS observer on every emission
     // of the project-metadata LiveData. Reset per view, so rotation re-arms it.
     private boolean ttsObserverRegistered = false;
+
+    // Previews the generated block audio. Created on play, released on stop /
+    // completion / view teardown.
+    private MediaPlayer audioPlayer;
     
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState)
@@ -102,7 +109,20 @@ public class CharacterLinesFragment extends Fragment
                                                             });
                                                         }
                                                     });
-    
+
+        binding.playAudioBtn.setVisibility(View.GONE);
+        binding.playAudioBtn.setOnClickListener(v ->
+        {
+            if (audioPlayer != null && audioPlayer.isPlaying())
+            {
+                stopPlayback();
+            }
+            else
+            {
+                startPlayback();
+            }
+        });
+
         Log.d("CharacterLinesFragment", "Trying to observe tts status");
     
     
@@ -183,6 +203,8 @@ public class CharacterLinesFragment extends Fragment
             if(areFilesStitched)
             {
                 Log.d("CharacterLinesFragment", "areFilesStitched: " + areFilesStitched);
+                // The merged per-block audio file now exists on disk; allow previewing it.
+                refreshPlayButton();
                 characterLinesViewModel.addBackgroundMusic(new MixingProcessListener()
                 {
                     @Override
@@ -241,6 +263,8 @@ public class CharacterLinesFragment extends Fragment
                 characterLinesViewModel.setNumCharacterLines(textBlockWithData.characterLines.size());
                 populateList(textBlockWithData.characterLines, storyCharacterNames);
                 binding.generateAudioBtn.setVisibility(View.VISIBLE);
+                // Reveal Play if this block was already generated in a past session.
+                refreshPlayButton();
             }
         });
     }
@@ -331,10 +355,108 @@ public class CharacterLinesFragment extends Fragment
         });
     }
 
+    /**
+     * Shows the Play button only when the generated block audio actually exists on
+     * disk (a non-empty file), otherwise keeps it hidden. Safe to call repeatedly.
+     */
+    private void refreshPlayButton()
+    {
+        if (binding == null)
+        {
+            return;
+        }
+        File audioFile = characterLinesViewModel.getGeneratedAudioFile();
+        boolean ready = audioFile != null && audioFile.exists() && audioFile.length() > 0;
+        binding.playAudioBtn.setVisibility(ready ? View.VISIBLE : View.GONE);
+    }
+
+    private void startPlayback()
+    {
+        File audioFile = characterLinesViewModel.getGeneratedAudioFile();
+        if (audioFile == null || !audioFile.exists() || audioFile.length() == 0)
+        {
+            Toast.makeText(requireContext(), R.string.audio_not_generated_yet, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        stopPlayback(); // release any previous player before starting a new one
+        try
+        {
+            audioPlayer = new MediaPlayer();
+            audioPlayer.setDataSource(audioFile.getAbsolutePath());
+            audioPlayer.setOnPreparedListener(mp ->
+            {
+                mp.start();
+                setPlayButtonToStop();
+            });
+            audioPlayer.setOnCompletionListener(mp -> stopPlayback());
+            audioPlayer.setOnErrorListener((mp, what, extra) ->
+            {
+                Log.e("CharacterLinesFragment", "MediaPlayer error: " + what + "/" + extra);
+                stopPlayback();
+                return true;
+            });
+            audioPlayer.prepareAsync();
+        }
+        catch (IOException | IllegalStateException e)
+        {
+            Log.e("CharacterLinesFragment", "playback failed: " + e.getMessage());
+            Toast.makeText(requireContext(), R.string.audio_playback_failed, Toast.LENGTH_SHORT).show();
+            releasePlayer();
+            resetPlayButton();
+        }
+    }
+
+    private void stopPlayback()
+    {
+        releasePlayer();
+        resetPlayButton();
+    }
+
+    private void releasePlayer()
+    {
+        if (audioPlayer != null)
+        {
+            try
+            {
+                if (audioPlayer.isPlaying())
+                {
+                    audioPlayer.stop();
+                }
+            }
+            catch (IllegalStateException ignored)
+            {
+                // player already in a terminal state; release below is enough
+            }
+            audioPlayer.release();
+            audioPlayer = null;
+        }
+    }
+
+    private void setPlayButtonToStop()
+    {
+        if (binding == null)
+        {
+            return;
+        }
+        binding.playAudioBtn.setText(R.string.stop_audio_btn_label);
+        binding.playAudioBtn.setIconResource(R.drawable.ic_stop);
+    }
+
+    private void resetPlayButton()
+    {
+        if (binding == null)
+        {
+            return;
+        }
+        binding.playAudioBtn.setText(R.string.play_audio_btn_label);
+        binding.playAudioBtn.setIconResource(R.drawable.ic_play_arrow);
+    }
+
     @Override
     public void onDestroyView()
     {
         super.onDestroyView();
+        releasePlayer();
         binding = null;
     }
 }

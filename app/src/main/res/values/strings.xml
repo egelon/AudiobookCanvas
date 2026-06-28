@@ -138,6 +138,10 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="building_cast_title">Building your cast…</string>
     <string name="building_cast_subtitle">Scanning the book for characters</string>
     <string name="generate_audio_btn_label">Generate audio</string>
+    <string name="play_audio_btn_label">Play</string>
+    <string name="stop_audio_btn_label">Stop</string>
+    <string name="audio_not_generated_yet">Generate the audio first</string>
+    <string name="audio_playback_failed">Couldn\'t play the audio</string>
     <string name="add_api_key_text">Please, add your OpenAI API key in the Settings menu (tap the three dots in the top right)</string>
     <string name="btn_preview_label">Preview</string>
 
