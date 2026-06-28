@@ -39,6 +39,9 @@
     <string name="network_voice_provider_summary">Pick the provider for high-quality voices</string>
     <string name="network_voice_provider_option_openai">OpenAI</string>
     <string name="network_voice_provider_option_elevenlabs">Elevenlabs</string>
+    <string name="character_reconciliation_header">Character reconciliation</string>
+    <string name="auto_merge_duplicate_characters_title">Automatically merge duplicated characters</string>
+    <string name="auto_merge_threshold_title">Merge similar characters above this certainty threshold</string>
     <string name="named_entity_recognition_prompt">Perform Named Entity Recognition on the following text fragment.\n
 This symbol always marks the start of a dialogue line: \"“\".\n
 This symbol always marks the end of a dialogue line: \"”\".\n
@@ -112,15 +115,34 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="delete_project_dialog_title">Delete project?</string>
     <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
     <string name="open_audiobook_btn_label">Open Audiobook</string>
+    <!-- Characters management screen -->
+    <string name="characters_btn_label">View characters</string>
+    <string name="characters_fragment_label">Characters</string>
+    <string name="characters_empty_title">No cast yet</string>
+    <string name="characters_empty_body">Characters appear here once the text has been processed.</string>
+    <string name="characters_selected_count">%d selected</string>
+    <string name="action_merge">Merge</string>
+    <string name="merge_characters_dialog_title">Keep which name?</string>
+    <string name="character_aliases_prefix">Also: %s</string>
+    <string name="characters_merge_need_two">Select at least two characters to merge</string>
     <string name="openai_completions_endpoint">https://api.openai.com/v1/chat/completions</string>
     <string name="openai_speech_endpoint">https://api.openai.com/v1/audio/speech</string>
     <string name="loading_text_loading_file">Loading file...</string>
     <string name="loading_text_splitting_file">Splitting into pages...</string>
     <string name="loading_text_saved_loading_from_database">Text blocks saved. Loading...</string>
     <string name="character_lines_fragment_label">Character Lines</string>
+    <string name="reconciliation_fragment_label">Reconcile Characters</string>
+    <string name="reconciliation_section_title">Possible duplicate characters</string>
+    <string name="reconciliation_empty_message">No duplicate characters detected.</string>
+    <string name="reconciliation_apply_btn">Apply &amp; Continue</string>
+    <string name="reconciliation_skip_btn">Skip</string>
     <string name="enqueue_blocks_btn">Start processing</string>
     <string name="stop_processing_btn">Stop processing</string>
     <string name="retry_errors_btn_label">Retry errors</string>
+    <string name="building_cast_label">Building cast…</string>
+    <string name="building_cast_title">Building your cast…</string>
+    <string name="building_cast_subtitle">Scanning the book for characters</string>
+    <string name="reconciliation_similarity_format">%1$d%% match</string>
     <string name="generate_audio_btn_label">Generate audio</string>
     <string name="add_api_key_text">Please, add your OpenAI API key in the Settings menu (tap the three dots in the top right)</string>
     <string name="btn_preview_label">Preview</string>

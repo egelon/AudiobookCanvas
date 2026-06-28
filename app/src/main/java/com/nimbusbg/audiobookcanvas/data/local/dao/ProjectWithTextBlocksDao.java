@@ -11,6 +11,8 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
+import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
+import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 
 import java.util.ArrayList;
@@ -47,4 +49,132 @@ public interface ProjectWithTextBlocksDao
     
     @Query("Select * FROM storyCharacter WHERE name = :name")
     StoryCharacter getCharacterByName(String name);
+
+    @Query("SELECT * FROM storyCharacter WHERE id = :id")
+    StoryCharacter getCharacterById(int id);
+
+    @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId AND name = :name COLLATE NOCASE LIMIT 1")
+    StoryCharacter getCharacterByNameAndProject(int projectId, String name);
+
+    @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId ORDER BY id ASC")
+    List<StoryCharacter> getCharactersForProjectSync(int projectId);
+
+    // ---- Phase 2 U1: reconciliation / soft-merge ----
+
+    /** Active (non-tombstoned) canonical characters. Use this where listings feed
+     *  reconciliation and voice assignment; Phase-1 getCharactersForProjectSync stays as-is. */
+    @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId AND merged_into_id IS NULL ORDER BY id ASC")
+    List<StoryCharacter> getActiveCharactersForProjectSync(int projectId);
+
+    /** A few verbatim lines for a character, project-scoped, to give the adjudicator context. */
+    @Query("SELECT line FROM characterLine " +
+           "WHERE character_name = :characterName COLLATE NOCASE " +
+           "AND text_block_id IN (SELECT id FROM textBlock WHERE project_id = :projectId) " +
+           "LIMIT :limit")
+    List<String> getSampleLinesForCharacterInProject(int projectId, String characterName, int limit);
+
+    // ---- low-level queries composed by the transactions below ----
+
+    @Query("SELECT id FROM characterLine " +
+           "WHERE character_name = :name COLLATE NOCASE " +
+           "AND text_block_id IN (SELECT id FROM textBlock WHERE project_id = :projectId)")
+    List<Integer> selectLineIdsForNameInProject(int projectId, String name);
+
+    @Query("SELECT id FROM characterAlias WHERE project_id = :projectId AND canonical_character_id = :characterId")
+    List<Integer> selectAliasIdsForCharacter(int projectId, int characterId);
+
+    @Query("UPDATE characterLine SET character_name = :survivorName " +
+           "WHERE character_name = :loserName COLLATE NOCASE " +
+           "AND text_block_id IN (SELECT id FROM textBlock WHERE project_id = :projectId)")
+    void repointCharacterLinesForProject(int projectId, String loserName, String survivorName);
+
+    @Query("UPDATE OR IGNORE characterAlias SET canonical_character_id = :survivorId " +
+           "WHERE project_id = :projectId AND canonical_character_id = :loserId")
+    void repointAliasesForCharacter(int projectId, int loserId, int survivorId);
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    long insertAliasReturningId(CharacterAlias alias);
+
+    @Query("UPDATE storyCharacter SET merged_into_id = :survivorId WHERE id = :loserId")
+    void tombstoneCharacter(int loserId, int survivorId);
+
+    // ---- reconciliation reject: wipe the project's cast (Pass 2 not yet run) ----
+
+    @Query("DELETE FROM characterAlias WHERE project_id = :projectId")
+    void deleteAllAliasesForProject(int projectId);
+
+    @Query("DELETE FROM storyCharacter WHERE project_id = :projectId")
+    void deleteAllCharactersForProject(int projectId);
+
+    @Transaction
+    default void discardCastForProject(int projectId)
+    {
+        // Order: aliases first (they reference characters), then the characters themselves.
+        deleteAllAliasesForProject(projectId);
+        deleteAllCharactersForProject(projectId);
+    }
+
+    // ---- undo primitives ----
+
+    @Query("UPDATE storyCharacter SET merged_into_id = NULL WHERE id = :loserId")
+    void untombstoneCharacter(int loserId);
+
+    @Query("DELETE FROM characterAlias WHERE id = :aliasId")
+    void deleteAliasById(int aliasId);
+
+    @Query("UPDATE OR IGNORE characterAlias SET canonical_character_id = :loserId WHERE id IN (:aliasIds)")
+    void repointAliasesByIds(List<Integer> aliasIds, int loserId);
+
+    @Query("UPDATE characterLine SET character_name = :loserName WHERE id IN (:lineIds)")
+    void repointCharacterLinesByIds(List<Integer> lineIds, String loserName);
+
+    /**
+     * Atomically apply ONE approved merge (loser -> survivor), project-scoped:
+     *  1) capture loser's line ids + alias ids (for undo),
+     *  2) re-point this project's CharacterLine.character_name loser -> survivor,
+     *  3) re-home loser's alias rows onto survivor,
+     *  4) add the loser's name as an alias of the survivor,
+     *  5) TOMBSTONE the loser (merged_into_id = survivorId) — never hard-delete.
+     * Returns a reversible MergeUndoRecord.
+     */
+    @Transaction
+    default MergeUndoRecord applyMergeTransaction(int projectId, int survivorId, String survivorName,
+                                                  int loserId, String loserName)
+    {
+        MergeUndoRecord rec = new MergeUndoRecord();
+        rec.projectId = projectId;
+        rec.survivorId = survivorId;
+        rec.survivorName = survivorName;
+        rec.loserId = loserId;
+        rec.loserName = loserName;
+
+        rec.affectedLineIds = selectLineIdsForNameInProject(projectId, loserName);
+        rec.movedAliasIds = selectAliasIdsForCharacter(projectId, loserId);
+
+        repointCharacterLinesForProject(projectId, loserName, survivorName);
+        repointAliasesForCharacter(projectId, loserId, survivorId);
+        rec.addedAliasRowId = insertAliasReturningId(new CharacterAlias(projectId, loserName, survivorId));
+        tombstoneCharacter(loserId, survivorId);
+
+        if (rec.affectedLineIds == null) { rec.affectedLineIds = new ArrayList<>(); }
+        if (rec.movedAliasIds == null) { rec.movedAliasIds = new ArrayList<>(); }
+        return rec;
+    }
+
+    /** Reverse a single applied merge within the screen session. */
+    @Transaction
+    default void undoMergeTransaction(MergeUndoRecord rec)
+    {
+        if (rec == null) { return; }
+        untombstoneCharacter(rec.loserId);
+        if (rec.addedAliasRowId > 0) { deleteAliasById((int) rec.addedAliasRowId); }
+        if (rec.movedAliasIds != null && !rec.movedAliasIds.isEmpty())
+        {
+            repointAliasesByIds(rec.movedAliasIds, rec.loserId);
+        }
+        if (rec.affectedLineIds != null && !rec.affectedLineIds.isEmpty())
+        {
+            repointCharacterLinesByIds(rec.affectedLineIds, rec.loserName);
+        }
+    }
 }

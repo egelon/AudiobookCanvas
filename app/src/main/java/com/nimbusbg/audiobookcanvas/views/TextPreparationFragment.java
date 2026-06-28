@@ -39,6 +39,7 @@ public class TextPreparationFragment extends Fragment
     // which is exactly what we want: a single TTS observer is registered per view.
     private boolean ttsReady = false;
     private boolean ttsObserverRegistered = false;
+    private boolean buildingCast = false;
     
     @Override
     public void onCreate(Bundle savedInstanceState)
@@ -88,7 +89,27 @@ public class TextPreparationFragment extends Fragment
         appActivityContext = this.getActivity();
     
         processTextFileViewModel = new ViewModelProvider(NavHostFragment.findNavController(this).getViewModelStoreOwner(R.id.nav_graph), new ProcessTextFileViewModelFactory(requireActivity().getApplication(), projectId)).get(ProcessTextFileViewModel.class);
-        
+
+        processTextFileViewModel.getBuildingCastStatus().observe(getViewLifecycleOwner(), building -> {
+            buildingCast = building != null && building;
+            if (binding != null)
+            {
+                binding.buildingCastOverlay.setVisibility(buildingCast ? View.VISIBLE : View.GONE);
+            }
+            refreshProcessingControls();
+        });
+
+        processTextFileViewModel.getPass1Complete().observe(getViewLifecycleOwner(), done -> {
+            if (Boolean.TRUE.equals(done) && getView() != null)
+            {
+                Bundle bundle = new Bundle();
+                bundle.putInt("projectID", projectId);
+                Navigation.findNavController(getView()).navigate(R.id.actionStartReconciliation, bundle);
+                // Reset the event so the replayed LiveData value can't re-navigate on return.
+                processTextFileViewModel.clearPass1Complete();
+            }
+        });
+
         toggleLoadingBarVisibility(View.VISIBLE);
     
         RecyclerView textBlocksRecyclerView = binding.textBlocksRecyclerView;
@@ -133,7 +154,7 @@ public class TextPreparationFragment extends Fragment
             @Override
             public void onClick(View view)
             {
-                processTextFileViewModel.fetchCharactersForUnprocessedTextBlocks();
+                processTextFileViewModel.startProcessing();
                 // Optimistic feedback; refreshProcessingControls() takes over on the next
                 // Room emission once blocks flip to WAITING_RESPONSE.
                 binding.enqueueBlocksBtn.setVisibility(View.GONE);
@@ -248,6 +269,16 @@ public class TextPreparationFragment extends Fragment
             return;
         }
 
+        if (buildingCast)
+        {
+            // Pass 1 in flight: blocks stay NOT_REQUESTED (no Room emission), so this
+            // method is driven by the buildingCast observer. Show only Stop.
+            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
+            binding.enqueueBlocksBtn.setVisibility(View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
+            return;
+        }
+
         boolean hasWaiting = false;
         boolean hasUnprocessed = false;
         boolean hasErrors = false;
@@ -284,6 +315,19 @@ public class TextPreparationFragment extends Fragment
                     : R.string.enqueue_blocks_btn);
             binding.enqueueBlocksBtn.setVisibility(ttsReady && hasUnprocessed ? View.VISIBLE : View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(ttsReady && hasErrors ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
+    public void onResume()
+    {
+        super.onResume();
+        // If we just returned from reconciliation with a frozen roster, start Pass 2 (once).
+        // No-op on a normal resume (awaitingReconciliation == false), and no-op if the user
+        // rejected (roster still unfrozen). Guarded inside the ViewModel against double-start.
+        if (processTextFileViewModel != null)
+        {
+            processTextFileViewModel.startPass2IfFrozen();
         }
     }
 

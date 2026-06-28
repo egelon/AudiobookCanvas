@@ -31,8 +31,10 @@ public interface TextBlockWithDataDao
     @Query("Select * FROM audiobookData WHERE project_id = :prjId")
     LiveData<MetadataWithCharacters> getMetadataWithAllCharactersByProjectId(int prjId);
     
+    // Excludes reconciliation-merged (tombstoned) characters so merged-away duplicates
+    // don't appear in the Character Lines character dropdown / voice assignment.
     @Transaction
-    @Query("Select * FROM storyCharacter WHERE project_id = :prjId")
+    @Query("Select * FROM storyCharacter WHERE project_id = :prjId AND merged_into_id IS NULL")
     LiveData<List<StoryCharacter>> getAllCharactersByProjectId(int prjId);
 
     @Query("UPDATE characterLine SET character_name = :selectedCharacter WHERE text_block_id =:textblockId AND start_index =:itemIndex")

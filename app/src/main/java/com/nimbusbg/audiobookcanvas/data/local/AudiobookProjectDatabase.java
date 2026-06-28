@@ -6,6 +6,7 @@ import android.os.AsyncTask;
 import androidx.annotation.NonNull;
 import androidx.room.Database;
 import androidx.room.Room;
+import androidx.room.migration.Migration;
 import androidx.room.RoomDatabase;
 import androidx.room.TypeConverters;
 import androidx.sqlite.db.SupportSQLiteDatabase;
@@ -16,6 +17,8 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
+import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
+import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.EditHistory;
 import com.nimbusbg.audiobookcanvas.data.local.entities.MusicTrack;
@@ -33,11 +36,12 @@ import java.util.concurrent.Executors;
         AudiobookData.class,
         AudiobookProject.class,
         StoryCharacter.class,
+        CharacterAlias.class,
         CharacterLine.class,
         EditHistory.class,
         MusicTrack.class,
         TextBlock.class
-}, version = 1, exportSchema = false)
+}, version = 4, exportSchema = false)
 
 @TypeConverters({Converters.class})
 
@@ -47,10 +51,34 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
     
     private static final int NUMBER_OF_THREADS = 8;
     public static final ExecutorService databaseWriteExecutor = Executors.newFixedThreadPool(NUMBER_OF_THREADS);
-    
+
+    // v2 -> v3: additive soft-merge tombstone column on storyCharacter (Phase 2 U1).
+    // Existing projects MUST survive: explicit ALTER, not the destructive fallback.
+    static final Migration MIGRATION_2_3 = new Migration(2, 3)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE storyCharacter ADD COLUMN merged_into_id INTEGER");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_storyCharacter_merged_into_id ON storyCharacter (merged_into_id)");
+        }
+    };
+
+    // v3 -> v4: additive roster-freeze flag on audiobookProject (Phase 2 U2).
+    // Existing v3 projects MUST survive: explicit ALTER, not the destructive fallback.
+    static final Migration MIGRATION_3_4 = new Migration(3, 4)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE audiobookProject ADD COLUMN roster_frozen INTEGER NOT NULL DEFAULT 0");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
+    public abstract CharacterAliasDao characterAliasDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
@@ -58,6 +86,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

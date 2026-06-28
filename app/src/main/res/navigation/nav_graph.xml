@@ -38,6 +38,9 @@
         <action
             android:id="@+id/actionChangeCharacterVoices"
             app:destination="@id/CharacterSettingsFragment" />
+        <action
+            android:id="@+id/actionOpenCharacters"
+            app:destination="@id/CharactersFragment" />
     </fragment>
 
     <fragment
@@ -72,6 +75,22 @@
         <action
             android:id="@+id/actionProcessedTextBlockSelected"
             app:destination="@id/characterLinesFragment" />
+        <action
+            android:id="@+id/actionStartReconciliation"
+            app:destination="@id/reconciliationFragment" />
+    </fragment>
+    <fragment
+        android:id="@+id/reconciliationFragment"
+        android:name="com.nimbusbg.audiobookcanvas.views.ReconciliationFragment"
+        android:label="@string/reconciliation_fragment_label"
+        tools:layout="@layout/reconciliation_fragment">
+        <argument
+            android:name="projectID"
+            app:argType="integer" />
+        <argument
+            android:name="textblockID"
+            app:argType="integer"
+            android:defaultValue="-1" />
     </fragment>
     <fragment
         android:id="@+id/characterLinesFragment"
@@ -82,6 +101,15 @@
         android:name="com.nimbusbg.audiobookcanvas.views.CharacterSettingsFragment"
         android:label="character_settings_fragment"
         tools:layout="@layout/character_settings_fragment" />
+    <fragment
+        android:id="@+id/CharactersFragment"
+        android:name="com.nimbusbg.audiobookcanvas.views.CharactersFragment"
+        android:label="@string/characters_fragment_label"
+        tools:layout="@layout/characters_fragment">
+        <argument
+            android:name="projectID"
+            app:argType="integer" />
+    </fragment>
     <fragment
         android:id="@+id/TextChunkingFragment"
         android:name="com.nimbusbg.audiobookcanvas.views.TextChunkingFragment"

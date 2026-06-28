@@ -22,11 +22,27 @@ public class CharacterLinesResponseSchema
                 "            },\n" +
                 "            \"character\": {\n" +
                 "              \"type\": \"string\"\n" +
+                "            },\n" +
+                "            \"surface_form\": {\n" +
+                "              \"type\": \"string\"\n" +
+                "            },\n" +
+                "            \"canonical_name\": {\n" +
+                "              \"type\": \"string\"\n" +
+                "            },\n" +
+                "            \"is_new_entity\": {\n" +
+                "              \"type\": \"boolean\"\n" +
+                "            },\n" +
+                "            \"confidence\": {\n" +
+                "              \"type\": \"number\"\n" +
                 "            }\n" +
                 "          },\n" +
                 "          \"required\": [\n" +
                 "            \"line\",\n" +
-                "            \"character\"\n" +
+                "            \"character\",\n" +
+                "            \"surface_form\",\n" +
+                "            \"canonical_name\",\n" +
+                "            \"is_new_entity\",\n" +
+                "            \"confidence\"\n" +
                 "          ],\n" +
                 "          \"additionalProperties\": false\n" +
                 "        }\n" +
