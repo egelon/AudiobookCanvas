@@ -117,6 +117,19 @@ public class TtsRepository
             
             File utteranceFile = getAudioFile(folderName, fileName);
             Voice characterVoice = findVoiceByName(voiceName);
+            if (characterVoice == null)
+            {
+                // Stored voice isn't a valid built-in voice for the book's locale (e.g. a leftover
+                // OpenAI voice name). Fall back to the first available voice rather than crashing.
+                if (allVoicesForLocale != null && !allVoicesForLocale.isEmpty())
+                {
+                    characterVoice = allVoicesForLocale.get(0);
+                }
+                else
+                {
+                    Log.w("TTS_REPOSITORY", "No voice found for '" + voiceName + "' and no locale voices available; proceeding with engine default.");
+                }
+            }
             Bundle params = new Bundle();
     
             // Set desired speech rate and pitch
@@ -158,7 +171,24 @@ public class TtsRepository
         // Set desired speech rate and pitch
         TtsSingleton.getInstance(context).getTts().setSpeechRate(1.0f); // Normal speed
         TtsSingleton.getInstance(context).getTts().setPitch(1.0f); // Normal pitch
-        TtsSingleton.getInstance(context).getTts().setVoice(findVoiceByName(voiceName));
+        Voice sampleVoice = findVoiceByName(voiceName);
+        if (sampleVoice == null)
+        {
+            // Unknown voice (e.g. a leftover OpenAI voice name) — fall back to the first available
+            // voice so previews never crash.
+            if (allVoicesForLocale != null && !allVoicesForLocale.isEmpty())
+            {
+                sampleVoice = allVoicesForLocale.get(0);
+            }
+            else
+            {
+                Log.w("TTS_REPOSITORY", "No voice found for '" + voiceName + "' and no locale voices available; proceeding with engine default.");
+            }
+        }
+        if (sampleVoice != null)
+        {
+            TtsSingleton.getInstance(context).getTts().setVoice(sampleVoice);
+        }
         TtsSingleton.getInstance(context).getTts().setOnUtteranceProgressListener(new UtteranceProgressListener()
         {
             @Override

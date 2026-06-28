@@ -237,7 +237,7 @@ public class GptApiRepository
 
     public void getSpeech(String input, String voice, String tag, ApiResponseListener responseListener)
     {
-        GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("tts-1", input, voice, "mp3");
+        GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("gpt-4o-mini-tts", input, voice, "mp3");
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
         enqueueRequest(openaiSpeechEndpoint, gson.toJson(requestBody), responseListener);

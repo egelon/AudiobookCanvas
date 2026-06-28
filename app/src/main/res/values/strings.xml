@@ -38,7 +38,6 @@
     <string name="network_voice_provider_title">Network voice provider</string>
     <string name="network_voice_provider_summary">Pick the provider for high-quality voices</string>
     <string name="network_voice_provider_option_openai">OpenAI</string>
-    <string name="network_voice_provider_option_elevenlabs">Elevenlabs</string>
     <string name="chunking_header">Chunking</string>
     <string name="chunk_size_tokens_title">Chunk size (tokens)</string>
     <string name="max_retries_per_chunk_title">Max retries per chunk</string>

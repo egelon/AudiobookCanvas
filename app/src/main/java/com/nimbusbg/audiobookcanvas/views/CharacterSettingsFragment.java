@@ -1,6 +1,8 @@
 package com.nimbusbg.audiobookcanvas.views;
 
+import android.media.MediaPlayer;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,12 +25,15 @@ import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterSettingsFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.CharacterSettingsViewModelFactory;
 import com.nimbusbg.audiobookcanvas.viewmodels.CharacterSettingsViewModel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class CharacterSettingsFragment extends Fragment
@@ -37,8 +42,12 @@ public class CharacterSettingsFragment extends Fragment
     private int projectId;
     
     private CharacterSettingsViewModel characterSettingsViewModel;
-    
+
     private Map<String, String> voiceNamesMap;
+
+    // Reused to play back OpenAI voice samples (on-device previews go straight
+    // through the TTS engine and never touch this player). Released in onDestroyView.
+    private MediaPlayer samplePlayer;
     
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState)
@@ -116,17 +125,84 @@ public class CharacterSettingsFragment extends Fragment
                             Toast.makeText(requireContext(), "Couldn't initialise TTS", Toast.LENGTH_LONG).show();
                         }
                     });
-        
+
                 }
             }
         });
-        
-        
-        
-        
-        
-        
-        
+
+        // OpenAI previews come back as a synthesized file path; play it on arrival.
+        characterSettingsViewModel.getSampleReady().observe(getViewLifecycleOwner(), new Observer<String>()
+        {
+            @Override
+            public void onChanged(String samplePath)
+            {
+                if (samplePath != null)
+                {
+                    playSampleFile(samplePath);
+                }
+            }
+        });
+    }
+
+    /**
+     * Plays an OpenAI voice-sample file via a freshly created {@link MediaPlayer},
+     * releasing any previous one. The player is released again on completion/error.
+     */
+    private void playSampleFile(String path)
+    {
+        try
+        {
+            if (samplePlayer != null)
+            {
+                samplePlayer.release();
+                samplePlayer = null;
+            }
+            samplePlayer = new MediaPlayer();
+            samplePlayer.setDataSource(path);
+            samplePlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener()
+            {
+                @Override
+                public void onPrepared(MediaPlayer mp)
+                {
+                    mp.start();
+                }
+            });
+            samplePlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener()
+            {
+                @Override
+                public void onCompletion(MediaPlayer mp)
+                {
+                    mp.release();
+                    if (samplePlayer == mp)
+                    {
+                        samplePlayer = null;
+                    }
+                }
+            });
+            samplePlayer.setOnErrorListener(new MediaPlayer.OnErrorListener()
+            {
+                @Override
+                public boolean onError(MediaPlayer mp, int what, int extra)
+                {
+                    mp.release();
+                    if (samplePlayer == mp)
+                    {
+                        samplePlayer = null;
+                    }
+                    return true;
+                }
+            });
+            samplePlayer.prepareAsync();
+        }
+        catch (Exception e)
+        {
+            Log.e("CharacterSettings", "Couldn't play voice sample", e);
+            if (samplePlayer != null)
+            {
+                samplePlayer.release();
+                samplePlayer = null;
+            }
+        }
     }
     
     private void mapVoiceNamesToFriendlyNames(ArrayList<String> allVoices)
@@ -172,34 +248,72 @@ public class CharacterSettingsFragment extends Fragment
 
     private void loadCharacters(List<StoryCharacter> storyCharacters)
     {
-        ArrayList<String> allVoices = characterSettingsViewModel.getExtendedEnglishVoices();
-        mapVoiceNamesToFriendlyNames(allVoices);
-        ArrayList<String> friendlyVoiceNames = new ArrayList<>();
-        for(String voice : allVoices)
+        VoiceMode voiceMode = characterSettingsViewModel.getVoiceMode();
+
+        // Build the spinner contents and bidirectional friendly<->voiceId maps for
+        // the CURRENT mode. We keep these local (the OpenAI set must NOT pollute the
+        // built-in voiceNamesMap used for on-device lookups).
+        final ArrayList<String> displayNames = new ArrayList<>();
+        final Map<String, String> displayToVoiceId = new HashMap<>();
+        final Map<String, String> voiceIdToDisplay = new HashMap<>();
+        String defaultDisplay = null;
+
+        if (voiceMode == VoiceMode.OPENAI)
         {
-            friendlyVoiceNames.add(voiceNamesMap.get(voice));
+            for (String voice : characterSettingsViewModel.getOpenAiVoices())
+            {
+                String friendly = capitalize(voice);
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            defaultDisplay = voiceIdToDisplay.get(VoicePreferences.defaultOpenAiVoice());
+            if (defaultDisplay == null && !displayNames.isEmpty())
+            {
+                defaultDisplay = displayNames.get(0);
+            }
         }
-    
+        else // ON_DEVICE
+        {
+            ArrayList<String> allVoices = characterSettingsViewModel.getExtendedEnglishVoices();
+            mapVoiceNamesToFriendlyNames(allVoices);
+            for (String voice : allVoices)
+            {
+                String friendly = voiceNamesMap.get(voice);
+                if (friendly == null)
+                {
+                    continue;
+                }
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            if (!displayNames.isEmpty())
+            {
+                defaultDisplay = displayNames.get(0);
+            }
+        }
+
         binding.characterSettingsLayout.removeAllViews();
         for (int i = 0; i < storyCharacters.size(); i++)
         {
             String currentVoice = storyCharacters.get(i).getVoice();
-            
-            
+
+
             View itemView = getLayoutInflater().inflate(R.layout.character_settings_item, binding.characterSettingsLayout, false);
-            Spinner voicePicker = itemView.findViewById(R.id.characterSettingsVoice);
+            final Spinner voicePicker = itemView.findViewById(R.id.characterSettingsVoice);
             TextView characterName = itemView.findViewById(R.id.characterSettingsName);
             Button playVoiceSampleButton = itemView.findViewById(R.id.playSampleVoiceBtn);
-    
+
             // Attach all voices to the spinner
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_item, friendlyVoiceNames);
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_item, displayNames);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             voicePicker.setAdapter(adapter);
             voicePicker.setTag(i);
             voicePicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener()
             {
                 boolean isSpinnerInitialSelected = true;
-    
+
                 @Override
                 public void onItemSelected(AdapterView<?> parent, View view, int position, long id)
                 {
@@ -211,21 +325,30 @@ public class CharacterSettingsFragment extends Fragment
                         String selectedVoice = (String) parent.getItemAtPosition(position);
                         int selectedCharacterIndex = (int) parent.getTag();
                         StoryCharacter selectedCharacter = storyCharacters.get(selectedCharacterIndex);
-                        // Here you can call your function using the selected item
-                        characterSettingsViewModel.updateCharacterVoice(selectedCharacter.getName(), getKeyByValue(selectedVoice));
+                        // Store the resolved voice id for the current mode.
+                        characterSettingsViewModel.updateCharacterVoice(selectedCharacter.getName(), displayToVoiceId.get(selectedVoice));
                     }
                 }
-    
+
                 @Override
                 public void onNothingSelected(AdapterView<?> adapterView)
                 {
-    
+
                 }
             });
-    
-            // Set the pre-selected value for the spinner
-            String friendlyCurrentVoice = voiceNamesMap.get(currentVoice);
+
+            // Pre-select: use the stored voice only if it belongs to the current mode's
+            // set; otherwise fall back to the mode's default.
+            String friendlyCurrentVoice = voiceIdToDisplay.get(currentVoice);
+            if (friendlyCurrentVoice == null)
+            {
+                friendlyCurrentVoice = defaultDisplay;
+            }
             int currentVoiceId = adapter.getPosition(friendlyCurrentVoice);
+            if (currentVoiceId < 0)
+            {
+                currentVoiceId = 0;
+            }
             voicePicker.setSelection(currentVoiceId);
             int chipBackground = R.drawable.chip_voice_general;
             String gender = storyCharacters.get(i).getGender();
@@ -238,23 +361,42 @@ public class CharacterSettingsFragment extends Fragment
                 chipBackground = R.drawable.chip_voice_female;
             }
             characterName.setBackgroundResource(chipBackground);
-    
+
             // Set up the text view
             characterName.setText(storyCharacters.get(i).getName());
-    
+
             playVoiceSampleButton.setOnClickListener(new View.OnClickListener()
             {
                 @Override
                 public void onClick(View view)
                 {
-                    //characterSettingsViewModel.playVoiceSampleForVoice(currentVoice);
-                    characterSettingsViewModel.requestOnlineVoiceSampleText();
+                    // Preview the row's CURRENTLY selected voice in the active mode.
+                    Object selected = voicePicker.getSelectedItem();
+                    if (selected == null)
+                    {
+                        return;
+                    }
+                    String voiceId = displayToVoiceId.get((String) selected);
+                    if (voiceId != null)
+                    {
+                        characterSettingsViewModel.previewVoice(voiceId);
+                    }
                 }
             });
-    
+
             // Add the view to the linear layout
             binding.characterSettingsLayout.addView(itemView);
         }
+    }
+
+    /** Capitalizes the first letter of an OpenAI voice id, e.g. {@code "alloy" -> "Alloy"}. */
+    private String capitalize(String value)
+    {
+        if (value == null || value.isEmpty())
+        {
+            return value;
+        }
+        return value.substring(0, 1).toUpperCase(Locale.ROOT) + value.substring(1);
     }
     
     @Override
@@ -265,6 +407,12 @@ public class CharacterSettingsFragment extends Fragment
         // teardown causes churn/races. Teardown happens in the ViewModel's
         // onCleared() instead.
         super.onDestroyView();
+        // Release the sample player tied to this view's lifecycle.
+        if (samplePlayer != null)
+        {
+            samplePlayer.release();
+            samplePlayer = null;
+        }
         binding = null;
     }
 }

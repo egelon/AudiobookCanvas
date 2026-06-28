@@ -22,17 +22,18 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.data.repository.AudioMixingRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
-import com.nimbusbg.audiobookcanvas.data.repository.ElevenlabsApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
-import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import okhttp3.Call;
 import okhttp3.Response;
@@ -45,8 +46,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private final MediaStorageRepository mediaStorageRepository;
     private final AudioMixingRepository audioMixingRepository;
     private GptApiRepository gptApiRepository;
-    private ElevenlabsApiRepository elevenlabsApiRepository;
-    
+
     private int currentTextblockId;
     private LiveData<TextBlockWithData> currentTextBlockWithData;
     private LiveData<List<StoryCharacter>> allCharacters;
@@ -56,6 +56,9 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private MutableLiveData<Boolean> wavFilesStitched = new MutableLiveData<>();
     
     private MutableLiveData<Integer> processedUtterances;
+    // Lines may be synthesized in parallel (OpenAI requests fire concurrently), so
+    // the running tally is tracked atomically and posted to processedUtterances.
+    private final AtomicInteger processedCount = new AtomicInteger(0);
 
     private AudioMixer audioMixer;
     private int numCharacterLines;
@@ -74,7 +77,6 @@ public class CharacterLinesViewModel extends AndroidViewModel
         mediaStorageRepository = new MediaStorageRepository(application);
         audioMixingRepository = new AudioMixingRepository(application);
         gptApiRepository = new GptApiRepository(application);
-        elevenlabsApiRepository = new ElevenlabsApiRepository(application);
         ttsInitStatus.postValue(false);
         wavFilesStitched.postValue(false);
         currentTextblockId = textblockId;
@@ -214,71 +216,58 @@ public class CharacterLinesViewModel extends AndroidViewModel
         combineVoicesStarted = false;
         backgroundMusicStarted = false;
 
+        processedCount.set(0);
         processedUtterances.postValue(0);
-        
+
         List<CharacterLine> characterLines = currentTextBlockWithData.getValue().characterLines;
         String audiobookName = projectMetadata.getValue().project.getOutput_audiobook_path();
-        
-        //for (CharacterLine line: characterLines)
-        for(int i=0; i<2; i++)
+
+        VoiceMode mode = VoicePreferences.getVoiceMode(getApplication());
+
+        for (CharacterLine line : characterLines)
         {
-            CharacterLine line = characterLines.get(i);
-            recordNetworkVoiceCharacterLine(audiobookName, line, new ApiResponseListener()
+            if (mode == VoiceMode.ON_DEVICE)
             {
-                @Override
-                public void OnResponse(@NonNull Call call, @NonNull Response response) throws IOException
+                recordCharacterLine(audiobookName, line, new TtsUtteranceListener()
                 {
-                    processedUtterances.postValue(processedUtterances.getValue() + 1);
-                }
-    
-                @Override
-                public void OnError(@NonNull Call call, @NonNull IOException e)
-                {
-                    processedUtterances.postValue(processedUtterances.getValue() + 1);
-                }
-            });
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            /*
-            recordCharacterLine(audiobookName, line, new TtsUtteranceListener()
+                    @Override
+                    public void OnUtteranceStart(String s)
+                    {
+                        Log.d("CharacterLinesViewModel", "OnUtteranceStart: " + s);
+                    }
+
+                    @Override
+                    public void OnUtteranceDone(String s)
+                    {
+                        processedUtterances.postValue(processedCount.incrementAndGet());
+                        Log.d("CharacterLinesViewModel", "OnUtteranceDone: " + s);
+                    }
+
+                    @Override
+                    public void OnUtteranceError(String s)
+                    {
+                        processedUtterances.postValue(processedCount.incrementAndGet());
+                        Log.e("CharacterLinesViewModel", "OnUtteranceError: " + s);
+                    }
+                });
+            }
+            else
             {
-                @Override
-                public void OnUtteranceStart(String s)
+                recordOpenAiVoiceCharacterLine(audiobookName, line, new ApiResponseListener()
                 {
-                    Log.d("CharacterLinesViewModel", "OnUtteranceStart: " + s);
-                }
-    
-                @Override
-                public void OnUtteranceDone(String s)
-                {
-                    processedUtterances.postValue(processedUtterances.getValue() + 1);
-                    //processingListener.onProgress(finalProgress);
-                    Log.d("CharacterLinesViewModel", "OnUtteranceDone: " + s);
-                }
-    
-                @Override
-                public void OnUtteranceError(String s)
-                {
-                    processedUtterances.postValue(processedUtterances.getValue() + 1);
-                    //if(processedUtterances.get() >= characterLines.size())
-                    //{
-                    //    combineVoices(audiobookName, currentTextBlockId, generatedAudioPath, processingListener);
-                    //}
-                    Log.e("CharacterLinesViewModel", "OnUtteranceError: " + s);
-                }
-            });
-            
-             */
+                    @Override
+                    public void OnResponse(@NonNull Call call, @NonNull Response response) throws IOException
+                    {
+                        processedUtterances.postValue(processedCount.incrementAndGet());
+                    }
+
+                    @Override
+                    public void OnError(@NonNull Call call, @NonNull IOException e)
+                    {
+                        processedUtterances.postValue(processedCount.incrementAndGet());
+                    }
+                });
+            }
         }
     }
     
@@ -438,39 +427,29 @@ public class CharacterLinesViewModel extends AndroidViewModel
         });
     }
     
-    public void recordNetworkVoiceCharacterLine(String folderName, CharacterLine characterLine, ApiResponseListener listener)
+    private void recordOpenAiVoiceCharacterLine(String folderName, CharacterLine characterLine, ApiResponseListener listener)
     {
         TextBlock currentTextBlock = currentTextBlockWithData.getValue().textBlock;
-        
+
+        String stored = getVoiceByCharacterName(characterLine.getCharacterName());
+        String voice = VoicePreferences.isOpenAiVoice(stored) ? stored : VoicePreferences.defaultOpenAiVoice();
+
         String fileName = currentTextBlock.getLineAudioPath(characterLine.getStartIndex());
-    
-        /*
-        String[] voices = {
-                "alloy", "echo", "fable", "onyx", "nova", "shimmer"
-        };
-        
-         */
-        
-        String[] voices = {"Sarah", "Laura", "Charlie", "George", "Callum", "Liam", "Charlotte", "Alice", "Matilda", "Will", "Jessica", "Eric", "Chris", "Brian","Daniel", "Lily", "Bill" };
-    
-        Random random = new Random();
-        String randomVoice = voices[random.nextInt(voices.length)];
-        
-        elevenlabsApiRepository.getSpeech(characterLine.getLine(), randomVoice, fileName, "mp3_44100_128", new ApiResponseListener()
+
+        gptApiRepository.getSpeech(characterLine.getLine(), voice, "tts_" + fileName, new ApiResponseListener()
         {
             @Override
             public void OnResponse(@NonNull Call call, @NonNull Response response) throws IOException
             {
                 try
                 {
-                    //listener.OnResponse(call, response);
                     File exportFolder = new File(getApplication().getExternalFilesDir(null), folderName);
                     if (!exportFolder.exists() && !exportFolder.mkdirs())
                     {
                         Log.v("TTS_REPOSITORY", "Couldn't find or create export folder " + exportFolder);
                     }
-                    File sampleAudioFile =  new File(exportFolder, fileName);
-        
+                    File sampleAudioFile = new File(exportFolder, fileName);
+
                     InputStream is = response.body().byteStream();
                     FileOutputStream fos = new FileOutputStream(sampleAudioFile);
                     int read = 0;
@@ -481,7 +460,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
                     }
                     fos.close();
                     is.close();
-    
+
                     listener.OnResponse(call, response);
                 }
                 catch (IOException e)
@@ -489,11 +468,12 @@ public class CharacterLinesViewModel extends AndroidViewModel
                     Log.e("Error", e.getMessage());
                 }
             }
-    
+
             @Override
             public void OnError(@NonNull Call call, @NonNull IOException e)
             {
                 Log.e("Error", e.getMessage());
+                listener.OnError(call, e);
             }
         });
     }

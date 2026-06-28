@@ -22,12 +22,7 @@ public class OkHttpSingleton
     private static String gptApiCacheName;
     private static int gptApiCacheSizeMb;
     private static int numThreads;
-    
-    private static OkHttpClient elevenLabsApiClient;
-    private static String elevenLabsApiCacheName;
-    private static int elevenLabsApiCacheSizeMb;
-    private static int elevenLabsMaxRequests;
-    
+
     private OkHttpSingleton(Context context)
     {
         ctx = context;
@@ -36,11 +31,6 @@ public class OkHttpSingleton
         gptApiCacheSizeMb = 1;
         numThreads = Runtime.getRuntime().availableProcessors();
         gptApiClient = getGptApiClient();
-    
-        elevenLabsApiCacheName = "elevenLabs";
-        elevenLabsApiCacheSizeMb = 1;
-        elevenLabsMaxRequests = 2;
-        elevenLabsApiClient = getElevenLabsApiClientApiClient();
     }
     
     public static synchronized OkHttpSingleton getInstance(Context context)
@@ -54,26 +44,6 @@ public class OkHttpSingleton
     
     
     
-    
-    
-    public OkHttpClient getElevenLabsApiClientApiClient()
-    {
-        if(elevenLabsApiClient == null)
-        {
-            Dispatcher requestDispatcher = new Dispatcher();
-            requestDispatcher.setMaxRequestsPerHost(elevenLabsMaxRequests);
-    
-            elevenLabsApiClient = new OkHttpClient().newBuilder()
-                    .readTimeout(10, TimeUnit.SECONDS)
-                    .retryOnConnectionFailure(true)
-                    .connectTimeout(2,TimeUnit.SECONDS)
-                    .connectionPool(new ConnectionPool(elevenLabsMaxRequests,5,TimeUnit.SECONDS))
-                    .cache(new Cache(new File(ctx.getCacheDir(), elevenLabsApiCacheName), elevenLabsApiCacheSizeMb * 1024 * 1024))
-                    .dispatcher(requestDispatcher)
-                    .build();
-        }
-        return elevenLabsApiClient;
-    }
     
     
     
@@ -111,17 +81,6 @@ public class OkHttpSingleton
                 .post(RequestBody.create(requestBody, MediaType.parse("application/json; charset=utf-8")))
                 .addHeader("Content-Type", "application/json")
                 .addHeader("Authorization", "Bearer " + apiKey)
-                .build();
-    }
-    
-    public Request createElevenlabsRequest(String endpoint, String voice_id, String output_format, String requestBody, String apiKey)
-    {
-        String url = endpoint + "/" + voice_id + "?output_format=" + output_format;
-        return new Request.Builder()
-                .url(url)
-                .post(RequestBody.create(requestBody, MediaType.parse("application/json; charset=utf-8")))
-                .addHeader("Content-Type", "application/json")
-                .addHeader("xi-api-key", apiKey)
                 .build();
     }
     
