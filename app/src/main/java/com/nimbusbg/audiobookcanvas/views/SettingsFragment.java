@@ -5,8 +5,6 @@ import android.os.Bundle;
 
 import androidx.preference.PreferenceFragmentCompat;
 import androidx.preference.PreferenceManager;
-import androidx.preference.SeekBarPreference;
-import androidx.preference.SwitchPreferenceCompat;
 
 import com.nimbusbg.audiobookcanvas.R;
 
@@ -32,18 +30,6 @@ public class SettingsFragment extends PreferenceFragmentCompat
             // Enable a feature
         } else {
             // Disable a feature
-        }
-
-        // Character reconciliation: the threshold slider is only VISIBLE when the auto-merge
-        // toggle is ON. The XML dependency also disables it when off; here we drive visibility.
-        SwitchPreferenceCompat autoMergeSwitch = findPreference("auto_merge_duplicate_characters");
-        SeekBarPreference autoMergeThreshold = findPreference("auto_merge_threshold");
-        if (autoMergeSwitch != null && autoMergeThreshold != null) {
-            autoMergeThreshold.setVisible(autoMergeSwitch.isChecked());
-            autoMergeSwitch.setOnPreferenceChangeListener((preference, newValue) -> {
-                autoMergeThreshold.setVisible(Boolean.TRUE.equals(newValue));
-                return true;
-            });
         }
     }
 

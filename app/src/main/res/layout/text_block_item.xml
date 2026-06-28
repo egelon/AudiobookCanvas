@@ -39,8 +39,19 @@
                 style="@style/Widget.Audiobook.Pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="1532" />
+                tools:text="1532" />
 
+            <!-- Speaker-attributed preview (first 2-3 lines), populated in code. -->
+            <LinearLayout
+                android:id="@+id/text_block_speaker_lines"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <!-- Fallback / status snippet. -->
             <TextView
                 android:id="@+id/text_block_snippet"
                 android:layout_width="match_parent"
@@ -49,7 +60,7 @@
                 android:ellipsize="end"
                 android:maxLines="6"
                 android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
-                tools:text="Jorum Balnir grunted in amusement. “Doubt you'd feel that way if something the size of this foal was coming out of you, lad.” His son Jarim, crouching beside his father and the prince, laughed and so did Arthas." />
+                tools:text="Jorum Balnir grunted in amusement. “Doubt you'd feel that way if something the size of this foal was coming out of you, lad.”" />
 
         </LinearLayout>
 

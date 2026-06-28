@@ -7,18 +7,186 @@
     android:background="?attr/colorSurface"
     tools:context=".views.TextPreparationFragment">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/text_blocks_recycler_view"
+    <!-- Single scrolling processing screen -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/contentScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:clipToPadding="false"
-        android:paddingTop="@dimen/space_xs"
-        android:paddingBottom="@dimen/space_xs"
+        android:paddingBottom="@dimen/space_md"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@+id/actionBar"
         app:layout_constraintTop_toTopOf="parent"
-        tools:listitem="@layout/text_block_item"
-        tools:visibility="visible" />
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 1) PROGRESS HEADER -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/screen_margin"
+                android:paddingTop="@dimen/space_md"
+                android:paddingEnd="@dimen/screen_margin"
+                android:paddingBottom="@dimen/space_sm">
+
+                <com.google.android.material.progressindicator.LinearProgressIndicator
+                    android:id="@+id/processingProgressIndicator"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:indeterminate="false"
+                    app:trackCornerRadius="4dp" />
+
+                <TextView
+                    android:id="@+id/progressCountText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                    tools:text="3 / 42 chunks processed" />
+
+                <TextView
+                    android:id="@+id/etaText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                    tools:text="~2m 10s left" />
+            </LinearLayout>
+
+            <!-- HALT BANNER -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/haltBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_marginEnd="@dimen/screen_margin"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/space_md">
+
+                    <TextView
+                        android:id="@+id/haltText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                        tools:text="Chunk 7 failed — Retry" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/haltRetryBtn"
+                        style="@style/Widget.Audiobook.Button.Outlined"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_sm"
+                        android:text="@string/retry_errors_btn_label" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 2) CAST SO FAR PANEL (collapsible) -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_marginEnd="@dimen/screen_margin"
+                android:layout_marginBottom="@dimen/space_sm">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_md">
+
+                    <LinearLayout
+                        android:id="@+id/castPanelHeader"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/castPanelTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                            android:textStyle="bold"
+                            tools:text="Cast so far · 5" />
+
+                        <ImageView
+                            android:id="@+id/castPanelChevron"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron_down" />
+                    </LinearLayout>
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/castChipGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        app:chipSpacingVertical="@dimen/space_xs" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 3) RECONCILIATION FEED -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/feedSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_marginEnd="@dimen/screen_margin"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_md">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Recent cast changes"
+                        tools:ignore="HardcodedText"
+                        android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:id="@+id/feedContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 4) PROCESSED-CHUNK LIST -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/text_blocks_recycler_view"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false"
+                android:paddingTop="@dimen/space_xs"
+                android:paddingBottom="@dimen/space_xs"
+                tools:listitem="@layout/text_block_item" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
     <!-- Centered loading state -->
     <LinearLayout
@@ -46,19 +214,6 @@
             android:text="@string/loading_text_loading_file"
             android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/buildingCastText"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/building_cast_label"
-        android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
-        android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@+id/actionBar"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        tools:visibility="visible" />
 
     <!-- Bottom action bar -->
     <LinearLayout
@@ -105,45 +260,6 @@
                 android:text="@string/stop_processing_btn"
                 android:visibility="gone" />
         </FrameLayout>
-
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/buildingCastOverlay"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:clickable="true"
-        android:focusable="true"
-        android:elevation="8dp"
-        android:background="?android:attr/colorBackground"
-        android:visibility="gone"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        tools:visibility="visible">
-
-        <ProgressBar
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            style="?android:attr/progressBarStyleLarge" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/building_cast_title"
-            android:textStyle="bold"
-            android:textSize="18sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/building_cast_subtitle"
-            android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted" />
 
     </LinearLayout>
 

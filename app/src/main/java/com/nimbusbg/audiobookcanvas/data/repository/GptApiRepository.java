@@ -16,8 +16,6 @@ import com.nimbusbg.audiobookcanvas.data.network.CharacterLinesResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.network.GptResponseFormat;
-import com.nimbusbg.audiobookcanvas.data.network.MergeAdjudicationResponseSchema;
-import com.nimbusbg.audiobookcanvas.data.network.RosterSweepResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptTextToSpeechRequest;
 import com.nimbusbg.audiobookcanvas.data.network.TextLanguageResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.singletons.OkHttpSingleton;
@@ -178,115 +176,6 @@ public class GptApiRepository
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
     }
     
-    // Pass-1 "sweep": lightweight, attribution-free extraction of the DISTINCT character
-    // mentions in one fragment as {character, gender}. No roster, no preceding context,
-    // no per-line work. Result parses into GptCompletion.characters[] (characterLines stays null).
-    public void sweepMentions(String blockText, String tag, ApiResponseListener responseListener)
-    {
-        GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
-        requestBody.setResponse_format(new GptResponseFormat(new RosterSweepResponseSchema().getSchema()));
-
-        String sweepPrompt = "You are a character-extraction service for a novel. " +
-                "List EVERY distinct character that appears or is mentioned in the following text fragment. " +
-                "Do NOT attribute lines, do NOT copy any text, do NOT analyse the fragment line by line. " +
-                "Return each character only once, using the clearest name or descriptor used for them in the fragment. " +
-                "For each character infer a gender from context. " +
-                "Never include the Narrator and never include narration as a character. " +
-                "Respond with well-formed JSON: an object with a 'characters' array; each element has a " +
-                "'character' (the name) and a 'gender' (one of male, female, unknown).";
-
-        List<GptChatMessage> messages = new ArrayList<>();
-        messages.add(new GptChatMessage("system", sweepPrompt));
-        messages.add(new GptChatMessage("user", blockText));
-
-        requestBody.setMessages(messages);
-        requestBody.setReasoning_effort("low");
-        requestBody.setMax_completion_tokens(4000);
-
-        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
-    }
-
-    public void adjudicateMergeCluster(String clusterData, String tag, ApiResponseListener responseListener)
-    {
-        GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
-        requestBody.setResponse_format(new GptResponseFormat(new MergeAdjudicationResponseSchema().getSchema()));
-
-        String adjudicationPrompt =
-                "You are a character-identity adjudication service for a novel. " +
-                "You are given a CLUSTER of candidate character names that a string-similarity pre-filter " +
-                "flagged as POSSIBLY referring to the same person (e.g. honorific/typo/inflection variants). " +
-                "The pre-filter only NOMINATES; you decide. " +
-                "Partition the candidate names into GROUPS, where every name inside a group refers to the SAME real person. " +
-                "You MAY split the cluster into several groups, and you MAY place a name in its own singleton group when it is a distinct person. " +
-                "NEVER merge two distinct people who merely share a surname or family name (fathers and sons, siblings, spouses, relatives are DIFFERENT people). " +
-                "NEVER merge on a shared title alone. Only merge when the names plausibly denote one and the same individual. " +
-                "When unsure, keep names SEPARATE (their own groups). " +
-                "For each group: 'canonical_name' is the best display name for that person (prefer the fullest/most formal candidate that actually appears in the cluster); " +
-                "'members' lists the cluster names that belong to that person, copied EXACTLY as given in the input (each input name appears in exactly one group); " +
-                "'confidence' is 0..1 for how sure you are the members are the same person. " +
-                "Use the sample lines only as evidence of who speaks. " +
-                "Return well-formed JSON: a 'groups' array as specified. Every input name must appear in exactly one group.";
-
-        List<GptChatMessage> messages = new ArrayList<>();
-        messages.add(new GptChatMessage("system", adjudicationPrompt));
-
-        String userPrompt = "[Candidate cluster]\n" + clusterData + "\n[Output]";
-        messages.add(new GptChatMessage("user", userPrompt));
-
-        requestBody.setMessages(messages);
-        requestBody.setReasoning_effort("low");
-        requestBody.setMax_completion_tokens(8000);
-
-        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
-    }
-
-    // Whole-cast consolidation: given the ENTIRE roster of character names extracted from a book,
-    // group the ones that denote the same person (short-vs-full names, nicknames, titles) in ONE call,
-    // using world knowledge rather than only string similarity. Reuses the merge-adjudication schema.
-    public void consolidateCast(String castData, String tag, ApiResponseListener responseListener)
-    {
-        GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
-        requestBody.setResponse_format(new GptResponseFormat(new MergeAdjudicationResponseSchema().getSchema()));
-
-        String consolidationPrompt =
-                "You are a character-roster consolidation service for a novel. " +
-                "You are given the ENTIRE list of character names extracted from a book; because each name was " +
-                "captured from a different passage, the SAME character often appears under several surface forms. " +
-                "Partition ALL the given names into GROUPS, where every name in a group refers to the SAME real person. " +
-                "Merge names that denote one and the same individual, including: a short name vs. its fuller form " +
-                "(e.g. 'Jaina' and 'Jaina Proudmoore'), nicknames and diminutives (e.g. 'Bob' and 'Robert'), and a " +
-                "name with vs. without a title (e.g. 'Lady Jaina' and 'Jaina'). Use your knowledge of how names work, " +
-                "not just spelling similarity. " +
-                "NEVER merge two DISTINCT people who merely share a surname or family name (fathers and sons, siblings, " +
-                "spouses and other relatives are DIFFERENT people). NEVER merge on a shared title alone. When unsure " +
-                "whether two names are the same person, keep them in SEPARATE groups. " +
-                "A name that is its own person goes in its own singleton group. " +
-                "For each group: 'canonical_name' is the best display name (prefer the fullest/most formal name that " +
-                "appears among the members); 'members' lists the input names in that group, copied EXACTLY as given " +
-                "(each input name appears in exactly one group); 'confidence' is 0..1. " +
-                "Use any sample lines only as supporting evidence. " +
-                "Return well-formed JSON: a 'groups' array. Every input name must appear in exactly one group.";
-
-        List<GptChatMessage> messages = new ArrayList<>();
-        messages.add(new GptChatMessage("system", consolidationPrompt));
-        messages.add(new GptChatMessage("user", "[Full character roster]\n" + castData + "\n[Output]"));
-
-        requestBody.setMessages(messages);
-        requestBody.setReasoning_effort("low");
-        requestBody.setMax_completion_tokens(16000);
-
-        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
-    }
-
     // Incremental cast growth: given the PREVIOUS chunk (context only), the CURRENT chunk, and the
     // cast discovered so far, return the COMPLETE updated cast (canonical_name + aliases + gender + age).
     // Reconciles surface forms across the chunk boundary and adds people first seen in the current chunk.

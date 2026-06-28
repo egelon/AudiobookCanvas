@@ -33,24 +33,6 @@
 
     </PreferenceCategory>
 
-    <PreferenceCategory app:title="@string/character_reconciliation_header">
-
-        <SwitchPreferenceCompat
-            android:defaultValue="false"
-            android:key="auto_merge_duplicate_characters"
-            android:title="@string/auto_merge_duplicate_characters_title"
-            app:persistent="true" />
-        <SeekBarPreference
-            android:defaultValue="90"
-            android:dependency="auto_merge_duplicate_characters"
-            android:key="auto_merge_threshold"
-            android:max="100"
-            android:title="@string/auto_merge_threshold_title"
-            app:min="0"
-            app:showSeekBarValue="true" />
-
-    </PreferenceCategory>
-
     <PreferenceCategory app:title="@string/chunking_header">
 
         <SeekBarPreference

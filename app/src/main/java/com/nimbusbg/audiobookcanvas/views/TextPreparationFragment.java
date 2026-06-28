@@ -1,13 +1,14 @@
 package com.nimbusbg.audiobookcanvas.views;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
-import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
@@ -17,15 +18,25 @@ import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 
+import com.google.android.material.chip.Chip;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
+import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
-import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
+import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.databinding.TextPreparationFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProcessTextFileViewModel;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.ProcessTextFileViewModelFactory;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public class TextPreparationFragment extends Fragment
 {
@@ -39,8 +50,13 @@ public class TextPreparationFragment extends Fragment
     // which is exactly what we want: a single TTS observer is registered per view.
     private boolean ttsReady = false;
     private boolean ttsObserverRegistered = false;
-    private boolean buildingCast = false;
-    
+    private boolean castExpanded = true;
+
+    // Latest data cached so the processed-chunk list can be re-filtered when the
+    // halt state changes (an ERROR chunk is only surfaced while halted).
+    private List<TextBlockWithData> latestBlocks = new ArrayList<>();
+    private Integer haltedIndex = null;
+
     @Override
     public void onCreate(Bundle savedInstanceState)
     {
@@ -74,50 +90,28 @@ public class TextPreparationFragment extends Fragment
             }
         });
     }
-    
+
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState)
     {
         binding = TextPreparationFragmentBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }
-    
+
     public void onViewCreated(@NonNull View view, Bundle savedInstanceState)
     {
         super.onViewCreated(view, savedInstanceState);
-    
+
         appActivityContext = this.getActivity();
-    
+
         processTextFileViewModel = new ViewModelProvider(NavHostFragment.findNavController(this).getViewModelStoreOwner(R.id.nav_graph), new ProcessTextFileViewModelFactory(requireActivity().getApplication(), projectId)).get(ProcessTextFileViewModel.class);
 
-        processTextFileViewModel.getBuildingCastStatus().observe(getViewLifecycleOwner(), building -> {
-            buildingCast = building != null && building;
-            if (binding != null)
-            {
-                binding.buildingCastOverlay.setVisibility(buildingCast ? View.VISIBLE : View.GONE);
-            }
-            refreshProcessingControls();
-        });
-
-        processTextFileViewModel.getPass1Complete().observe(getViewLifecycleOwner(), done -> {
-            if (Boolean.TRUE.equals(done) && getView() != null)
-            {
-                Bundle bundle = new Bundle();
-                bundle.putInt("projectID", projectId);
-                Navigation.findNavController(getView()).navigate(R.id.actionStartReconciliation, bundle);
-                // Reset the event so the replayed LiveData value can't re-navigate on return.
-                processTextFileViewModel.clearPass1Complete();
-            }
-        });
-
         toggleLoadingBarVisibility(View.VISIBLE);
-    
+
         RecyclerView textBlocksRecyclerView = binding.textBlocksRecyclerView;
         textBlocksRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
-        textBlocksRecyclerView.setHasFixedSize(true);
-    
         textBlocksRecyclerView.setAdapter(textBlockAdapter);
-    
+
         textBlockAdapter.setOnTextBlockClickListener(new TextBlockAdapter.OnTextBlockClickListener()
         {
             @Override
@@ -144,85 +138,241 @@ public class TextPreparationFragment extends Fragment
                 }
             }
         });
-    
+
+        // Collapsible "Cast so far" panel.
+        binding.castPanelHeader.setOnClickListener(v -> {
+            castExpanded = !castExpanded;
+            binding.castChipGroup.setVisibility(castExpanded ? View.VISIBLE : View.GONE);
+            binding.castPanelChevron.setImageResource(
+                    castExpanded ? R.drawable.ic_chevron_down : R.drawable.ic_chevron_right);
+        });
+
         binding.stopProcessingBtn.setVisibility(View.GONE);
         binding.enqueueBlocksBtn.setVisibility(View.GONE);
         binding.retryErrorBlocksBtn.setVisibility(View.GONE);
-    
-        binding.enqueueBlocksBtn.setOnClickListener(new View.OnClickListener()
-        {
-            @Override
-            public void onClick(View view)
-            {
-                processTextFileViewModel.startProcessing();
-                // Optimistic feedback; refreshProcessingControls() takes over on the next
-                // Room emission once blocks flip to WAITING_RESPONSE.
-                binding.enqueueBlocksBtn.setVisibility(View.GONE);
-                binding.retryErrorBlocksBtn.setVisibility(View.GONE);
-                binding.stopProcessingBtn.setVisibility(View.VISIBLE);
-            }
+
+        binding.enqueueBlocksBtn.setOnClickListener(view1 -> {
+            processTextFileViewModel.startProcessing();
+            // Optimistic feedback; refreshProcessingControls() takes over on the next
+            // Room emission once blocks flip to WAITING_RESPONSE.
+            binding.enqueueBlocksBtn.setVisibility(View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
+            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
         });
 
-        binding.retryErrorBlocksBtn.setOnClickListener(new View.OnClickListener()
-        {
-            @Override
-            public void onClick(View view)
-            {
-                processTextFileViewModel.retryErrorTextBlocks();
-                binding.enqueueBlocksBtn.setVisibility(View.GONE);
-                binding.retryErrorBlocksBtn.setVisibility(View.GONE);
-                binding.stopProcessingBtn.setVisibility(View.VISIBLE);
-            }
+        binding.retryErrorBlocksBtn.setOnClickListener(view12 -> {
+            processTextFileViewModel.retryErrorTextBlocks();
+            binding.enqueueBlocksBtn.setVisibility(View.GONE);
+            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
+            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
         });
 
-        binding.stopProcessingBtn.setOnClickListener(new View.OnClickListener()
-        {
-            @Override
-            public void onClick(View view)
-            {
-                processTextFileViewModel.stopCharacterRequests();
-                // Hide Stop immediately; the Continue/Retry buttons are surfaced (only if
-                // actually applicable) by refreshProcessingControls() once the cancelled
-                // blocks settle back and the Room observer re-emits.
-                binding.stopProcessingBtn.setVisibility(View.GONE);
-            }
+        binding.stopProcessingBtn.setOnClickListener(view13 -> {
+            processTextFileViewModel.stopCharacterRequests();
+            // Hide Stop immediately; the Continue/Retry buttons are surfaced (only if
+            // actually applicable) by refreshProcessingControls() once the cancelled
+            // blocks settle back and the Room observer re-emits.
+            binding.stopProcessingBtn.setVisibility(View.GONE);
         });
-        
+
+        // Halt banner retry: clear the halt, then re-drive the sequential pipeline.
+        binding.haltRetryBtn.setOnClickListener(v -> {
+            processTextFileViewModel.clearHalted();
+            processTextFileViewModel.retryErrorTextBlocks();
+            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
+        });
+
+        observeViewModel();
         loadTextChunks();
     }
-    
+
+    private void observeViewModel()
+    {
+        // 1) Progress header.
+        processTextFileViewModel.getProgress().observe(getViewLifecycleOwner(), p -> {
+            if (binding == null || p == null) { return; }
+            int processed = p.length > 0 ? p[0] : 0;
+            int total = p.length > 1 ? p[1] : 0;
+            binding.processingProgressIndicator.setMax(Math.max(total, 1));
+            binding.processingProgressIndicator.setProgress(processed);
+            binding.progressCountText.setText(processed + " / " + total + " chunks processed");
+        });
+
+        processTextFileViewModel.getEtaMillis().observe(getViewLifecycleOwner(), eta -> {
+            if (binding == null) { return; }
+            binding.etaText.setText(formatEta(eta));
+        });
+
+        // 2) Cast-so-far panel (chips) + adapter gender map.
+        processTextFileViewModel.getActiveCharacters().observe(getViewLifecycleOwner(), this::renderCast);
+
+        // 3) Cast-change feed.
+        processTextFileViewModel.getCastFeed().observe(getViewLifecycleOwner(), this::renderFeed);
+
+        // 4) Processed-chunk list (with attributed lines).
+        processTextFileViewModel.getTextBlocksWithData().observe(getViewLifecycleOwner(), blocks -> {
+            latestBlocks = blocks != null ? blocks : new ArrayList<>();
+            submitFilteredBlocks();
+        });
+
+        // 5) Halt UI.
+        processTextFileViewModel.getHalted().observe(getViewLifecycleOwner(), index -> {
+            haltedIndex = index;
+            if (binding == null) { return; }
+            if (index != null)
+            {
+                binding.haltText.setText("Chunk " + index + " failed — Retry");
+                binding.haltBanner.setVisibility(View.VISIBLE);
+            }
+            else
+            {
+                binding.haltBanner.setVisibility(View.GONE);
+            }
+            submitFilteredBlocks();
+        });
+    }
+
+    private void renderCast(List<StoryCharacter> characters)
+    {
+        if (binding == null) { return; }
+        List<StoryCharacter> cast = characters != null ? characters : new ArrayList<>();
+
+        binding.castPanelTitle.setText("Cast so far · " + cast.size());
+
+        // Feed the adapter a name -> gender map for speaker-label tinting.
+        Map<String, String> genders = new HashMap<>();
+        for (StoryCharacter c : cast)
+        {
+            if (c != null && c.getName() != null)
+            {
+                genders.put(c.getName(), c.getGender());
+            }
+        }
+        textBlockAdapter.setActiveCast(genders);
+
+        // Rebuild the read-only chip group.
+        binding.castChipGroup.removeAllViews();
+        Context ctx = binding.castChipGroup.getContext();
+        for (StoryCharacter c : cast)
+        {
+            if (c == null) { continue; }
+            Chip chip = new Chip(ctx);
+            chip.setText(chipLabel(c));
+            chip.setClickable(false);
+            chip.setCheckable(false);
+            chip.setChipBackgroundColor(ColorStateList.valueOf(
+                    ContextCompat.getColor(ctx, genderColor(c.getGender()))));
+            binding.castChipGroup.addView(chip);
+        }
+    }
+
+    private String chipLabel(StoryCharacter c)
+    {
+        String gender = c.getGender();
+        String symbol;
+        if ("male".equals(gender)) { symbol = "♂"; }
+        else if ("female".equals(gender)) { symbol = "♀"; }
+        else { symbol = "•"; }
+
+        StringBuilder sb = new StringBuilder(c.getName()).append(" ").append(symbol);
+        String age = c.getAge();
+        if (age != null && !age.trim().isEmpty() && !"unknown".equalsIgnoreCase(age))
+        {
+            sb.append(" ").append(age);
+        }
+        return sb.toString();
+    }
+
+    private int genderColor(String gender)
+    {
+        if ("male".equals(gender)) { return R.color.voice_male_background; }
+        if ("female".equals(gender)) { return R.color.voice_female_background; }
+        return R.color.voice_general_background;
+    }
+
+    private void renderFeed(List<CastChangeEvent> events)
+    {
+        if (binding == null) { return; }
+        binding.feedContainer.removeAllViews();
+        if (events == null || events.isEmpty())
+        {
+            binding.feedSection.setVisibility(View.GONE);
+            return;
+        }
+        binding.feedSection.setVisibility(View.VISIBLE);
+        LayoutInflater inflater = LayoutInflater.from(binding.feedContainer.getContext());
+        for (CastChangeEvent e : events)
+        {
+            if (e == null) { continue; }
+            TextView row = new TextView(binding.feedContainer.getContext());
+            row.setText(e.describe());
+            row.setTextAppearance(R.style.TextAppearance_Audiobook_BodyMuted);
+            binding.feedContainer.addView(row);
+        }
+    }
+
+    /** Shows only processed chunks (NOT_REVIEWED/REVIEWED), plus ERROR chunks while halted, newest-first. */
+    private void submitFilteredBlocks()
+    {
+        List<TextBlockWithData> filtered = new ArrayList<>();
+        for (TextBlockWithData data : latestBlocks)
+        {
+            if (data == null || data.textBlock == null) { continue; }
+            BlockState state = data.textBlock.getState();
+            boolean processed = state == BlockState.NOT_REVIEWED || state == BlockState.REVIEWED;
+            boolean erroredAndHalted = state == BlockState.ERROR && haltedIndex != null;
+            if (processed || erroredAndHalted)
+            {
+                filtered.add(data);
+            }
+        }
+        // Most-recent first (descending block id).
+        Collections.sort(filtered, (a, b) -> Integer.compare(b.textBlock.getId(), a.textBlock.getId()));
+        textBlockAdapter.setTextBlocks(filtered);
+    }
+
+    private String formatEta(Long etaMillis)
+    {
+        if (etaMillis == null)
+        {
+            return "estimating…";
+        }
+        long totalSeconds = Math.max(0, etaMillis / 1000L);
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        if (minutes > 0)
+        {
+            return "~" + minutes + "m " + seconds + "s left";
+        }
+        return "~" + seconds + "s left";
+    }
+
     private void loadTextChunks()
     {
-        //load all projects into the recycler view
-        processTextFileViewModel.getProjectWithTextBlocks().observe(getViewLifecycleOwner(), new Observer<ProjectWithTextBlocks>()
+        //drive the loading state + processing controls off the project/text-block states
+        processTextFileViewModel.getProjectWithTextBlocks().observe(getViewLifecycleOwner(), new androidx.lifecycle.Observer<ProjectWithTextBlocks>()
         {
             @Override
             public void onChanged(@Nullable ProjectWithTextBlocks textBlockData)
             {
                 if(textBlockData != null)
                 {
-                    // Update your UI here.
                     toggleLoadingBarVisibility(View.GONE);
-                    //update the recycler view
-                    //TODO: and here we would start a background worker to query the text blocks in parallel?
-    
-                    textBlockAdapter.setTextBlocks(textBlockData);
                 }
             }
         });
     }
-    
+
     private void toggleLoadingBarVisibility(int loadingBarVisibility)
     {
         binding.progressBar.setVisibility(loadingBarVisibility);
         binding.loadingText.setVisibility(loadingBarVisibility);
         if(loadingBarVisibility == View.GONE)
         {
-            binding.textBlocksRecyclerView.setVisibility(View.VISIBLE);
+            binding.loadingGroup.setVisibility(View.GONE);
+            binding.contentScroll.setVisibility(View.VISIBLE);
 
             // Register the TTS-init observer exactly once per view lifecycle.
-            // Previously this observe() ran on every Room emission (this method is
-            // called from the data observer), stacking a new observer each time.
             // It is registered here (after the project data is loaded) so the
             // ViewModel's getTtsInitStatus() side-effect can safely read the
             // already-loaded language.
@@ -238,7 +388,8 @@ public class TextPreparationFragment extends Fragment
         }
         else if(loadingBarVisibility == View.VISIBLE)
         {
-            binding.textBlocksRecyclerView.setVisibility(View.GONE);
+            binding.loadingGroup.setVisibility(View.VISIBLE);
+            binding.contentScroll.setVisibility(View.GONE);
             binding.stopProcessingBtn.setVisibility(View.GONE);
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);
@@ -246,12 +397,11 @@ public class TextPreparationFragment extends Fragment
     }
 
     /**
-     * Derives the processing-control visibility from the actual text-block states
-     * rather than from whatever the click handlers last left the views in. This is
-     * the single source of truth, called on every Room emission, so the buttons stay
+     * Derives the processing-control visibility from the actual text-block states.
+     * Single source of truth, called on every Room emission, so the buttons stay
      * correct when processing finishes on its own and after a rotation:
      *  - Stop: shown only while at least one request is in flight (WAITING_RESPONSE).
-     *  - Continue: shown when idle and there are still unprocessed blocks.
+     *  - Continue/Start: shown when idle and there are still unprocessed blocks.
      *  - Retry errors: shown when idle and at least one block failed.
      */
     private void refreshProcessingControls()
@@ -260,20 +410,10 @@ public class TextPreparationFragment extends Fragment
         {
             return;
         }
-        boolean loaded = binding.progressBar.getVisibility() == View.GONE;
+        boolean loaded = binding.contentScroll.getVisibility() == View.VISIBLE;
         if (!loaded)
         {
             binding.stopProcessingBtn.setVisibility(View.GONE);
-            binding.enqueueBlocksBtn.setVisibility(View.GONE);
-            binding.retryErrorBlocksBtn.setVisibility(View.GONE);
-            return;
-        }
-
-        if (buildingCast)
-        {
-            // Pass 1 in flight: blocks stay NOT_REQUESTED (no Room emission), so this
-            // method is driven by the buildingCast observer. Show only Stop.
-            binding.stopProcessingBtn.setVisibility(View.VISIBLE);
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);
             return;
@@ -315,19 +455,6 @@ public class TextPreparationFragment extends Fragment
                     : R.string.enqueue_blocks_btn);
             binding.enqueueBlocksBtn.setVisibility(ttsReady && hasUnprocessed ? View.VISIBLE : View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(ttsReady && hasErrors ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    @Override
-    public void onResume()
-    {
-        super.onResume();
-        // If we just returned from reconciliation with a frozen roster, start Pass 2 (once).
-        // No-op on a normal resume (awaitingReconciliation == false), and no-op if the user
-        // rejected (roster still unfrozen). Guarded inside the ViewModel against double-start.
-        if (processTextFileViewModel != null)
-        {
-            processTextFileViewModel.startPass2IfFrozen();
         }
     }
 

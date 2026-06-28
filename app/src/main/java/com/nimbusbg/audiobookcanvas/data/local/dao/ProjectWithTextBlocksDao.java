@@ -66,13 +66,6 @@ public interface ProjectWithTextBlocksDao
     @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId AND merged_into_id IS NULL ORDER BY id ASC")
     List<StoryCharacter> getActiveCharactersForProjectSync(int projectId);
 
-    /** A few verbatim lines for a character, project-scoped, to give the adjudicator context. */
-    @Query("SELECT line FROM characterLine " +
-           "WHERE character_name = :characterName COLLATE NOCASE " +
-           "AND text_block_id IN (SELECT id FROM textBlock WHERE project_id = :projectId) " +
-           "LIMIT :limit")
-    List<String> getSampleLinesForCharacterInProject(int projectId, String characterName, int limit);
-
     // ---- low-level queries composed by the transactions below ----
 
     @Query("SELECT id FROM characterLine " +
@@ -123,22 +116,6 @@ public interface ProjectWithTextBlocksDao
         updateCharacterName(characterId, toName);
         repointCharacterLinesForProject(projectId, fromName, toName);
         insertAliasReturningId(new CharacterAlias(projectId, fromName, characterId));
-    }
-
-    // ---- reconciliation reject: wipe the project's cast (Pass 2 not yet run) ----
-
-    @Query("DELETE FROM characterAlias WHERE project_id = :projectId")
-    void deleteAllAliasesForProject(int projectId);
-
-    @Query("DELETE FROM storyCharacter WHERE project_id = :projectId")
-    void deleteAllCharactersForProject(int projectId);
-
-    @Transaction
-    default void discardCastForProject(int projectId)
-    {
-        // Order: aliases first (they reference characters), then the characters themselves.
-        deleteAllAliasesForProject(projectId);
-        deleteAllCharactersForProject(projectId);
     }
 
     // ---- undo primitives ----

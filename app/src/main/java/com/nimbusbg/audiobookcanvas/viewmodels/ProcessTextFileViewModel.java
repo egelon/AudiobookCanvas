@@ -20,6 +20,7 @@ import com.nimbusbg.audiobookcanvas.data.listeners.RosterListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.VoiceNameProvider;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
+import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
@@ -53,9 +54,7 @@ import okhttp3.Response;
  * pass ({@code updateCast} + {@code applyCastUpdate}) and then (2) attributes the block's lines
  * via NER with minting disabled ({@code getCompletion} + {@code persistNerResult(..., false)}).
  *
- * <p>There is no parallelism and no sweep/reconciliation barrier any more. The previous two-pass
- * orchestration members are kept only as inert shims so {@code TextPreparationFragment} and its
- * factory keep compiling unchanged.</p>
+ * <p>There is no parallelism and no sweep/reconciliation barrier any more.</p>
  */
 public class ProcessTextFileViewModel extends AndroidViewModel
 {
@@ -70,11 +69,6 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private ArrayList<String> voices;
     private ArrayList<TextBlockWithData> textBlocks;
     private final int projectId;
-
-    // --- INERT shims (kept so the Fragment's observers/navigation still compile) ---
-    // Never posted true under the sequential driver.
-    private final MutableLiveData<Boolean> buildingCastStatus = new MutableLiveData<>(false);
-    private final MutableLiveData<Boolean> pass1Complete = new MutableLiveData<>(false);
 
     private LiveData<ProjectWithTextBlocks> currentProjectWithTextBlocks;
     private MutableLiveData<Boolean> ttsInitStatus = new MutableLiveData<>();
@@ -198,31 +192,16 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         return currentProjectWithTextBlocks;
     }
 
-    // ----------------------------------------------------------------------------------------
-    // INERT shims kept for the Fragment. The overlay (buildingCastStatus) and the reconciliation
-    // navigation (pass1Complete) belong to the removed two-pass flow; they are never triggered.
-    // ----------------------------------------------------------------------------------------
-
-    public LiveData<Boolean> getBuildingCastStatus()
+    /** Active (non-tombstoned) cast for this project — drives the "Cast so far" panel. */
+    public LiveData<List<StoryCharacter>> getActiveCharacters()
     {
-        return buildingCastStatus;
+        return databaseRepository.getAllCharactersByProjectId(projectId);
     }
 
-    public LiveData<Boolean> getPass1Complete()
+    /** TextBlocks with their attributed CharacterLines — drives the speaker-attributed preview. */
+    public LiveData<List<TextBlockWithData>> getTextBlocksWithData()
     {
-        return pass1Complete;
-    }
-
-    /** Inert: kept so the Fragment's navigation reset still compiles. */
-    public void clearPass1Complete()
-    {
-        pass1Complete.postValue(false);
-    }
-
-    /** Inert no-op: there is no Pass 2 / reconciliation hand-off in the sequential driver. */
-    public void startPass2IfFrozen()
-    {
-        // intentionally empty
+        return databaseRepository.getTextBlocksWithDataByProjectId(projectId);
     }
 
     // ----------------------------------------------------------------------------------------
