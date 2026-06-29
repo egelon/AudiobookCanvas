@@ -1292,3 +1292,78 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (no regressions). No build.gradle
   changes. Source touched: new `data/analysis/OneShotScheduler` (+ its test) + index.md,
   handoff.md.
+
+### Task 15 — Timeline mapping (offsets → audio time window) — Closed
+- **Outcome:** New pure helper `data/analysis/TimelineMapper.java` (NO Android/Room/IO —
+  fully unit-testable). Translates a scene's UTF-8 byte span into a `[startUs, endUs]`
+  time window on a block's stitched page audio. Public API:
+  - `static LineTimeline buildTimeline(long blockStartOffset, String[] lines,
+    long[] lineDurationsUs)` — per line: ABSOLUTE `[byteStart,byteEnd)` (cumulative
+    UTF-8 byte lengths offset by `blockStartOffset`) and `[timeStart,timeEnd)` µs
+    (cumulative from `lineDurationsUs`).
+  - `static long[] timeWindowForSpan(LineTimeline t, long sceneStartByte,
+    long sceneEndByte)` → `{startUs, endUs}` covering every line that OVERLAPS the
+    scene's byte span, clamped to the block; sentinel when no overlap.
+  - `LineTimeline` is a PUBLIC STATIC NESTED immutable value type (mirrors
+    `SoundscapeSelector.SceneMood` precedent): `lineCount()`, `byteStart(i)`,
+    `byteEnd(i)`, `timeStart(i)`, `timeEnd(i)`, `totalDurationUs()`, `blockByteStart()`,
+    `blockByteEnd()`. Import as `TimelineMapper.LineTimeline`.
+- **SENTINEL VALUE FOR "NO OVERLAP" (Task 16 MUST consume this):**
+  `TimelineMapper.NO_OVERLAP_VALUE = -1L` (a `public static final long`).
+  `timeWindowForSpan` returns a 2-element array with that value in BOTH slots
+  (`{-1L, -1L}`) when the scene does not overlap the block. So the return shape is
+  ALWAYS length-2; Task 16 detects no-overlap via `window[0] == TimelineMapper.NO_OVERLAP_VALUE`
+  (do NOT test `window.length`). A real window is `{startUs, endUs}` with both ≥ 0.
+- **CONVENTIONS (load-bearing):**
+  - Byte ranges are half-open `[byteStart, byteEnd)`, ABSOLUTE (offset by
+    `blockStartOffset`), consistent with `readSpan`/`ChunkOffsets`/`Scene`. Time ranges
+    are half-open `[timeStart, timeEnd)` µs.
+  - **Line byte ranges are CONTIGUOUS — NO separator bytes.** `byteEnd(i) ==
+    byteStart(i+1)`; a line's byte length is `lines[i].getBytes(UTF_8).length` and the
+    cursor accumulates ONLY those lengths (it does NOT add the `'\n'` that separated the
+    lines in the source). This is what the task spec ("cumulative UTF-8 byte lengths of
+    the block's lines") + RED test 1 (contiguity) require. **CAVEAT for Task 16:** Task
+    10's `LlmSceneAnalyzer.byteOffsetOfLine` DID add a `'\n'` byte after every line
+    except the last when computing scene spans, so a scene's persisted `start/end_offset`
+    includes newline bytes whereas this mapper's line spans do not. When Task 16 feeds a
+    scene's byte span into `timeWindowForSpan`, it must build the `LineTimeline` from the
+    SAME `lines` array used to render the per-line clips (split block text by `"\n"`, the
+    same split used for synthesis) so the overlap test is consistent. The mapper only
+    cares about RELATIVE overlap of contiguous line spans vs. the scene span; a uniform
+    1-byte-per-newline drift does not change which lines overlap for typical scene spans,
+    but Task 16 should pass `blockStartOffset = block.start_offset` and the block's own
+    lines so byte coordinates share an origin.
+  - Overlap predicate is the half-open one: `line.byteStart < sceneEnd && line.byteEnd >
+    sceneStart` (same as `SceneDao.getScenesOverlapping`). Overlapping lines are
+    contiguous, so the window is `[timeStart(firstOverlap), timeEnd(lastOverlap)]` —
+    inherently clamped to the block even if the scene spills past either end.
+- **TOTALITY:** null/empty `lines`/`lineDurationsUs` → empty timeline (`lineCount()==0`,
+  `totalDurationUs()==0`); `timeWindowForSpan` on an empty/`null` timeline → sentinel.
+  A `null` element inside `lines` counts as 0 bytes. Mismatched array lengths
+  (`lines.length != lineDurationsUs.length`) → `IllegalArgumentException` (a real
+  precondition bug, distinct from valid-but-degenerate input; same stance as `readSpan`'s
+  `checkBounds`).
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric). RED confirmed via 31
+  "cannot find symbol TimelineMapper" compile errors before the prod class existed;
+  minimal GREEN passed first run. Reused the UTF-8 byte-length idea from
+  `ChunkOffsets`/`readSpan`.
+- **Problems & resolutions:** None.
+- **Gotchas for later tasks (16):** see the SENTINEL + CONVENTIONS notes above —
+  especially the newline-separator caveat between this mapper and Task 10's scene byte
+  spans, and that `timeWindowForSpan` always returns a length-2 array (sentinel `{-1,-1}`,
+  not an empty array).
+- **Follow-ups discovered (not done):** None. Obtaining real per-clip durations
+  (`MediaExtractor`/audio_mixer lib) + wiring scene→window→mixer is Task 16's scope; the
+  pure mapping is ready to call.
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/analysis/TimelineMapperTest.java`
+  — **pure JVM unit** (9 tests: the 5 task RED cases — contiguous+cumulative byte/time
+  ranges; scene==line1→line1 window; straddle lines 0–1→`[0,end-of-line1]`; fully-outside
+  before/after→sentinel; Cyrillic multibyte mapping — plus scene spilling past block end
+  →clamped, null timeline→sentinel, mismatched lengths→IAE, empty block→total). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.data.analysis.TimelineMapperTest --console=plain`. All GREEN.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (no regressions). No build.gradle
+  changes. Source touched: new `data/analysis/TimelineMapper` (+ its test) + index.md,
+  handoff.md.
