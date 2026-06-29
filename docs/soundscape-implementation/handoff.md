@@ -823,3 +823,133 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (analyzer 6/6 green, no
   regressions). No build.gradle changes. Source touched: new
   `data/analysis/OnDeviceSceneAnalyzer` (+ its test) + index.md, handoff.md.
+
+### Task 10 — LlmSceneAnalyzer (BYO-key) — Closed  (closes Phase B)
+- **Outcome:** The per-chunk NER call now ALSO returns scenes. New pure analyzer
+  `data/analysis/LlmSceneAnalyzer.java` (NO Android/Room/IO) parses them, maps
+  within-chunk line ranges to ABSOLUTE byte offsets, and carries an open scene across
+  chunk boundaries so a scene spanning chunks becomes ONE `Scene`. Wired into the live
+  processing pipeline; scenes persist idempotently via `SceneRepository.persistScenes`
+  (Task 08) with `analysisSource = "llm"`.
+- **SCHEMA — NEW class, did NOT extend the existing one:** added
+  `data/network/SceneAwareNerResponseSchema.java` (a sibling of
+  `CharacterLinesResponseSchema`, same hardcoded-JSON style) = the full NER schema
+  (`characterLines` + `characters`) PLUS a top-level `scenes` array. Kept
+  `strict:true`, `additionalProperties:false`, ALL properties required (incl. `scenes`
+  at top level and every scene field). `GptApiRepository.createCompletionRequestBody`
+  now uses this schema and appends a `sceneAnalysisPrompt` block to the system prompt.
+  I chose a NEW class (not a flag on the old one) because the old schema is still
+  referenced by `CharacterLinesResponseSchema` consumers/tests and a separate class is
+  the cleanest diff; the existing `GptCompletion` Gson POJO simply IGNORES the extra
+  `scenes` field, so NER parsing is unchanged.
+- **Scene object shape (what the model emits, ALL required):** `start_line`(integer),
+  `end_line`(integer), `valence`(number), `arousal`(number), `primary`(string),
+  `secondary`(string), `description`(string), `participants`(array of string),
+  `continues_open`(bool), `open_at_end`(bool). The analyzer parses V-A +
+  description + participants + the two flags; `primary`/`secondary` are parsed but
+  IGNORED (atmosphere families + intensity stay DERIVED at persist time from V-A by
+  `SceneRepository`/`MoodVocabulary`, per Task 08 — analyzers emit V-A only, exactly
+  like the on-device analyzer). `SceneDraft`s are built with
+  `participantNames = participants`, `participantIds = null`.
+- **LINE CONVENTION (pinned in tests + the prompt) — `end_line` is INCLUSIVE:**
+  line indices are 0-based WITHIN the chunk (one per `[Input]` line; `[Preceding
+  context]` lines are NOT counted — the prompt says so explicitly). A scene
+  `[start_line, end_line]` covers from the first byte of `start_line` up to AND
+  INCLUDING the `'\n'` that terminates `end_line`; its byte end equals the start byte
+  of `end_line + 1`. For the chunk's LAST line, `byteOffsetOfLine(size)` returns the
+  chunk's exclusive end (NO phantom trailing newline). This keeps consecutive scene
+  spans contiguous/gap-free and matches the half-open `[start,end)` convention of
+  `readSpan`/`ChunkOffsets`/`Scene`. Pure API:
+  `byteOffsetOfLine(chunkStartOffset, lines, i)` (cumulative UTF-8, `'\n'` separator
+  after every line except the last) and `sceneByteSpan(chunkStart, lines, startInc,
+  endInc)` → `byteOffsetOfLine(start)..byteOffsetOfLine(end+1)`. Absolute offset =
+  chunk `start_offset` + within-chunk byte offset. `parseChunkScenes` defensively
+  CLAMPS stray line indices into `[0, lines.size()-1]` and keeps `start <= end` so a
+  bad model index can never produce an out-of-bounds byte span.
+- **CARRY-FORWARD MERGE RULE (pure `carryForward(OpenScene incoming, List<ParsedScene>)`
+  → `CarryResult{toPersist, openScene}`):** if the chunk has scenes AND its FIRST
+  scene has `continues_open=true` AND an `incoming` open scene exists, the first
+  scene is EXTENDED backward to `incoming.startOffset` → ONE merged
+  `SceneDraft[incoming.start, firstScene.end]` with V-A AVERAGED (arithmetic mean of
+  the two) and descriptions merged (non-empty joined with a space, deduped); it is
+  NOT emitted as two scenes. If `incoming` exists but the first scene does NOT
+  continue it, the open scene is simply DROPPED here (it was already persisted as its
+  own row in its own chunk → stays a distinct scene). If the LAST scene has
+  `open_at_end=true`, that (possibly-merged) draft becomes the new carried `OpenScene`;
+  otherwise nothing carries. An EMPTY/absent chunk keeps carrying `incoming`
+  unchanged. `OpenScene` holder = `{sceneId(-1, unused by the pure logic),
+  startOffset, endOffset, description, valence, arousal}`.
+- **IDEMPOTENCY + the merge interplay (load-bearing):** when chunk N+1's first scene
+  continues chunk N's open scene, the merged draft spans `[chunkN.openStart,
+  chunkN+1.firstEnd]`, so its window starts BEFORE chunk N+1. `persistScenes` deletes
+  every scene OVERLAPPING the drafts' `[min(start), max(end))` window FIRST, which
+  removes the partial open-scene row chunk N persisted, then inserts the merged scene.
+  So re-running converges and the cross-boundary scene ends up as a single row. No
+  `sceneId`-based DB extend is needed (the idempotent delete-then-insert handles it).
+- **WIRING (thin glue, compile-gate only — NOT unit-tested):**
+  `ProcessTextFileViewModel` gained a `SceneRepository` field, an `int bookSourceId`
+  (captured from `ensureSourceThenProcess`'s `backfillLegacyProject` callback —
+  returns the existing/just-created BookSource id for fresh OR legacy projects), and a
+  `LlmSceneAnalyzer.OpenScene openScene` field. New private
+  `persistChunkScenes(block, blockText, nerContent)` is called from the NER
+  `persistNerResult` `onInsert` (i.e. on the DB write executor, AFTER NER persists):
+  it splits `blockText` by `"\n"` (limit -1) into the chunk's lines, parses scenes
+  from the SAME `nerContent` string, runs `carryForward`, persists via
+  `persistScenes(projectId, bookSourceId, drafts, "llm", null)`, and ADVANCES
+  `openScene = result.openScene` ONLY on this success path. Scene analysis is wrapped
+  in try/catch and is best-effort: a failure is logged and NEVER fails the chunk's NER
+  flow. `openScene` is reset to `null` at the top of `startProcessing` (a fresh run
+  restarts carry-forward).
+- **CARRY-FORWARD SURVIVES A CHUNK RETRY:** `openScene` is advanced only in
+  `persistChunkScenes` (chunk success). A failed chunk routes through
+  `failChunk → backoffExecutor → processChunk(same i)` WITHOUT touching `openScene`,
+  so the retry re-uses the same incoming open scene. Idempotent `persistScenes` makes
+  a re-persist of the same window a no-op (delete-then-insert converges).
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric). RED confirmed via
+  "cannot find symbol LlmSceneAnalyzer" (38 compile errors across the 3 test files);
+  minimal GREEN passed first run (8/8). Reused the UTF-8 byte-length idea from
+  `ChunkOffsets`/`readSpan`.
+- **Problems & resolutions:** None. Verified the example offsets by hand (Cyrillic
+  "Иван каза." = 18 bytes) and pinned the inclusive `end_line` + contiguity in
+  `LineToByteOffsetTest`.
+- **Gotchas for later tasks (13+):**
+  - Scenes from this analyzer carry `analysis_source = "llm"`; the on-device analyzer
+    (task 09) would write `"ondevice"`. A project could in principle have both — Task
+    13 selection should pick a source (or the persist windows will overwrite each other
+    where they overlap, since `persistScenes` deletes by offset range regardless of
+    source). No de-dup across sources is implemented here.
+  - `participantNames` resolve to crossrefs via the project roster at persist time
+    (Task 08 `resolveCrossRefs`); the LLM is instructed to use the SAME canonical names
+    as `characterLines`, so they should match roster entries. Unknown names are skipped.
+  - `bookSourceId` is captured per processing run; if it is still `-1` (back-fill
+    returned -1, e.g. a project with no blocks) scenes are silently NOT persisted.
+  - The on-device analyzer (task 09) is still NOT wired to any ViewModel — only the LLM
+    path persists scenes today. A settings toggle to choose analyzer (free vs BYO-key)
+    is a future task.
+- **Follow-ups discovered (not done):** (1) Wire the free `OnDeviceSceneAnalyzer`
+  (task 09) + a free/BYO-key analyzer-selection setting. (2) No instrumented test for
+  the cross-boundary merge against a real Room DB (the carry-forward + idempotency are
+  unit-tested purely; the DB interplay is reasoned about, not executed headlessly).
+  (3) The merged-scene description join is naive ("a b"); a smarter summary could be
+  better. (4) Cross-`analysis_source` scene de-dup (see gotcha).
+- **Tests added (all pure JVM unit, in
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/analysis/`):**
+  - `LineToByteOffsetTest` (3) — cumulative byte offset incl. Cyrillic; inclusive
+    `end_line` span; consecutive-scene contiguity.
+  - `SceneParseTest` (2) — sample `scenes` JSON → drafts with correct absolute offsets,
+    V-A, description, participants, flags; missing/empty `scenes` → empty list.
+  - `CarryForwardTest` (3) — cross-boundary merge → one scene `[chunk1.start,
+    chunk2.firstEnd]` with averaged V-A; non-continuing first scene stays distinct;
+    empty chunk keeps carrying the open scene.
+  Run with `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest
+  --tests "com.nimbusbg.audiobookcanvas.data.analysis.LineToByteOffsetTest" --tests
+  "com.nimbusbg.audiobookcanvas.data.analysis.SceneParseTest" --tests
+  "com.nimbusbg.audiobookcanvas.data.analysis.CarryForwardTest" --console=plain`.
+  All 8 GREEN.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (LlmSceneAnalyzer 8/8 green,
+  no regressions). No build.gradle changes. Source touched: new
+  `data/analysis/LlmSceneAnalyzer`, new `data/network/SceneAwareNerResponseSchema`;
+  edited `data/repository/GptApiRepository` (schema + scene prompt) and
+  `viewmodels/ProcessTextFileViewModel` (scene field/glue); new 3 unit tests +
+  index.md, handoff.md. **Phase B complete.**

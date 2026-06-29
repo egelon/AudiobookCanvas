@@ -24,12 +24,14 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
+import com.nimbusbg.audiobookcanvas.data.analysis.LlmSceneAnalyzer;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
@@ -39,6 +41,7 @@ import com.nimbusbg.audiobookcanvas.util.SpanResolver;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
@@ -65,6 +68,16 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final GptApiRepository gptApiRepository;
     private final TtsRepository ttsRepository;
     private final BookSourceRepository bookSourceRepository;
+    private final SceneRepository sceneRepository;
+
+    // --- Scene analysis (Task 10) state ---
+    // BookSource id for this project's immutable source (resolved by ensureSourceThenProcess);
+    // -1 until known. Scenes are persisted against it.
+    private int bookSourceId = -1;
+    // The scene left open at the end of the previously-processed chunk, carried forward so a
+    // scene spanning chunks becomes one Scene. Advanced ONLY when a chunk succeeds, so a chunk
+    // retry re-uses the same carried-over open scene.
+    private LlmSceneAnalyzer.OpenScene openScene = null;
 
     private ArrayList<String> textChunks;
     private boolean isProcessingStarted;
@@ -154,6 +167,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         gptApiRepository = new GptApiRepository(application);
         ttsRepository = new TtsRepository(application);
         bookSourceRepository = new BookSourceRepository(application);
+        sceneRepository = new SceneRepository(application);
         voiceNameProvider = () -> ttsRepository.getRandomVoiceName();
         ttsInitStatus.postValue(false);
         currentProjectWithTextBlocks = databaseRepository.getProjectWithTextBlocksById(proj_id);
@@ -283,6 +297,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         stopped = false;
         attemptsMade = 0;
+        // Scene carry-forward restarts with each fresh processing run.
+        openScene = null;
         halted.postValue(null);
         etaMillis.postValue(null);
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
@@ -309,6 +325,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             public void onInsert(int sourceId)
             {
                 if (stopped) { return; }
+                // Remember the BookSource id so scene drafts can be persisted against it.
+                bookSourceId = sourceId;
                 processChunk(blocks, startIndex);
             }
         });
@@ -457,6 +475,13 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                                                             public void onInsert(List<Long> itemIds)
                                                             {
                                                                 if (stopped) { return; }
+                                                                // Scene analysis (Task 10) — additive, best-effort:
+                                                                // parse the scenes the NER call also returned, map
+                                                                // line ranges to absolute byte offsets, merge any
+                                                                // scene carried open across the chunk boundary, and
+                                                                // persist idempotently. openScene advances ONLY here
+                                                                // (chunk success), so a chunk retry re-uses it.
+                                                                persistChunkScenes(block, blockText, nerContent);
                                                                 onChunkPersisted(blocks, i, block);
                                                             }
                                                         });
@@ -488,6 +513,40 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                 });
             }
         });
+    }
+
+    /**
+     * Parse the {@code scenes} array the NER completion also returned, map each scene's
+     * within-chunk line range to ABSOLUTE byte offsets (chunk {@code start_offset} +
+     * cumulative UTF-8 line lengths), merge any scene carried open across the previous
+     * chunk boundary, and persist the result idempotently via {@link SceneRepository}.
+     *
+     * <p>Runs on the DB write executor (it is invoked from the NER persist callback).
+     * Scene analysis is additive and best-effort: any failure here is swallowed so it
+     * never fails the chunk's NER processing. {@link #openScene} is advanced ONLY on
+     * this success path, so a chunk retry re-uses the same carried-over open scene
+     * (carry-forward survives retries).
+     */
+    private void persistChunkScenes(final TextBlock block, final String blockText, final String nerContent)
+    {
+        try
+        {
+            List<String> lines = Arrays.asList(blockText.split("\n", -1));
+            List<LlmSceneAnalyzer.ParsedScene> parsed =
+                    LlmSceneAnalyzer.parseChunkScenes(nerContent, block.getStartOffset(), lines);
+            LlmSceneAnalyzer.CarryResult result = LlmSceneAnalyzer.carryForward(openScene, parsed);
+
+            if (bookSourceId >= 0 && !result.toPersist.isEmpty())
+            {
+                sceneRepository.persistScenes(projectId, bookSourceId, result.toPersist, "llm", null);
+            }
+            // Advance the carry-forward state only after a successful chunk.
+            openScene = result.openScene;
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "scene analysis skipped: " + e.getMessage());
+        }
     }
 
     private void onChunkPersisted(final List<TextBlock> blocks, final int i, final TextBlock block)
