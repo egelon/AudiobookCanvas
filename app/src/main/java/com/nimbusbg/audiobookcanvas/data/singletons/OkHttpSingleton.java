@@ -63,9 +63,15 @@ public class OkHttpSingleton
             requestDispatcher.setMaxRequestsPerHost(numThreads);
             
             gptApiClient = new OkHttpClient().newBuilder()
-                    .readTimeout(60, TimeUnit.SECONDS)
+                    // gpt-5.4 is a reasoning model and the NER call now also emits the
+                    // per-chunk scenes array, so a single completion can legitimately run
+                    // well past a minute. 60s read timeout was tripping mid-response
+                    // ("NER error: timeout"); give reasoning + structured output real headroom.
+                    .readTimeout(180, TimeUnit.SECONDS)
+                    .writeTimeout(60, TimeUnit.SECONDS)
                     .retryOnConnectionFailure(true)
-                    .connectTimeout(2,TimeUnit.SECONDS)
+                    // 2s connect timeout spuriously fails on slow/handoff mobile networks.
+                    .connectTimeout(15,TimeUnit.SECONDS)
                     .connectionPool(new ConnectionPool(numThreads,5,TimeUnit.SECONDS))
                     .cache(new Cache(new File(ctx.getCacheDir(), gptApiCacheName), gptApiCacheSizeMb * 1024 * 1024))
                     .dispatcher(requestDispatcher)
