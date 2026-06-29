@@ -633,3 +633,96 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   touched: new `entities/Scene`, `entities/SceneCharacterCrossRef`, `dao/SceneDao`;
   edited `entities/AudiobookData`, `local/AudiobookProjectDatabase`; extended
   androidTest `MigrationTest`; + index.md, handoff.md.
+
+### Task 08 — SceneRepository.persistScenes (idempotent) — Closed
+- **Outcome:** New `data/network/SceneDraft.java` (plain holder) + new
+  `data/repository/SceneRepository.java`. Scenes can now be persisted idempotently
+  from analyzer output. No schema/version bump (uses the v7 `scene` /
+  `sceneCharacterCrossRef` tables + DAO from Task 07). `SceneDao` gained one method:
+  `insertSceneCharacterCrossRefs(List<SceneCharacterCrossRef>)` (`@Insert REPLACE`).
+- **SceneDraft shape (what analyzers 09/10 MUST emit — and ONLY this):** immutable
+  holder with `long startOffset`, `long endOffset` (UTF-8 BYTE offsets, end
+  EXCLUSIVE `[start,end)`, same convention as `readSpan`/`ChunkOffsets`/`Scene`),
+  `double valence`, `double arousal`, plus OPTIONAL `String description`,
+  `List<String> participantNames`, `List<Integer> participantIds`. Three
+  constructors: `(start,end,v,a)`, `(…,description)`, and the full 7-arg. **Analyzers
+  emit V-A only** — they do NOT supply atmosphere families or intensity (see derive
+  rule below), so the free on-device (09) and LLM (10) analyzers stay consistent.
+- **persistScenes signature:** `persistScenes(int projectId, int bookSourceId,
+  List<SceneDraft> drafts, String analysisSource, InsertedMultipleItemsListener
+  listener)`. Reuses the existing `InsertedMultipleItemsListener` (returns
+  `List<Long>` = the inserted scene row ids). Runs as ONE runnable on
+  `databaseWriteExecutor`. Empty/null `drafts` → no delete, no insert, callback with
+  an empty list.
+- **IDEMPOTENCY rule (delete-then-insert):** compute the covered window
+  `[min(draft.start), max(draft.end))` across all drafts, call
+  `SceneDao.deleteScenesInRange(projectId, minStart, maxEnd)` FIRST, then insert the
+  fresh scenes. Overlap predicate is the half-open one baked into the DAO
+  (`start_offset < :end AND end_offset > :start`). So re-running analysis over the
+  SAME window converges to the same rows — no dupes. **Caller contract:** the drafts
+  passed in one call must be the full set for the window you intend to replace; a
+  partial re-run only clears the window its own drafts span (Task spec gotcha).
+- **DERIVE-AT-PERSIST rule (load-bearing for 09/10/13):** `primary_atmosphere` +
+  `secondary_atmosphere` come from `MoodVocabulary.atmospherePair(valence, arousal)`
+  (`[0]`=primary nearest family, `[1]`=secondary 2nd-nearest distinct) and
+  `intensity_level` from `MoodVocabulary.intensityLevel(arousal)` (buckets 1..4) —
+  both computed HERE in `SceneRepository`, NOT supplied by analyzers. `valence`,
+  `arousal`, `description`, `analysisSource` are copied straight from the draft;
+  `state` keeps its `"DETECTED"` default.
+- **scene_uid SANITIZATION RULE (exact — pure `SceneRepository.buildSceneUid(int id,
+  String primary, String secondary)`):** assemble `"scene_" + id + "_" + primary +
+  "_" + secondary` (null family → `""`), then `.toLowerCase(Locale.ROOT)` and
+  `.replaceAll("[^a-z0-9]+", "_")` — i.e. lowercase + collapse every RUN of
+  non-alphanumeric (ASCII) chars to a SINGLE underscore. The deliberate `_`
+  separators survive (run of one). Examples: `buildSceneUid(7,"Epic Combat","High
+  Tension")` → `"scene_7_epic_combat_high_tension"`; `buildSceneUid(1,"a--b","c!@d")`
+  → `"scene_1_a_b_c_d"`; `buildSceneUid(3,"calm","tender")` → `"scene_3_calm_tender"`
+  (already-clean unchanged). The uid is stamped AFTER insert (needs the autogen id):
+  insert with null uid → read back the `(int)` row id → `setSceneUid(...)` →
+  `sceneDao.update(scene)`.
+- **Participants → crossrefs:** `participantIds` are used directly; `participantNames`
+  are resolved via `ProjectWithTextBlocksDao.getCharacterByNameAndProject(projectId,
+  name.trim())` (unknown names skipped). Character ids are de-duplicated within a
+  scene so the composite PK `(scene_id, character_id)` never collides. Crossref
+  insert uses `OnConflictStrategy.REPLACE` so a re-run is a no-op on identical pairs.
+- **What worked:** `buildSceneUid` + the atmosphere/intensity derivation are PURE
+  (`buildSceneUid` is a static method; derivation just delegates to the pure
+  `MoodVocabulary`), so the decision logic is unit-tested headlessly. RED confirmed
+  via "cannot find symbol SceneRepository"; minimal GREEN.
+- **Problems & resolutions:** None. The crossref table had no DAO (Task 07 added only
+  `SceneDao` for `Scene`), so I added `insertSceneCharacterCrossRefs` to `SceneDao`
+  rather than create a new DAO file — within task 08 scope (persist needs it).
+- **Gotchas for later tasks:**
+  - `persistScenes` clears ONLY the `[min,max]` window the supplied drafts span. If a
+    future caller wants to wipe a whole project's scenes, pass drafts covering it or
+    call `deleteScenesInRange(projectId, 0, Long.MAX_VALUE)` separately.
+  - Atmosphere families written to `primary_atmosphere`/`secondary_atmosphere` are the
+    EXACT `MoodVocabulary` family names (`calm`,`tender`,`wonder`,`triumph`,`tension`,
+    `dread`,`fear`,`grief`,`mundane`,`action`) — Task 13 (layer selection) can key
+    off these strings or re-derive from V-A; both are stored.
+  - `intensity_level` is 1..4 (`MoodVocabulary.levelCount()==4`).
+- **Follow-ups discovered (not done):** (1) No ViewModel wires `persistScenes` yet —
+  the analyzers (09/10) will call it. (2) No `SceneWithCharacters` relation POJO yet
+  (still none needed). (3) Name→id participant resolution does an exact
+  case-insensitive lookup only (no alias/fuzzy) — fine for analyzer-emitted canonical
+  names; revisit if analyzers emit surface forms.
+- **Tests added:**
+  - `app/src/test/java/com/nimbusbg/audiobookcanvas/data/repository/SceneUidTest.java`
+    — **pure JVM unit** (4 tests: exact example, run-collapse, already-clean unchanged,
+    mixed-case). Run with `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew
+    :app:testDebugUnitTest --tests
+    com.nimbusbg.audiobookcanvas.data.repository.SceneUidTest --console=plain`. GREEN.
+  - `app/src/androidTest/java/com/nimbusbg/audiobookcanvas/data/repository/SceneRepositoryIdempotencyTest.java`
+    — **instrumented-only** (needs device/emulator). Inserts parent project +
+    bookSource rows (FKs), persists the same 3 drafts twice, asserts the scene count
+    stays 3 (no dupes) and that each `scene_uid` is set/lowercase/`scene_<id>_`-prefixed
+    with derived atmospheres + intensity in 1..4; tears down via project CASCADE delete.
+    COMPILES (`:app:compileDebugAndroidTestJavaWithJavac` BUILD SUCCESSFUL); NOT run
+    headlessly. Run with `JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest
+    --tests com.nimbusbg.audiobookcanvas.data.repository.SceneRepositoryIdempotencyTest`.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` and
+  `:app:compileDebugAndroidTestJavaWithJavac` both BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (SceneUidTest 4/4 green, no
+  regressions). No build.gradle changes. Source touched: new `network/SceneDraft`,
+  new `repository/SceneRepository`, edited `dao/SceneDao`; new unit + androidTest;
+  + index.md, handoff.md.
