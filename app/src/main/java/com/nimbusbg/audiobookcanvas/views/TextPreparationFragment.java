@@ -1,7 +1,10 @@
 package com.nimbusbg.audiobookcanvas.views;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.os.Build;
 import android.os.Bundle;
 
 import androidx.activity.OnBackPressedCallback;
@@ -108,6 +111,15 @@ public class TextPreparationFragment extends Fragment
         // shown so an unattended run completes. (A foreground service is the proper fix
         // for running with the screen actually off.)
         view.setKeepScreenOn(true);
+
+        // Android 13+ needs runtime permission to SHOW the foreground-service progress
+        // notification. The service runs either way; this just makes the status visible.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED)
+        {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4242);
+        }
 
         appActivityContext = this.getActivity();
 

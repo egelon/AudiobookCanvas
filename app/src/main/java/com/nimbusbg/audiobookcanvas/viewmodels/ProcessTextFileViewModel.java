@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.viewmodels;
 
 import android.app.Application;
+import android.content.Intent;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.util.Log;
@@ -36,6 +37,9 @@ import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
+import com.nimbusbg.audiobookcanvas.services.ProcessingService;
+
+import androidx.core.content.ContextCompat;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
@@ -321,6 +325,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
      */
     private void ensureSourceThenProcess(final List<TextBlock> blocks, final int startIndex)
     {
+        // Bring up the foreground service + wake lock BEFORE any long work, so the run
+        // survives a screen lock / backgrounding (Doze would otherwise cut the radio/CPU).
+        startProcessingService();
         bookSourceRepository.backfillLegacyProject(projectId, new InsertedItemListener()
         {
             @Override
@@ -345,6 +352,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
+            stopProcessingService();
             return;
         }
 
@@ -624,6 +632,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         final int processedCount = i + 1;
         attemptsMade = 0;
         progress.postValue(new int[]{processedCount, totalChunks});
+        updateProcessingNotification(processedCount);
         postEta(processedCount);
 
         processChunk(blocks, i + 1);
@@ -649,6 +658,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
+            stopProcessingService();
         }
     }
 
@@ -771,6 +781,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         Log.d("ProcessTextFileViewModel", "stopRequests");
         gptApiRepository.stopQueuedRequests();
+        stopProcessingService();
 
         // Revert any in-flight block so the UI controls (Continue/Retry) settle correctly.
         ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
@@ -799,6 +810,56 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         ttsRepository.destroyTTS();
     }
 
+    // ----------------------------------------------------------------------------------------
+    // Foreground processing service (keeps the run alive with the screen off)
+    // ----------------------------------------------------------------------------------------
+
+    /** Start (or no-op if already running) the foreground service + wake lock for the run. */
+    private void startProcessingService()
+    {
+        try
+        {
+            ContextCompat.startForegroundService(
+                    getApplication(), ProcessingService.startIntent(getApplication(), totalChunks));
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "startProcessingService failed: " + e.getMessage());
+        }
+    }
+
+    /** Refresh the ongoing notification's N/M progress. Safe no-op if the service isn't up. */
+    private void updateProcessingNotification(int processedCount)
+    {
+        try
+        {
+            getApplication().startService(
+                    ProcessingService.updateIntent(getApplication(), processedCount, totalChunks));
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "updateProcessingNotification failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Stop the foreground service and release the wake lock (run finished/halted/stopped).
+     * Uses {@code stopService} (idiomatic, no background-start restriction); the service's
+     * {@code onDestroy} releases the wake lock and the foreground notification is removed.
+     * A no-op if the service isn't running.
+     */
+    private void stopProcessingService()
+    {
+        try
+        {
+            getApplication().stopService(new Intent(getApplication(), ProcessingService.class));
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "stopProcessingService failed: " + e.getMessage());
+        }
+    }
+
     @Override
     protected void onCleared()
     {
@@ -809,5 +870,6 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         stopped = true;
         gptApiRepository.stopQueuedRequests();
         backoffExecutor.shutdownNow();
+        stopProcessingService();
     }
 }

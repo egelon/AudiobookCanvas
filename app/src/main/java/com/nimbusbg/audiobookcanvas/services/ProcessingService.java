@@ -1,0 +1,179 @@
+package com.nimbusbg.audiobookcanvas.services;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
+
+import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+
+import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.views.MainActivity;
+
+/**
+ * Foreground service that keeps the long, network-heavy processing pass alive when the
+ * screen locks / the app is backgrounded. The orchestration still lives in
+ * {@code ProcessTextFileViewModel} (running on its executors in this same process); this
+ * service's job is purely to (a) put the process in the foreground so Android does not
+ * Doze the radio/CPU out from under those executors, (b) hold a partial {@link
+ * PowerManager.WakeLock} so the CPU stays awake with the screen off, and (c) show an
+ * ongoing progress notification (also the FGS requirement).
+ *
+ * <p>Controlled with three intents:
+ * <ul>
+ *   <li>{@link #ACTION_START} (EXTRA_TOTAL) — start foreground + acquire wake lock.</li>
+ *   <li>{@link #ACTION_UPDATE} (EXTRA_PROCESSED, EXTRA_TOTAL) — refresh the notification.</li>
+ *   <li>{@link #ACTION_STOP} — release the wake lock and stop.</li>
+ * </ul>
+ * Use the {@code *Intent(...)} factories so callers never have to know the extras.
+ */
+public class ProcessingService extends Service {
+
+    private static final String TAG = "ProcessingService";
+
+    public static final String ACTION_START = "com.nimbusbg.audiobookcanvas.action.PROC_START";
+    public static final String ACTION_UPDATE = "com.nimbusbg.audiobookcanvas.action.PROC_UPDATE";
+    public static final String ACTION_STOP = "com.nimbusbg.audiobookcanvas.action.PROC_STOP";
+
+    private static final String EXTRA_PROCESSED = "processed";
+    private static final String EXTRA_TOTAL = "total";
+
+    private static final String CHANNEL_ID = "audiobook_processing";
+    private static final int NOTIF_ID = 1001;
+    // Safety cap so a crashed/forgotten run can never pin the CPU forever.
+    private static final long WAKELOCK_TIMEOUT_MS = 3 * 60 * 60 * 1000L; // 3h
+
+    @Nullable
+    private PowerManager.WakeLock wakeLock;
+
+    public static Intent startIntent(Context ctx, int total) {
+        return new Intent(ctx, ProcessingService.class)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_TOTAL, total);
+    }
+
+    public static Intent updateIntent(Context ctx, int processed, int total) {
+        return new Intent(ctx, ProcessingService.class)
+                .setAction(ACTION_UPDATE)
+                .putExtra(EXTRA_PROCESSED, processed)
+                .putExtra(EXTRA_TOTAL, total);
+    }
+
+    public static Intent stopIntent(Context ctx) {
+        return new Intent(ctx, ProcessingService.class).setAction(ACTION_STOP);
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : null;
+
+        if (ACTION_STOP.equals(action)) {
+            releaseWakeLock();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        int total = intent != null ? intent.getIntExtra(EXTRA_TOTAL, 0) : 0;
+        int processed = intent != null ? intent.getIntExtra(EXTRA_PROCESSED, 0) : 0;
+
+        acquireWakeLock();
+        // startForeground is idempotent — calling it again simply refreshes the notification.
+        startForeground(NOTIF_ID, buildNotification(processed, total));
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        releaseWakeLock();
+        super.onDestroy();
+    }
+
+    @Nullable
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null; // started service, not bound
+    }
+
+    // ---- internals ----
+
+    private void acquireWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            return;
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm == null) {
+            return;
+        }
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AudiobookCanvas:processing");
+        wakeLock.setReferenceCounted(false);
+        wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
+        Log.d(TAG, "wake lock acquired");
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            wakeLock.release();
+            Log.d(TAG, "wake lock released");
+        }
+        wakeLock = null;
+    }
+
+    private void createChannel() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            return;
+        }
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.processing_notification_channel_name),
+                NotificationManager.IMPORTANCE_LOW); // low = no sound/peek, just an ongoing status
+        channel.setDescription(getString(R.string.processing_notification_channel_desc));
+        nm.createNotificationChannel(channel);
+    }
+
+    private Notification buildNotification(int processed, int total) {
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent contentIntent = PendingIntent.getActivity(
+                this, 0,
+                new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                piFlags);
+
+        String text = total > 0
+                ? getString(R.string.processing_notification_progress, processed, total)
+                : getString(R.string.processing_notification_preparing);
+
+        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle(getString(R.string.processing_notification_title))
+                .setContentText(text)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(contentIntent)
+                .setPriority(NotificationCompat.PRIORITY_LOW);
+
+        if (total > 0) {
+            b.setProgress(total, Math.min(processed, total), false);
+        } else {
+            b.setProgress(0, 0, true); // indeterminate while preparing
+        }
+        return b.build();
+    }
+}

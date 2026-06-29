@@ -166,4 +166,10 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="empty_projects_body">Tap the + button to turn a .txt book into a multi-voice audiobook.</string>
     <string name="voices_section_hint">Pick a voice for each character, then preview</string>
 
+    <!-- Foreground processing service -->
+    <string name="processing_notification_channel_name">Audiobook processing</string>
+    <string name="processing_notification_channel_desc">Keeps text processing running while the screen is off.</string>
+    <string name="processing_notification_title">Preparing your audiobook</string>
+    <string name="processing_notification_progress">%1$d / %2$d chunks processed</string>
+    <string name="processing_notification_preparing">Preparing…</string>
 </resources>
