@@ -248,3 +248,63 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
 - **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
   `:app:testDebugUnitTest` (the new class) BUILD SUCCESSFUL (all 6 green). No
   build.gradle changes. No source touched outside task 02 scope (+ index.md, handoff.md).
+
+### Task 03 — Chunker emits byte offsets — Closed
+- **Outcome:** New pure helper `util/ChunkOffsets.java` with one static method
+  `List<long[]> byteSpans(List<String> chunks)`. It accumulates a running UTF-8
+  byte cursor over each chunk's `getBytes(StandardCharsets.UTF_8).length`, emitting
+  one `[startByte, endByte)` `long[2]` per chunk (end EXCLUSIVE, consistent with
+  Task 02's `readSpan`). When the supplied chunks are a partition of the source
+  (their concatenation == the source), the spans are contiguous/gap-free, cover
+  `[0, totalBytes)`, reconstruct the source byte-for-byte, and always land on whole-
+  character boundaries (a chunk string is a whole number of chars, so no boundary
+  can split a multibyte sequence). Empty chunks are tolerated as zero-length spans
+  without breaking contiguity.
+- **What worked:** Pure-JVM JUnit per handoff §3 — no Context, no Room, no
+  Robolectric. RED first (`cannot find symbol ChunkOffsets`), then minimal GREEN.
+  The "UTF-8 of a concatenation == concatenation of the encodings" identity (called
+  out in the task) is what makes cumulative byte lengths give exact boundaries.
+- **Design decision — why a `util/` helper, not a new method on TextFileRepository:**
+  The task's REFACTOR step demands the offset math be "a static helper independent of
+  `Context`/file IO so it stays unit-testable." `TextFileRepository.GetSanitisedChunks`
+  is async (executor + `FileOperationListener`) AND needs `Context`
+  (`ChunkingPreferences.getChunkSizeTokens(appContext)`), so it is not pure-unit-
+  testable. I therefore put the new contract (offsets) in `util/ChunkOffsets` next to
+  the other pure-logic utils (`RetryBackoff`, `ChunkingPreferences`). I deliberately
+  did NOT wire `TextFileRepository`/`GetSanitisedChunks` to call it yet — emitting +
+  persisting offsets on the real chunking path is Task 04's job (DB insert) and Task
+  05's (ViewModel wiring). The pure math is ready for them to call.
+- **Chunking paths covered:** BOTH strategies are exercised by the test fixtures —
+  English-style (`dialogueStartChar != dialogueEndChar`, quote-delimited speech) and
+  Bulgarian-style (`dialogueStartChar == dialogueEndChar`, em-dash speech). The offset
+  accumulation is path-agnostic (it only sees the resulting chunk strings), so both
+  fixtures share one code path; they differ only in how the source was partitioned and
+  both include ASCII + Cyrillic + an emoji + multiple paragraphs, with multibyte chars
+  placed adjacent to chunk boundaries.
+- **CAUTION for Task 04/05 (load-bearing):** `ChunkOffsets.byteSpans` is only correct
+  when its input chunks form a PARTITION of the immutable source. The current
+  `GetSanitisedChunks`/`processText` pipeline does NOT produce a partition — it CLEANS
+  text (`cleanText` collapses `\s+`→" ", trims, re-joins segments with `\n`,
+  drops empties), so the cleaned chunk strings do NOT concatenate back to the uploaded
+  file. So you CANNOT just feed today's cleaned chunks into `byteSpans` and expect the
+  offsets to index the uploaded file. Task 04 must reconcile this: either (a) define
+  the canonical immutable source written by `writeSource` to BE the concatenation of
+  the chunk strings the chunker emits (so offsets index that written file), or (b)
+  track byte offsets of each kept segment within the ORIGINAL bytes during
+  `processText` instead of accumulating cleaned-string lengths. Decide this in Task 04
+  before back-filling. The dead chunkers (`chunkFileData`/`sanitiseChunk`) were avoided
+  per the task note; only `GetSanitisedChunks`/`processText` are live.
+- **Follow-ups discovered (not done):** Wire the live chunker to emit offsets and
+  resolve the clean-vs-partition mismatch above (Task 04). No build.gradle changes
+  needed for this task.
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/util/ChunkOffsetsTest.java`
+  — **pure JVM unit** (6 tests: reconstruction, contiguity, char-boundary safety ×
+  English + Bulgarian fixtures). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.util.ChunkOffsetsTest --console=plain`.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (new class all 6 green, no
+  regressions). No build.gradle changes. No source touched outside task 03 scope
+  (+ index.md, handoff.md). The `chip_role_*` break logged by Task 01 remains resolved
+  (Task 02 gotcha) — compile gate and unit tests pass cleanly with no workaround.
