@@ -27,7 +27,7 @@ Red→green→refactor TDD breakdown of
 | 06 | [MoodVocabulary util](task-06-mood-vocabulary.md) | Valence-arousal anchors; quantize V-A point → atmosphere family; arousal → intensity level. Pure logic. | — | Closed |
 | 07 | [Scene tables + Room v7](task-07-scene-tables-migration.md) | `scene` (+`sceneCharacterCrossRef`) tables; `genre`/`musical_world` on `audiobookData`; `MIGRATION_6_7`. | 01 | Closed |
 | 08 | [SceneRepository.persistScenes](task-08-scenerepository-persist.md) | Idempotent persist (delete-by-offset-range then insert); build `scene_uid`. | 06,07 | Closed |
-| 09 | [OnDeviceSceneAnalyzer (free, offline)](task-09-ondevice-scene-analyzer.md) | Keyword setting dictionary + lexicon sentiment, windowed + smoothed + safe-boundary segmentation → SceneDrafts. | 06 | Open |
+| 09 | [OnDeviceSceneAnalyzer (free, offline)](task-09-ondevice-scene-analyzer.md) | Keyword setting dictionary + lexicon sentiment, windowed + smoothed + safe-boundary segmentation → SceneDrafts. | 06 | Closed |
 | 10 | [LlmSceneAnalyzer (BYO-key)](task-10-llm-scene-analyzer.md) | Extend NER schema with `scenes`; parse; open-scene carry-forward; line→byte-offset mapping. | 06,08 | Open |
 
 ## Phase C — Soundscape engine

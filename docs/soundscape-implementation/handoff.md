@@ -726,3 +726,100 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   regressions). No build.gradle changes. Source touched: new `network/SceneDraft`,
   new `repository/SceneRepository`, edited `dao/SceneDao`; new unit + androidTest;
   + index.md, handoff.md.
+
+### Task 09 — OnDeviceSceneAnalyzer (free, offline) — Closed
+- **Outcome:** New pure analyzer `data/analysis/OnDeviceSceneAnalyzer.java` (NO
+  Android / Context / network / IO — fully unit-testable). Turns raw book text into
+  ordered, non-overlapping `SceneDraft`s with **V-A only** (atmosphere family +
+  intensity stay derived at persist time by `SceneRepository`, per Task 08's
+  contract). `description` carries the segment's dominant setting `effectKey` as a
+  HINT (or `null` if no setting word appears). It does NOT yet call
+  `SceneRepository.persistScenes` and is NOT wired into any ViewModel (production
+  wiring — loading the asset dictionary via `Context` + persisting — is a thin
+  wrapper, deferred; out of task-09 scope).
+- **Public API:**
+  - `OnDeviceSceneAnalyzer(Map<String,List<String>> settingDict)` — production
+    ctor; uses `defaultLexicon()` + the default tuning constants.
+  - `OnDeviceSceneAnalyzer(settingDict, lexicon, windowTokens, overlap, emaAlpha,
+    vaThreshold)` — full ctor, everything injectable (tests pass a small window so a
+    couple of short paragraphs exercise segmentation without 400-token fixtures).
+  - `List<SceneDraft> analyze(String source)` — the pipeline.
+  - `static List<SceneDraft> analyzeText(String source, Map<String,List<String>>
+    dict)` — pure convenience entry (default lexicon + default tuning), as the task
+    spec named.
+  - `static Map<String,List<String>> defaultSettingDictionary()` and
+    `static Map<String,Double> defaultLexicon()` — bundled pure-data defaults
+    (production may instead load an asset JSON; the ctor takes the map either way).
+- **TUNING DEFAULTS (the recorded ones):** `DEFAULT_WINDOW_TOKENS = 400`,
+  `DEFAULT_OVERLAP = 0.15` (15%, so `step = round(window*(1-overlap))`),
+  `DEFAULT_EMA_ALPHA = 0.4`, `DEFAULT_VA_THRESHOLD = 0.35` (Euclidean V-A drift from
+  the **segment anchor**, NOT window-to-window, so gradual drift accumulates until it
+  crosses). Arousal model weights (sum to 1.0 → arousal stays in [0,1]):
+  charged-word density 0.50, exclamation-per-sentence 0.25, ALL-CAPS ratio 0.15,
+  short-sentence cadence 0.10; `CHARGED_THRESHOLD = 0.5` (|lexicon score| at/above
+  which a word counts as charged); `REF_SENTENCE_WORDS = 25` (sentences shorter than
+  this ramp arousal up). Valence = mean lexicon score of matched words, clamped to
+  [-1,1] (no matches → 0.0 neutral).
+- **LEXICON SOURCE:** a compact, hand-curated **AFINN-style** word→score table
+  (scores normalized to **[-1,1]**), shipped inline as `defaultLexicon()`.
+  **Deliberately NOT NRC** (licensing, per the task). ~110 entries across +0.3..+0.8
+  (love/joy/happy/laughed/calm/warm…) and -0.3..-0.8 (kill/terror/blood/fear/
+  battle/grief…); matched by **EXACT lowercased token** (a few inflections —
+  laughed/screamed/killed/wounded — listed explicitly) to avoid stem false positives
+  like winter→win.
+- **SHIPPED SETTING DICTIONARY (`defaultSettingDictionary()`, insertion order =
+  tie-break order):** `fireplace:[fire,hearth,campfire,flame,ember]`,
+  `rain:[rain,storm,thunder,downpour,drizzle]`,
+  `tavern:[tavern,inn,ale,alehouse,mead,tankard]`,
+  `forest:[forest,woods,trees,birds,grove,leaves]`,
+  `combat:[sword,battle,clash,blade,blood,spear,shield]`,
+  `ocean:[sea,waves,ship,harbor,tide,shore]`, `wind:[wind,gale,blizzard,breeze]`,
+  `city:[street,market,crowd,bell,carriage]`. Setting stems are matched by
+  **`startsWith`** (so `rain`→`rainy`, `fire`→`fireplace`) — intentionally different
+  from the lexicon's exact match. Dominant effect = max hit-count, strict `>` so ties
+  keep the earlier dictionary entry; `null` when no stem hits.
+- **BYTE-OFFSET / BOUNDARY correctness (the load-bearing part):** tokenization walks
+  the string by code point, tracking a UTF-8 byte cursor (`utf8Len(cp)` = 1/2/3/4),
+  so each token records both char spans (for `substring`) and **byte** spans. Cut
+  positions are snapped to candidate **safe boundaries** = the byte offset
+  immediately AFTER each `\n` (so `bytes[offset-1]=='\n'`); a `\n\n` run flags a
+  PARAGRAPH boundary. `snapToBoundary` prefers the nearest paragraph boundary and
+  falls back to nearest single-line boundary ONLY when the doc has zero paragraph
+  breaks; ties → the earlier (floor) boundary for determinism; no newline at all →
+  the cut is dropped (text stays one scene). Segments are built from
+  `{0, snapped-cuts…, byteLen}` → ordered, contiguous, non-overlapping, covering
+  `[0, byteLen]`. Per-segment V-A = mean of member windows' smoothed V-A (window
+  membership by anchor byteStart ∈ segment), with a direct range-recompute fallback
+  if a segment has no window anchor.
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric). RED confirmed via
+  "cannot find symbol OnDeviceSceneAnalyzer"; minimal GREEN passed first run (6/6).
+  Reused the same UTF-8 byte-cursor idea as `ChunkOffsets` (Task 03).
+- **Problems & resolutions:** None. Sized the test fixtures (two ~16-word paragraphs
+  split by `\n\n`, small window=12) so the rain→tavern setting change forces a single
+  paragraph-snapped cut → exactly two segments with dominant `rain` then `tavern`.
+- **Gotchas for later tasks (10/13):**
+  - Analyzer emits `description` = dominant setting `effectKey` (a HINT). Task 10's
+    LLM analyzer emits its own `SceneDraft`s; Task 13 selection can use the setting
+    hint when present but must tolerate `null`.
+  - Segmentation is intentionally coarse/low-accuracy (task says acceptable). The
+    safe-boundary snap + EMA smoothing are what keep beds from being jarring — do not
+    "tighten" the threshold expecting precise scene cuts.
+  - The lexicon/dictionary are INJECTABLE; the inline defaults are a fallback. If a
+    bundled asset JSON is added (Task 12-ish), feed it through the ctor — keep the
+    pure core untouched.
+- **Follow-ups discovered (not done):** (1) Thin `Context` wrapper that loads the
+  setting dictionary (and optionally a richer lexicon) from a bundled asset and calls
+  `SceneRepository.persistScenes(...)` with `analysisSource="on-device"`. (2) No
+  per-language lexicon/dictionary yet (English only; structure already keyed for it).
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/analysis/OnDeviceSceneAnalyzerTest.java`
+  — **pure JVM unit** (6 tests: rain/tavern dominant-setting-per-segment; upbeat
+  valence>0; violent arousal > calm arousal; every boundary on `\n`/doc-end; drafts
+  ordered+contiguous+cover `[0,byteLen]`; determinism). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest
+  --tests com.nimbusbg.audiobookcanvas.data.analysis.OnDeviceSceneAnalyzerTest
+  --console=plain`. All 6 GREEN.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (analyzer 6/6 green, no
+  regressions). No build.gradle changes. Source touched: new
+  `data/analysis/OnDeviceSceneAnalyzer` (+ its test) + index.md, handoff.md.
