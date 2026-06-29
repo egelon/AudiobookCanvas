@@ -308,3 +308,87 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   regressions). No build.gradle changes. No source touched outside task 03 scope
   (+ index.md, handoff.md). The `chip_role_*` break logged by Task 01 remains resolved
   (Task 02 gotcha) — compile gate and unit tests pass cleanly with no workaround.
+
+### Task 04 — writeSource + insert offsets + legacy back-fill — Closed
+- **Outcome:** `BookSourceRepository` now has the full surface:
+  - **Pure static core (unit-testable):** `concatSource(List<String>)` (byte-exact
+    no-separator join, the canonical source string), `writeSourceFile(File, String)`
+    (writes UTF-8, no BOM, returns `byte_length`), plus the pre-existing
+    `readSpan(File, long, long)`.
+  - **Async/DB instance surface** (constructed with `Application`, runs on
+    `databaseWriteExecutor`): `writeSource(int projectId, String fullText,
+    InsertedItemListener)` → writes the per-project file + inserts a `BookSource`
+    row, reports the new row id (or -1); `readSpan(int projectId, long, long)`
+    instance wrapper resolving the file via `BookSourceDao.getByProjectId`;
+    `backfillLegacyProject(int projectId, InsertedItemListener)`; and
+    `sourceFileFor(int projectId)`.
+  - `AudiobookRepository.insertTextBlocks(...)` now sets each `TextBlock`'s
+    `start_offset`/`end_offset` from `ChunkOffsets.byteSpans(textChunks)` (audio path
+    derivation unchanged). **Signature unchanged.**
+  - `ProjectWithTextBlocksDao` gained two methods: `getTextBlocksByProjectIdSync(int)`
+    (ascending-id `List<TextBlock>`, for off-main-thread back-fill) and
+    `setTextBlockOffsets(int id, long startOffset, long endOffset)`.
+- **DECISION implemented (per task's "DECISION — read first"):** the canonical
+  `BookSource` file IS `concatSource(chunks)` (the cleaned chunk strings joined with
+  NO separator), NOT the raw upload. Offsets come from `ChunkOffsets.byteSpans` over
+  those same strings, so `readSpan(start,end)` returns exactly a block's stored `text`.
+  Back-fill applies the identical rule to existing blocks (ascending id order).
+- **FILE NAMING / LOCATION (Task 05 depends on this):** one source file per project at
+  **`<context.getFilesDir()>/book_<projectId>.txt`** (app INTERNAL storage, not the
+  external `getExternalFilesDir` that `MediaStorageRepository` uses for audio). Written
+  ONCE by `writeSource`/`backfillLegacyProject`, never mutated. `BookSource.file_path`
+  stores the absolute path; `readSpan` reads it back from the row.
+- **BACK-FILL TRIGGER POINT (Task 05 must wire this):** `backfillLegacyProject` is
+  idempotent and self-guarding — it first checks `bookSourceDao.getByProjectId` and
+  no-ops (returning the existing id) if a source already exists. Intended trigger:
+  call it lazily when a pre-v6 project is opened / when text is first needed via
+  `readSpan` and no `BookSource` exists (e.g. from `ProcessTextFileViewModel`/
+  `TextChunkingViewModel` init, Task 05). I did NOT wire any ViewModel call site
+  (that is Task 05's scope) — only the repository method exists.
+- **NEW-IMPORT trigger:** for fresh imports Task 05 should call
+  `writeSource(projectId, concatSource(chunks), ...)` and then
+  `insertTextBlocks(projectId, chunks, ...)` so the file and the per-block offsets
+  share the same partition. `insertTextBlocks` already stamps offsets on its own; it
+  does NOT write the file — keep the two calls paired.
+- **readSpan signature note:** task text said `readSpan(int bookSourceId, ...)` but the
+  only DAO accessor is `getByProjectId`, so the instance wrapper is keyed by
+  **projectId** (`readSpan(int projectId, long, long)`). Blocks store offsets into
+  their own project's single source, so per-project lookup is the natural key.
+- **What worked:** Kept all IO + offset MATH in pure static helpers and unit-tested
+  the round-trip headlessly (handoff §3). RED confirmed via "cannot find symbol
+  writeSourceFile/concatSource"; minimal GREEN.
+- **Problems & resolutions:** None. No schema/version bump was needed — the two new
+  DAO methods are queries against EXISTING columns (`start_offset`/`end_offset` added
+  in Task 01's v6) so no `7.json` and no migration here. Room annotation processor
+  accepts the new `@Query` methods (full `testDebugUnitTest` BUILD SUCCESSFUL).
+- **Gotchas for later tasks:**
+  - `databaseWriteExecutor` is an 8-thread pool: do NOT call `insertTextBlocks` and
+    `writeSource` and expect ordering between them across submissions. `backfillLegacyProject`
+    does its read-check → write-file → insert-row → update-offsets as ONE runnable, so it
+    is self-consistent. If Task 05 needs the source row visible before reading spans,
+    chain the next step inside the `InsertedItemListener` callback (don't fire-and-forget).
+  - `BookSourceRepository.readSpan(int, long, long)` throws `IOException` if no
+    `BookSource` row exists for the project — call back-fill first for legacy projects.
+  - The static `writeSourceFile` OVERWRITES; only ever call it once per project (the
+    instance methods guard new files but do not delete-protect — respect immutability).
+- **Follow-ups discovered (not done):** (1) Task 05: wire the new-import pair
+  (`writeSource`+`insertTextBlocks`) and the lazy `backfillLegacyProject` trigger into
+  the ViewModels, and route text reads through `readSpan`. (2) Optional: a synchronous
+  `writeSourceSync` if Task 05 wants to write+insert+chunk-insert atomically in one
+  executor runnable rather than via listener chaining.
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/repository/BackfillOffsetsTest.java`
+  — **pure JVM unit** (4 tests: back-fill spans reconstruct each block incl. Cyrillic+emoji;
+  writeSource writes exact UTF-8 bytes; concatSource joins without separators; empty
+  blocks tolerated). Run with `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew
+  :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.data.repository.BackfillOffsetsTest --console=plain`.
+  DB-touching parts (`BookSourceDao.insert`/`getByProjectId`,
+  `getTextBlocksByProjectIdSync`, `setTextBlockOffsets`) are instrumented-only and were
+  NOT separately tested here — covered by the compile gate + Room AP; deferred a smoke
+  instrumented test.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (new class all 4 green, no
+  regressions). No build.gradle changes. No source touched outside task 04 scope
+  (`BookSourceRepository`, `AudiobookRepository.insertTextBlocks`,
+  `ProjectWithTextBlocksDao`, the new test) + index.md, handoff.md.

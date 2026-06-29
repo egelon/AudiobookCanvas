@@ -7,6 +7,24 @@ Persist the immutable source file at import, store byte offsets on each
 `TextBlock` insert, and back-fill existing (pre-v6) projects so they gain a
 `BookSource` + offsets without data loss.
 
+## DECISION — read first (resolved from Task 03's finding)
+The existing chunker (`GetSanitisedChunks`/`processText`) **cleans** text
+(collapses whitespace, trims, drops empties), so the cleaned chunks do NOT
+concatenate back to the raw uploaded file. Therefore:
+
+**The immutable `BookSource` file IS the concatenation of the emitted (cleaned)
+chunk strings — NOT the raw upload.** Write `String.join("", chunks)` (the exact
+chunk strings, in order, with no extra separators) as the source file, and derive
+offsets with `ChunkOffsets.byteSpans(chunks)` (Task 03). This guarantees
+`readSpan(block.start_offset, block.end_offset)` returns exactly that block's
+chunk text — the same text NER/TTS consume. Do not try to preserve raw-upload
+bytes; the pipeline's source of truth is the processed text.
+
+For **back-fill**, the same rule applies: the reconstructed source is
+`String.join("", blockTextsInIdOrder)` and offsets come from
+`ChunkOffsets.byteSpans(blockTextsInIdOrder)` — byte-identical to those blocks'
+stored `text`.
+
 ## Scope
 - `BookSourceRepository` (from task 02): add instance methods on the
   executor/listener pattern (handoff §1):

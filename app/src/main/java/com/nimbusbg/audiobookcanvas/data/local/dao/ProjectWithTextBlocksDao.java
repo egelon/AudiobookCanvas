@@ -26,6 +26,14 @@ public interface ProjectWithTextBlocksDao
     @Transaction
     @Query("Select * FROM textBlock WHERE project_id = :prj_id")
     LiveData<List<TextBlock>> getTextBlocksByProjectId(int prj_id);
+
+    /** Synchronous, ascending-id read for off-main-thread work (e.g. legacy back-fill). */
+    @Query("SELECT * FROM textBlock WHERE project_id = :prj_id ORDER BY id ASC")
+    List<TextBlock> getTextBlocksByProjectIdSync(int prj_id);
+
+    /** Set a single block's UTF-8 byte offsets into the immutable source file. */
+    @Query("UPDATE textBlock SET start_offset = :startOffset, end_offset = :endOffset WHERE id = :id")
+    void setTextBlockOffsets(int id, long startOffset, long endOffset);
     
     @Transaction
     @Query("Select * FROM audiobookProject WHERE id = :id")

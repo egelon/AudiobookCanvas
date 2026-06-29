@@ -33,6 +33,7 @@ import com.nimbusbg.audiobookcanvas.data.listeners.MergeAppliedListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.AliasesLoadedListener;
 import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
 import com.nimbusbg.audiobookcanvas.util.AliasMatcher;
+import com.nimbusbg.audiobookcanvas.util.ChunkOffsets;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.CastOp;
 import com.nimbusbg.audiobookcanvas.util.CastReconciler;
@@ -138,11 +139,19 @@ public class AudiobookRepository
     public void insertTextBlocks(int projectID, ArrayList<String> textChunks, InsertedItemListener onInsertListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            // Byte-offset spans for each chunk into the canonical (concatenated) source.
+            // ChunkOffsets.byteSpans is correct only when these chunk strings are the
+            // partition written by BookSourceRepository.writeSource(concatSource(chunks)).
+            List<long[]> spans = ChunkOffsets.byteSpans(textChunks);
             List<TextBlock> textBlocks = new ArrayList();
             for(int i = 0; i < textChunks.size(); i++)
             {
                 String audioPath = String.valueOf(projectID) + "_textBlock_" + String.valueOf(i) + ".mp3";
-                textBlocks.add(new TextBlock(projectID, audioPath, textChunks.get(i)));
+                TextBlock block = new TextBlock(projectID, audioPath, textChunks.get(i));
+                long[] span = spans.get(i);
+                block.setStartOffset(span[0]);
+                block.setEndOffset(span[1]);
+                textBlocks.add(block);
             }
             projectWithTextBlocksDao.insertTextBlocks(textBlocks);
             onInsertListener.onInsert(0); //we don't care about the IDs here
