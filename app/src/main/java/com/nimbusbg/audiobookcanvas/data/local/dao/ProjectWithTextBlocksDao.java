@@ -48,6 +48,11 @@ public interface ProjectWithTextBlocksDao
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     public List<Long> setCharacterLines(List<CharacterLine> characterLines);
+
+    /** Clear a block's attributed lines so re-processing (retry/resume) replaces rather than
+     *  duplicates them (CharacterLine has an autogen PK, so plain re-insert would append). */
+    @Query("DELETE FROM characterLine WHERE text_block_id = :textBlockId")
+    void deleteCharacterLinesForBlock(int textBlockId);
     
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     public void insertCharacter(StoryCharacter character);

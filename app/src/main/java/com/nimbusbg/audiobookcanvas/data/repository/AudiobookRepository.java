@@ -285,6 +285,10 @@ public class AudiobookRepository
             // Narrator is a system speaker: it must always exist regardless of the
             // per-line mint policy, otherwise narration lines reference a missing character.
             resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, true);
+            // Ensure an "Unknown" speaker exists too. An unresolvable DIALOGUE line is
+            // attributed to Unknown (never the Narrator), so it must reference a real
+            // character that owns a voice — created here regardless of the mint policy.
+            resolveCanonical(projectId, "Unknown", "unknown", resolved, voiceProvider, true);
 
             ArrayList<CharacterLine> lines = new ArrayList<>();
             int index = 0;
@@ -308,6 +312,9 @@ public class AudiobookRepository
                 }
             }
 
+            // Idempotent persist: drop any prior lines for this block first so a retry/resume
+            // replaces them instead of appending duplicates (CharacterLine PK is autogen).
+            projectWithTextBlocksDao.deleteCharacterLinesForBlock(textBlockId);
             List<Long> insertedLines = projectWithTextBlocksDao.setCharacterLines(lines);
             onInsertListener.onInsert(insertedLines);
         });
@@ -351,7 +358,9 @@ public class AudiobookRepository
 
         // No exact / alias match. With the roster frozen (allowMint == false) we MUST NOT mint a
         // new character: snap to the closest existing active character (fuzzy >= 0.85), else
-        // attribute the line to the Narrator. No new StoryCharacter / alias rows are created here.
+        // attribute the line to "Unknown". NEVER fall back to the Narrator — a dialogue line
+        // (text between the dialogue quotes) can never be narration; the unresolved-speaker
+        // bucket is Unknown. No new StoryCharacter / alias rows are created here.
         if (!allowMint)
         {
             String best = null;
@@ -362,6 +371,8 @@ public class AudiobookRepository
                 for (StoryCharacter c : active)
                 {
                     if (c == null || c.getName() == null) { continue; }
+                    // Never let Narrator win the fuzzy match for an unresolved speaker.
+                    if ("Narrator".equalsIgnoreCase(c.getName())) { continue; }
                     double sim = AliasMatcher.similarity(surface, c.getName());
                     if (sim > bestSim)
                     {
@@ -370,7 +381,7 @@ public class AudiobookRepository
                     }
                 }
             }
-            String resolvedName = (best != null && bestSim >= 0.85d) ? best : "Narrator";
+            String resolvedName = (best != null && bestSim >= 0.85d) ? best : "Unknown";
             cache.put(key, resolvedName);
             return resolvedName;
         }
