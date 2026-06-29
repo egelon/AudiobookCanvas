@@ -201,3 +201,50 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   pre-existing broken `chip_role_*` drawables are unblocked** (see gotcha). `6.json`
   generated and verified. Migration test compiled; not executed (instrumented-only,
   also needs `5.json`).
+
+### Task 02 — readSpan byte-range reader — Closed
+- **Outcome:** New `data/repository/BookSourceRepository.java` with a pure static
+  `String readSpan(File file, long startByte, long endByte) throws IOException`.
+  Opens with `RandomAccessFile("r")` (try-with-resources), `seek(startByte)`,
+  `readFully(new byte[endByte-startByte])`, decodes the whole range via
+  `new String(buffer, StandardCharsets.UTF_8)`. Bounds are validated by a private
+  `checkBounds` helper: throws `IllegalArgumentException` unless
+  `0 <= start <= end <= file.length()`. Only the synchronous pure core exists (no
+  `Context`, no listener/executor surface yet — deferred to task 04/05 per the task
+  spec).
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric needed). Computed
+  fixture offsets from `getBytes(UTF_8).length` inside the test rather than
+  hardcoding, so the test documents the byte facts itself. Compile gate + unit test
+  both BUILD SUCCESSFUL.
+- **Problems & resolutions:** None. RED confirmed via "cannot find symbol" before
+  the production class existed; GREEN on first implementation.
+- **Gotchas for later tasks:**
+  - The PRE-EXISTING `chip_role_*` drawable break logged by Task 01 is now RESOLVED
+    on this working tree: `app/src/main/res/values/colors.xml` defines
+    `role_protagonist_background` (#331FA463), `role_villain_background` (#33E0413E),
+    `role_background_background` (#338A8CA6). The compile gate and `testDebugUnitTest`
+    now pass cleanly with NO workaround. (Unit tests do depend on resource
+    processing, so this matters for every pure-JUnit task going forward.)
+  - `readSpan` declares `throws IOException` (checked). Callers (the future instance
+    wrapper / ViewModels in task 04/05) must handle/wrap it. Bounds violations are
+    UNCHECKED `IllegalArgumentException`, deliberately distinct from I/O failures.
+  - `endByte` is EXCLUSIVE; `[start, end)`. `count = (int)(end - start)` — spans are
+    assumed to fit in an int (a single book chunk, not the whole multi-GB file), fine
+    for this app's chunk sizes.
+- **Byte-length facts for the fixture (reuse in task 03):** content
+  `"Hello, Иван! 🔥 fin"` encodes to: `"Hello, "` = 7 bytes (ASCII), `"Иван"` = 8
+  bytes (4 Cyrillic chars × 2), `"! "` = 2 bytes, `"🔥"` = 4 bytes (one 4-byte
+  astral codepoint), `" fin"` = 4 bytes. Offsets used: Cyrillic word = `[7, 15)`,
+  emoji = `[17, 21)`, total file length = 25 bytes.
+- **Follow-ups discovered (not done):** Instance wrapper resolving
+  `BookSource.file_path` for a projectId + the listener/executor async surface
+  (explicitly deferred to task 04/05 by the task spec).
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/repository/BookSourceRepositoryTest.java`
+  — **pure JVM unit** (6 tests: full-file round-trip, Cyrillic-word span, emoji span,
+  and three bounds-violation throws). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepositoryTest --console=plain`.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (the new class) BUILD SUCCESSFUL (all 6 green). No
+  build.gradle changes. No source touched outside task 02 scope (+ index.md, handoff.md).
