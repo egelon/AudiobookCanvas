@@ -41,6 +41,13 @@
     <string name="chunking_header">Chunking</string>
     <string name="chunk_size_tokens_title">Chunk size (tokens)</string>
     <string name="max_retries_per_chunk_title">Max retries per chunk</string>
+    <string name="soundscape_header">Soundscape</string>
+    <string name="soundscape_enabled_title">Layered soundscape</string>
+    <string name="soundscape_enabled_summary">Mix per-scene ambience beds and one-shots under the narration</string>
+    <string name="bed_volume_title">Bed volume</string>
+    <string name="oneshots_enabled_title">One-shot effects</string>
+    <string name="oneshots_enabled_summary">Place occasional ambient sound effects during scenes</string>
+    <string name="oneshot_volume_title">One-shot volume</string>
     <string name="named_entity_recognition_prompt">Perform Named Entity Recognition on the following text fragment.\n
 This symbol always marks the start of a dialogue line: \"“\".\n
 This symbol always marks the end of a dialogue line: \"”\".\n

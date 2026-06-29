@@ -9,13 +9,17 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.Gson;
-import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeInputBuilder;
+import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsUtteranceListener;
+import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
+import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
@@ -24,7 +28,9 @@ import com.nimbusbg.audiobookcanvas.data.repository.AudioMixingRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundscapeInput;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
+import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
@@ -32,7 +38,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import okhttp3.Call;
@@ -45,6 +54,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private final TtsRepository ttsRepository;
     private final MediaStorageRepository mediaStorageRepository;
     private final AudioMixingRepository audioMixingRepository;
+    private final AudiobookProjectDatabase database;
     private GptApiRepository gptApiRepository;
 
     private int currentTextblockId;
@@ -76,6 +86,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
         ttsRepository = new TtsRepository(application);
         mediaStorageRepository = new MediaStorageRepository(application);
         audioMixingRepository = new AudioMixingRepository(application);
+        database = AudiobookProjectDatabase.getInstance(application);
         gptApiRepository = new GptApiRepository(application);
         ttsInitStatus.postValue(false);
         wavFilesStitched.postValue(false);
@@ -345,6 +356,14 @@ public class CharacterLinesViewModel extends AndroidViewModel
         return new File(parentDir, newFilename);
     }
     
+    /**
+     * Bake the layered soundscape (task 16) for the current block under the stitched
+     * narration, then move the result to the Music directory. Replaces the old hardcoded
+     * single-track {@code R.raw.enchanted_duel} mix. Gated by
+     * {@link SoundscapePreferences#isEnabled}: when soundscape is OFF the stitched
+     * narration is exported as-is (no ambience). All DB reads + the mixer call run off the
+     * main thread on {@code databaseWriteExecutor}.
+     */
     public void addBackgroundMusic(MixingProcessListener processingListener)
     {
         // Guard against the fragment re-invoking this after a rotation re-delivers
@@ -355,13 +374,23 @@ public class CharacterLinesViewModel extends AndroidViewModel
         }
         backgroundMusicStarted = true;
 
-        int currentTextBlockId = currentTextBlockWithData.getValue().textBlock.getId();
-        String generatedAudioPath = currentTextBlockWithData.getValue().textBlock.getGeneratedAudioPath();
-        String audiobookName = projectMetadata.getValue().project.getOutput_audiobook_path();
-    
+        final TextBlock block = currentTextBlockWithData.getValue().textBlock;
+        String generatedAudioPath = block.getGeneratedAudioPath();
+        final String audiobookName = projectMetadata.getValue().project.getOutput_audiobook_path();
+        final String musicRelPath = "AudiobookCanvas" + File.separator + audiobookName;
+
         // Create the temporary folder if it doesn't exist
         File tmpFolder = mediaStorageRepository.makeFolderInAppStorage(audiobookName);
-        File mergedAudioFile = mediaStorageRepository.getAudioFile(tmpFolder.getAbsolutePath(), generatedAudioPath);
+        final File mergedAudioFile = mediaStorageRepository.getAudioFile(tmpFolder.getAbsolutePath(), generatedAudioPath);
+
+        // Soundscape disabled -> export the stitched narration as the final page, no mixing.
+        if (!SoundscapePreferences.isEnabled(getApplication()))
+        {
+            AudiobookProjectDatabase.databaseWriteExecutor.execute(
+                    () -> moveToMusicDirectory(mergedAudioFile, musicRelPath));
+            return;
+        }
+
         File pageWithAudio = null;
         try
         {
@@ -370,35 +399,110 @@ public class CharacterLinesViewModel extends AndroidViewModel
         catch (IllegalArgumentException e)
         {
             Log.e("CharacterLinesViewModel", "finalPageWithAudio: " + e.getMessage());
+            return;
         }
-        File finalPageWithAudio = pageWithAudio;
-        audioMixingRepository.addBackgroundMusic(pageWithAudio, mergedAudioFile, mediaStorageRepository.copyResourceToFile(R.raw.enchanted_duel, "enchanted_duel.wav"), 20, new AudioMixer.ProcessingListener()
+        final File finalPageWithAudio = pageWithAudio;
+
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() ->
         {
-            @Override
-            public void onProgress(double progress)
+            List<SoundscapeInput> inputs = buildSoundscapeInputs(block, mergedAudioFile);
+            audioMixingRepository.mixSoundscape(mergedAudioFile, finalPageWithAudio, inputs, new AudioMixer.ProcessingListener()
             {
-                //processingListener.onProgress(progress);
-            }
-    
-            @Override
-            public void onEnd()
-            {
-                //processingListener.onEnd();
-                
-                try
+                @Override
+                public void onProgress(double progress)
                 {
-                    mediaStorageRepository.moveFileToMusicDirectory(finalPageWithAudio, "AudiobookCanvas" + File.separator + audiobookName);
+                    //processingListener.onProgress(progress);
                 }
-                catch (IOException ex)
+
+                @Override
+                public void onEnd()
                 {
-                    Log.e("CharacterLinesViewModel", "Problem moving file to Music directory: " + ex.getMessage());
+                    moveToMusicDirectory(finalPageWithAudio, musicRelPath);
+                    //audioMixingRepository.Release();
                 }
-                //audioMixingRepository.Release();
-            }
+            });
         });
     }
-    
-    
+
+    /**
+     * Assemble the soundscape inputs for a block (runs on a background executor). Loads the
+     * scenes overlapping the block (task 07 DAO), selects each scene's layers from the
+     * ambience catalog (task 13 {@link SoundscapeSelector}), resolves asset file paths, and
+     * delegates to the pure {@link SoundscapeInputBuilder} (timeline task 15 + scheduler
+     * task 14). Per-line durations are approximated from the stitched page duration because
+     * the per-line clips are deleted after stitching.
+     */
+    private List<SoundscapeInput> buildSoundscapeInputs(TextBlock block, File mergedAudioFile)
+    {
+        int projectId = block.getProjectId();
+
+        List<Scene> scenes = database.sceneDao()
+                .getScenesOverlapping(projectId, block.getStartOffset(), block.getEndOffset());
+
+        List<AmbienceAsset> catalog = new ArrayList<>(database.ambienceAssetDao().getBundled());
+        catalog.addAll(database.ambienceAssetDao().getForProject(projectId));
+        Map<Integer, AmbienceAsset> assetsById = new HashMap<>();
+        for (AmbienceAsset asset : catalog)
+        {
+            assetsById.put(asset.getId(), asset);
+        }
+
+        boolean oneShotsEnabled = SoundscapePreferences.areOneShotsEnabled(getApplication());
+        int bedVolume = SoundscapePreferences.getBedVolume(getApplication());
+        int oneShotVolume = SoundscapePreferences.getOneShotVolume(getApplication());
+
+        List<SoundscapeInputBuilder.SceneSpec> sceneSpecs = new ArrayList<>();
+        for (Scene scene : scenes)
+        {
+            SoundscapeSelector.SceneMood mood = new SoundscapeSelector.SceneMood(
+                    scene.getValence(), scene.getArousal(), scene.getIntensityLevel(),
+                    scene.getDescription(), scene.getPrimaryAtmosphere(), scene.getSecondaryAtmosphere());
+
+            List<SoundscapeSelector.SceneLayerSpec> specs = SoundscapeSelector.selectLayers(mood, catalog);
+            List<SoundscapeInputBuilder.LayerSpec> layers = new ArrayList<>();
+            for (SoundscapeSelector.SceneLayerSpec spec : specs)
+            {
+                boolean isOneShot = "ONESHOT".equals(spec.getRole());
+                if (isOneShot && !oneShotsEnabled)
+                {
+                    continue;
+                }
+                AmbienceAsset asset = assetsById.get(spec.getAssetId());
+                if (asset == null)
+                {
+                    continue;
+                }
+                int volume = isOneShot ? oneShotVolume : bedVolume;
+                // Deterministic per (block, scene, asset) so a re-bake is reproducible.
+                long seed = ((long) block.getId() * 1_000_003L)
+                        + ((long) scene.getId() * 31L) + spec.getAssetId();
+                layers.add(new SoundscapeInputBuilder.LayerSpec(
+                        asset.getFilePath(), spec.getRole(), volume,
+                        spec.getOneshotFrequencyPerMin(), seed));
+            }
+            sceneSpecs.add(new SoundscapeInputBuilder.SceneSpec(
+                    scene.getStartOffset(), scene.getEndOffset(), layers));
+        }
+
+        String[] rawLines = block.getText() == null ? new String[0] : block.getText().split("\n", -1);
+        long totalUs = audioMixingRepository.getDurationUs(mergedAudioFile);
+        long[] durations = SoundscapeInputBuilder.proportionalDurationsUs(rawLines, totalUs);
+        return SoundscapeInputBuilder.build(block.getStartOffset(), rawLines, durations, sceneSpecs);
+    }
+
+    private void moveToMusicDirectory(File file, String relativePath)
+    {
+        try
+        {
+            mediaStorageRepository.moveFileToMusicDirectory(file, relativePath);
+        }
+        catch (IOException ex)
+        {
+            Log.e("CharacterLinesViewModel", "Problem moving file to Music directory: " + ex.getMessage());
+        }
+    }
+
+
     
     public void recordCharacterLine(String folderName, CharacterLine characterLine, TtsUtteranceListener listener)
     {

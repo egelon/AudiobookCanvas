@@ -55,4 +55,40 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="@string/soundscape_header">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="soundscape_enabled"
+            android:title="@string/soundscape_enabled_title"
+            app:persistent="true"
+            app:summary="@string/soundscape_enabled_summary" />
+        <SeekBarPreference
+            android:defaultValue="15"
+            android:dependency="soundscape_enabled"
+            android:key="bed_volume"
+            android:max="100"
+            android:title="@string/bed_volume_title"
+            app:min="0"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:dependency="soundscape_enabled"
+            android:key="oneshots_enabled"
+            android:title="@string/oneshots_enabled_title"
+            app:persistent="true"
+            app:summary="@string/oneshots_enabled_summary" />
+        <SeekBarPreference
+            android:defaultValue="25"
+            android:dependency="oneshots_enabled"
+            android:key="oneshot_volume"
+            android:max="100"
+            android:title="@string/oneshot_volume_title"
+            app:min="0"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
+
+    </PreferenceCategory>
+
 </PreferenceScreen>

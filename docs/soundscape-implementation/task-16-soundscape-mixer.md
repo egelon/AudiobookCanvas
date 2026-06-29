@@ -55,6 +55,20 @@ Confirm RED.
 ## GREEN / REFACTOR
 Implement; keep the input-assembly pure; the mixer call + file moves are thin.
 
+## CONSISTENCY GOTCHA — line-span newline convention (from Task 15)
+`TimelineMapper.buildTimeline` derives each line's byte range from line lengths
+**without** the inter-line `\n` separator, while Task 10's persisted scene byte
+spans **include** the `\n` bytes between lines. If you feed `timeWindowForSpan`
+a scene span computed with one convention against a timeline built with the
+other, boundary lines can be mis-mapped by ~1 byte/line. To stay correct:
+- Build the `LineTimeline` from the SAME `lines` (`block text.split("\n")`) and
+  `blockStartOffset` (`textBlock.start_offset`) that the block was rendered from,
+  AND reconcile the newline convention — either include the `\n` byte in each
+  line's span when building the timeline, or recompute line byte offsets directly
+  from the chunk's source bytes. Pick one, unit-test a Cyrillic+multiline case,
+  and LOG which convention you standardized on. Ambience windowing tolerates tiny
+  drift, but make the choice deliberately rather than by accident.
+
 ## RISK / GOTCHA (log your findings)
 `android_audio_mixer` (zeroonezero) is simple. It may NOT support per-input END
 time, crossfade, or loop-to-fill. v1 strategy: pre-generate a per-scene bed WAV of

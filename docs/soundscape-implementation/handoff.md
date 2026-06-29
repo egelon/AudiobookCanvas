@@ -1367,3 +1367,140 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (no regressions). No build.gradle
   changes. Source touched: new `data/analysis/TimelineMapper` (+ its test) + index.md,
   handoff.md.
+
+### Task 16 — Soundscape baking mixer + preferences — Closed  (closes Phase C)
+- **Outcome:** The hardcoded single-track `R.raw.enchanted_duel` background music is GONE.
+  Per block, the app now assembles a layered soundscape (per-scene beds + scheduled
+  one-shots) and bakes it under the stitched narration, gated by a new Settings toggle.
+  The "scenes + selected layers + timeline + scheduler -> List<SoundscapeInput>" ASSEMBLY
+  is a PURE, unit-tested function; the actual `AudioMixer` call + file moves are thin glue.
+- **NEW pure surface (unit-tested):**
+  - `data/repository/SoundscapeInput.java` — plain POJO (no Android) the mixer consumes:
+    `{File file, String role, int volume, long startUs, long endUs, boolean looping,
+    long[] oneShotTimesUs}`.
+  - `data/analysis/SoundscapeInputBuilder.java` — the pure assembly. Public:
+    `List<SoundscapeInput> build(long blockStartOffset, String[] rawLines,
+    long[] lineDurationsUs, List<SceneSpec> scenes)`, plus helpers
+    `proportionalDurationsUs(rawLines, totalUs)` (public) and `linesWithNewlines(rawLines)`
+    (package-private, tested). Public nested value types `LayerSpec`
+    (`{filePath, role, volume, Integer oneshotFrequencyPerMin, long seed}`) and `SceneSpec`
+    (`{startByte, endByte, List<LayerSpec>}`). Composes the already-pure `TimelineMapper`
+    (15) + `OneShotScheduler` (14): per scene it computes the time window via
+    `timeWindowForSpan` (skips scenes returning the `NO_OVERLAP_VALUE` sentinel), emits one
+    BED input (looping=true, empty times) and, per ONESHOT layer, one input whose
+    `oneShotTimesUs = OneShotScheduler.schedule(startUs, endUs, freq, seed)` (looping=false).
+  - `util/SoundscapePreferences.java` — `ChunkingPreferences`-style reader: keys
+    `soundscape_enabled` (default true), `bed_volume` (15), `oneshots_enabled` (true),
+    `oneshot_volume` (25); pure `clampVolume(int)` -> [0,100]; `MIN_VOLUME`/`MAX_VOLUME`;
+    `Context` getters `isEnabled`/`getBedVolume`/`areOneShotsEnabled`/`getOneShotVolume`.
+- **LINE-SPAN NEWLINE CONVENTION I STANDARDIZED ON (the task-16 CONSISTENCY GOTCHA):**
+  **newline-INCLUSIVE.** `TimelineMapper.buildTimeline` (task 15) accumulates raw line byte
+  lengths with NO separator, but Task 10's persisted scene byte spans INCLUDE the inter-line
+  `\n`. To reconcile WITHOUT editing TimelineMapper (out of scope), `SoundscapeInputBuilder`
+  feeds `linesWithNewlines(rawLines)` into `buildTimeline` — it appends `\n` to every line
+  EXCEPT the last, so each line's byte span includes its trailing newline byte, matching
+  `LlmSceneAnalyzer.byteOffsetOfLine`. A scene's persisted `start/end_offset` therefore
+  aligns with the timeline's byte coordinates. Unit-tested with a Cyrillic + multiline case
+  (`"Иван каза."`=18 bytes, +`\n`=19) asserting a scene over exactly line 1 maps to that
+  line's `[timeStart, timeEnd]`. (Line DURATIONS are unaffected; only byte counting changes.)
+- **WHAT v1 ACTUALLY MIXES (`AudioMixingRepository.mixSoundscape(File pageAudio, File output,
+  List<SoundscapeInput> inputs, ProcessingListener)`):** narration added FIRST at full volume
+  (defines output format), PARALLEL mixing, stereo, **mixer-wide looping ON**
+  (`setLoopingEnabled(true)`). Each BED is added once at its `volume` + `setStartTimeUs(startUs)`;
+  each ONESHOT adds one input per scheduled time at the one-shot `volume` + `setStartTimeUs(t)`.
+  Inputs whose file does not exist (un-curated placeholder CC0 assets, Task 12) are SKIPPED
+  gracefully. Also added `getDurationUs(File)` (MediaExtractor) to measure the stitched page.
+- **MIXER-CAPABILITY LIMITS HIT (honest v1, zeroonezero `android_audio_mixer`):** the lib
+  exposes ONLY mixer-wide looping — **no per-input end time, no crossfade, no loop-to-fill,
+  no per-input loop control.** Consequences accepted for v1, all DEFERRED as follow-ups:
+  1. **One-shots also loop.** With mixer-wide looping ON (kept so a short bed fills the page,
+     preserving the old single-track behaviour), a short one-shot placed via `setStartTimeUs`
+     repeats across the timeline. The `SoundscapeInput.looping` flag is therefore ADVISORY —
+     the v1 mixer cannot honor per-input looping. (Alternative considered: looping OFF →
+     correct single-play one-shots but beds no longer fill their window; I chose looping ON
+     to keep ambience present, matching today's behaviour.)
+  2. **Beds are NOT trimmed/loop-filled to the exact scene window** and are NOT confined to
+     `[startUs, endUs]` (no per-input end) — a bed starts at its window but plays/loops under
+     the rest of the page.
+  3. **Multiple overlapping scenes per block all play in parallel** (no crossfade, no
+     sequencing/dominant-scene selection at the mixer). The pure builder DOES emit inputs for
+     every overlapping scene; the mixer just stacks them.
+  4. **No dynamic ducking** of ambience under speech.
+- **PER-LINE DURATIONS ARE APPROXIMATE (v1):** `combineVoices`/`stitchAudioFiles` DELETES the
+  per-line clip WAVs after stitching, so exact per-clip durations are unavailable at bake time.
+  v1 measures the stitched page's total duration (`getDurationUs`) and distributes it across
+  lines in proportion to UTF-8 byte length (`proportionalDurationsUs`, last line absorbs the
+  rounding remainder so the sum is exact). Good enough for one-shot placement; precise windows
+  would need either keeping the per-line clips or measuring each before deletion (follow-up).
+- **WIRING (thin glue, compile-gate only — NOT unit-tested):** `CharacterLinesViewModel`
+  gained an `AudiobookProjectDatabase` field; `addBackgroundMusic(...)` was rewritten:
+  - If `SoundscapePreferences.isEnabled()` is FALSE → move the stitched narration to the Music
+    dir as-is (no ambience), on `databaseWriteExecutor`.
+  - Else, on `databaseWriteExecutor`: `buildSoundscapeInputs(block, mergedAudioFile)` loads
+    `sceneDao().getScenesOverlapping(projectId, block.start, block.end)`, builds the catalog
+    (`ambienceAssetDao().getBundled()` + `getForProject(projectId)`), runs
+    `SoundscapeSelector.selectLayers(SceneMood, catalog)` per scene (task 13), resolves each
+    chosen `assetId` → `AmbienceAsset.file_path`, applies the prefs volumes
+    (bed/one-shot) and a deterministic per-(block,scene,asset) seed, builds `SceneSpec`s,
+    then `SoundscapeInputBuilder.build(...)`; then `mixSoundscape(...)` and on `onEnd` moves
+    the result to the Music dir. One-shot layers are dropped when `oneshots_enabled` is off.
+    `SceneMood.settingEffectKey` is taken from `Scene.getDescription()` (on-device analyzer
+    stores the setting hint there; the LLM stores prose — the selector tolerates a
+    non-matching hint via its V-A fallback).
+  - **NOTE:** layers are SELECTED at bake time (no task persists `SceneLayer` rows yet, per
+    Task 13's gotcha), so `SceneLayer.seed`/`getLayersForScene` are not read here; the seed is
+    derived deterministically instead.
+- **PREFS XML/STRINGS:** added a "Soundscape" `PreferenceCategory` to
+  `res/xml/root_preferences.xml` (`soundscape_enabled` switch; `bed_volume` 0–100 seekbar
+  depends on it; `oneshots_enabled` switch depends on it; `oneshot_volume` 0–100 seekbar
+  depends on one-shots) + the matching `strings.xml` titles/summaries. Defaults match
+  `SoundscapePreferences` constants exactly.
+- **What worked:** RED first — both pure tests failed with "cannot find symbol" (51 errors)
+  before the production classes existed; minimal GREEN. Kept ALL non-trivial logic
+  (window mapping, scheduling, newline reconciliation, proportional durations) in pure
+  classes so it is unit-tested headlessly; only the `AudioMixer`/`MediaExtractor`/Room/prefs
+  reads are glue behind the compile gate.
+- **Gotchas for later tasks (17 / future soundscape UI):**
+  - `mixSoundscape` skips inputs whose file is missing — once Task 12's placeholder CC0
+    `.ogg`s are curated (or Task 17 generates assets), they will actually play. Until then a
+    bake effectively produces narration-only (no ambience) but still succeeds.
+  - The `looping`-vs-one-shot tension (limit #1) is the FIRST thing to fix when moving past
+    v1 — it needs either a mixer that supports per-input end/loop, or pre-built per-window bed
+    WAVs (loop-and-concatenate via `stitchAudioFiles`) + non-looping placement.
+  - Block text is read from the cache `TextBlock.getText()` for line splitting (`split("\n",-1)`)
+    — same lines the per-line clips were synthesized from. If a future change makes `getText()`
+    diverge from the rendered lines, route this through `readSpan` instead.
+- **Follow-ups discovered (not done) — DEFERRED:** (1) Per-input non-looping one-shots
+  (mixer limit). (2) Loop-to-fill / exact-length per-window beds. (3) Crossfade between
+  consecutive scenes. (4) Multi-scene-per-block sequencing / dominant-scene selection at the
+  mixer (builder already emits all). (5) Dynamic ducking of ambience under speech.
+  (6) Exact per-line durations (keep/measure clips before deletion) instead of the byte-
+  proportional approximation. (7) Persist selected `SceneLayer` rows (Task 13 selector) and
+  read them at bake time instead of re-selecting. (8) Wire `AmbienceLibraryRepository.
+  seedBundledAssetsIfEmpty` into a first-run trigger (Task 12 follow-up) so the catalog is
+  populated.
+- **Tests added (both pure JVM unit):**
+  - `app/src/test/java/com/nimbusbg/audiobookcanvas/data/analysis/SoundscapeInputBuilderTest.java`
+    (8 tests: Cyrillic+multiline scene→window with BED+ONESHOT incl. exact
+    `OneShotScheduler` times; off-block scene skipped; absolute `blockStartOffset` honored;
+    determinism; null/empty scenes→no inputs; `linesWithNewlines`; `proportionalDurationsUs`
+    split+exact-sum; zero/empty→zeros).
+  - `app/src/test/java/com/nimbusbg/audiobookcanvas/util/SoundscapePreferencesTest.java`
+    (5 tests: defaults match XML; clamp passthrough; clamp <0→0; clamp >100→100; bounds).
+  Run with `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest
+  --tests com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeInputBuilderTest --tests
+  com.nimbusbg.audiobookcanvas.util.SoundscapePreferencesTest --console=plain`.
+  SoundscapeInputBuilderTest 8/8, SoundscapePreferencesTest 5/5 GREEN.
+- **NEEDS DEVICE VERIFICATION:** the `mixSoundscape` audio output (placement, the
+  one-shot-looping caveat, bed fill) was NOT run headlessly — no emulator + the bundled CC0
+  `.ogg`s are still placeholders (Task 12). Verify on a device once real ambience files exist:
+  one block with overlapping scenes produces a page with audible bed + one-shots and lands in
+  the Music dir, and that toggling the Settings switch off produces narration-only.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (new 13 tests green, no regressions).
+  No build.gradle changes. Source touched: new `data/repository/SoundscapeInput`,
+  `data/analysis/SoundscapeInputBuilder`, `util/SoundscapePreferences` (+ their 2 tests);
+  edited `data/repository/AudioMixingRepository` (+`mixSoundscape`/`getDurationUs`),
+  `viewmodels/CharacterLinesViewModel` (rewired `addBackgroundMusic`, removed `enchanted_duel`),
+  `res/xml/root_preferences.xml`, `res/values/strings.xml`; + index.md, handoff.md.
+  **Phase C complete.**
