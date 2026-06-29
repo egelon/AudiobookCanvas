@@ -1613,3 +1613,24 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `data/network/ElevenSfxRequest`, `data/network/ElevenMusicComposeRequest`,
   `data/repository/AmbienceGenerationRepository` (+ the new unit test); + index.md,
   handoff.md. **Phase D complete — this closes the WHOLE soundscape effort.**
+
+### Post-effort fix — decouple scene detection from NER — Closed
+- **Why:** on-device testing showed `NER error: timeout`. Task 10 had folded the `scenes`
+  array into the NER completion, so a single gpt-5.4 reasoning response routinely exceeded
+  the 60s OkHttp read timeout, stalling the sequential driver. (Also raised readTimeout
+  60s→180s + connectTimeout 2s→15s in `OkHttpSingleton`.)
+- **Outcome:** scene detection is now its OWN call, chosen by API-key presence:
+  - NER reverted to lean `CharacterLinesResponseSchema` (no scenes, no scene prompt).
+  - New `GptApiRepository.detectScenes(text, prev, openSceneHint, tag, listener)` +
+    `SceneDetectionResponseSchema` (scenes-only; same scene item shape `LlmSceneAnalyzer`
+    parses). New `GptApiRepository.hasApiKey()`.
+  - `ProcessTextFileViewModel.runSceneDetection`: key present → LLM `detectScenes` →
+    `persistLlmScenes` (reuses parseChunkScenes+carryForward, advances `openScene`);
+    no key → `persistOnDeviceScenes` (offline `OnDeviceSceneAnalyzer` over the chunk,
+    offsets shifted by `block.start_offset`, persisted as `"on_device"`). Both best-effort
+    and advance the chunk even on scene failure.
+  - Deleted dead `SceneAwareNerResponseSchema`.
+- **Gotchas:** on-device path is per-chunk (no cross-chunk carry-forward — LLM-only);
+  on-device drafts are chunk-RELATIVE offsets → MUST shift by `block.start_offset`.
+- **Tests:** new `SceneDetectionResponseSchemaTest` (3 pure) green; full unit suite green;
+  Task 10 pure scene tests still pass (they use raw JSON envelopes, not the schema class).

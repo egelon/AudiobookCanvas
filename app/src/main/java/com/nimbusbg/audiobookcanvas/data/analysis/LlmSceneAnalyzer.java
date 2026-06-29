@@ -11,11 +11,10 @@ import java.util.List;
 /**
  * The richer (BYO-key) scene analysis source.
  *
- * <p>The per-chunk NER call (see {@code GptApiRepository.getCompletion} +
- * {@code SceneAwareNerResponseSchema}) is extended to also return a top-level
- * {@code scenes} array. This class turns that array into {@link SceneDraft}s and
- * carries an "open scene" across chunk boundaries so a scene spanning two chunks
- * becomes ONE {@code Scene}.
+ * <p>A dedicated scene-detection call (see {@code GptApiRepository.detectScenes} +
+ * {@code SceneDetectionResponseSchema}) returns a top-level {@code scenes} array.
+ * This class turns that array into {@link SceneDraft}s and carries an "open scene"
+ * across chunk boundaries so a scene spanning two chunks becomes ONE {@code Scene}.
  *
  * <p><b>All decision logic here is PURE and unit-testable</b> (no Android, no Room,
  * no IO): the line&rarr;byte mapping ({@link #byteOffsetOfLine},

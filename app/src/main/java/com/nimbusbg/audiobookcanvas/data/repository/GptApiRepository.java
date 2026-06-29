@@ -17,7 +17,7 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.network.GptResponseFormat;
 import com.nimbusbg.audiobookcanvas.data.network.GptTextToSpeechRequest;
-import com.nimbusbg.audiobookcanvas.data.network.SceneAwareNerResponseSchema;
+import com.nimbusbg.audiobookcanvas.data.network.SceneDetectionResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.TextLanguageResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.singletons.OkHttpSingleton;
 
@@ -54,6 +54,9 @@ public class GptApiRepository
     
     public void setDialogueStartChar(char dialogueStartChar) { this.dialogueStartChar = dialogueStartChar; }
     public void setDialogueEndChar(char dialogueEndChar) { this.dialogueEndChar = dialogueEndChar; }
+
+    /** True when the user has configured an OpenAI API key (drives LLM-vs-on-device scene analysis). */
+    public boolean hasApiKey() { return API_key != null && !API_key.trim().isEmpty(); }
     
     private GptChatRequest createCompletionRequestBody(String text, String roster, String precedingContext)
     {
@@ -62,7 +65,7 @@ public class GptApiRepository
         // adding params to json object.
 
         requestBody.setModel("gpt-5.4");
-        requestBody.setResponse_format(new GptResponseFormat(new SceneAwareNerResponseSchema().getSchema()));
+        requestBody.setResponse_format(new GptResponseFormat(new CharacterLinesResponseSchema().getSchema()));
 
         String namedEntityRecognitionPrompt = "You are a Named Entity Recognition web server. Perform Named Entity Recognition on the following text fragment, following these rules. " +
                 "This symbol always marks the start of a dialogue line: \"" + dialogueStartChar + "\". " +
@@ -112,25 +115,9 @@ public class GptApiRepository
                 "NEVER copy, annotate, or include any [Preceding context] line in your output. " +
                 "Your 'characterLines' must correspond ONLY to the [Input] lines, exactly one per input line.\n";
 
-        String sceneAnalysisPrompt =
-                "In addition to 'characterLines' and 'characters', your response MUST contain a top-level 'scenes' array. " +
-                "A scene is a contiguous stretch of the [Input] with a single emotional atmosphere/setting; split the chunk into scenes wherever the mood, location or situation clearly changes. " +
-                "Number the [Input] lines starting at 0 for the FIRST input line (do NOT count [Preceding context] lines). " +
-                "Each scene object has, in this order: 'start_line' and 'end_line' (0-based indices of the first and LAST input line of the scene; 'end_line' is INCLUSIVE, so a one-line scene has start_line == end_line; scenes must be ordered, non-overlapping and together cover every input line); " +
-                "'valence' (a number in [-1,1]: -1 very negative/unpleasant, +1 very positive/pleasant); " +
-                "'arousal' (a number in [0,1]: 0 calm/still, 1 highly intense/energetic); " +
-                "'primary' and 'secondary' (one or two short atmosphere words, e.g. 'tension','calm','wonder' - your best guess; these are advisory only); " +
-                "'description' (a short phrase naming the setting/mood); " +
-                "'participants' (an array of the canonical character names present in the scene; use the same canonical names as in 'characterLines'; may be empty); " +
-                "'continues_open' (a boolean) and 'open_at_end' (a boolean). " +
-                "You may be told a scene was left OPEN at the end of the previous chunk. Set 'continues_open' to true ONLY on the FIRST scene, and only when that first scene is a direct continuation of that carried-over open scene; otherwise set it to false on the first scene. " +
-                "'continues_open' must be false on every scene except possibly the first. " +
-                "Set 'open_at_end' to true ONLY on the LAST scene, and only when that scene clearly continues past the end of this chunk (it is not yet resolved); otherwise set it to false. " +
-                "'open_at_end' must be false on every scene except possibly the last. ";
-
         String rosterSection = "\n[Known characters roster]\n" +
                 ((roster == null || roster.trim().isEmpty()) ? "(none yet)\n" : roster);
-        String systemPrompt = namedEntityRecognitionPrompt + sceneAnalysisPrompt + rosterSection;
+        String systemPrompt = namedEntityRecognitionPrompt + rosterSection;
 
         List<GptChatMessage> messages = new ArrayList<>();
 
@@ -168,6 +155,57 @@ public class GptApiRepository
         enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
     }
     
+    // Dedicated scene-detection call (separate from NER so neither response is oversized).
+    // Used only when an OpenAI key is present; the free tier uses OnDeviceSceneAnalyzer instead.
+    // Returns ONLY a 'scenes' array (SceneDetectionResponseSchema), parsed by LlmSceneAnalyzer.
+    public void detectScenes(String text, String precedingContext, String openSceneHint, String tag, ApiResponseListener responseListener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new SceneDetectionResponseSchema().getSchema()));
+
+        String sceneDetectionPrompt =
+                "You segment a fragment of a novel into SCENES for background-music selection. " +
+                "A scene is a contiguous stretch of the [Input] with a single emotional atmosphere/setting; " +
+                "split the fragment into scenes wherever the mood, location or situation clearly changes. " +
+                "Number the [Input] lines starting at 0 for the FIRST input line (do NOT count [Preceding context] lines). " +
+                "Your response MUST be well-formed JSON containing a top-level 'scenes' array. " +
+                "Each scene object has, in this order: 'start_line' and 'end_line' (0-based indices of the first and LAST input line of the scene; 'end_line' is INCLUSIVE, so a one-line scene has start_line == end_line; scenes must be ordered, non-overlapping and together cover every input line); " +
+                "'valence' (a number in [-1,1]: -1 very negative/unpleasant, +1 very positive/pleasant); " +
+                "'arousal' (a number in [0,1]: 0 calm/still, 1 highly intense/energetic); " +
+                "'primary' and 'secondary' (one or two short atmosphere words, e.g. 'tension','calm','wonder' - your best guess; advisory only); " +
+                "'description' (a short phrase naming the setting/mood); " +
+                "'participants' (an array of the canonical character names present in the scene; may be empty); " +
+                "'continues_open' (a boolean) and 'open_at_end' (a boolean). " +
+                "Set 'continues_open' to true ONLY on the FIRST scene, and only when it directly continues the carried-over open scene described below (if any); it must be false on every other scene. " +
+                "Set 'open_at_end' to true ONLY on the LAST scene, and only when that scene clearly continues past the end of this fragment (not yet resolved); it must be false on every other scene. " +
+                "Use any [Preceding context] only for continuity; never emit scenes for it.\n";
+
+        String hintSection = (openSceneHint == null || openSceneHint.trim().isEmpty())
+                ? "[Open scene carried over]\n(none)\n"
+                : "[Open scene carried over]\n" + openSceneHint + "\n";
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", sceneDetectionPrompt + hintSection));
+
+        String prompt = "";
+        if (precedingContext != null && !precedingContext.trim().isEmpty())
+        {
+            prompt = prompt.concat("[Preceding context]\n").concat(precedingContext).concat("\n");
+        }
+        prompt = prompt.concat("[Input]\n").concat(text).concat("\n[Output]");
+        messages.add(new GptChatMessage("user", prompt));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        // Scenes-only output is far smaller than NER; 16K is ample headroom.
+        requestBody.setMax_completion_tokens(16000);
+
+        Log.d("GptApiRepository", "tag: " + tag + " (scenes)\nrequestBody:\n" + requestBody.toString());
+        Gson gson = new Gson();
+        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+    }
+
     public void getTextLanguage(String textSample, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = new GptChatRequest();

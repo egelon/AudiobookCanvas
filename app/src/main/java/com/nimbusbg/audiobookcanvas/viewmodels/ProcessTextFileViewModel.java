@@ -25,6 +25,8 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.data.analysis.LlmSceneAnalyzer;
+import com.nimbusbg.audiobookcanvas.data.analysis.OnDeviceSceneAnalyzer;
+import com.nimbusbg.audiobookcanvas.data.network.SceneDraft;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
@@ -475,14 +477,12 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                                                             public void onInsert(List<Long> itemIds)
                                                             {
                                                                 if (stopped) { return; }
-                                                                // Scene analysis (Task 10) — additive, best-effort:
-                                                                // parse the scenes the NER call also returned, map
-                                                                // line ranges to absolute byte offsets, merge any
-                                                                // scene carried open across the chunk boundary, and
-                                                                // persist idempotently. openScene advances ONLY here
-                                                                // (chunk success), so a chunk retry re-uses it.
-                                                                persistChunkScenes(block, blockText, nerContent);
-                                                                onChunkPersisted(blocks, i, block);
+                                                                // Scene detection is its OWN step now (a separate call,
+                                                                // not folded into NER): with an OpenAI key it runs the
+                                                                // LLM scene call; otherwise the offline on-device
+                                                                // analyzer. It is best-effort and advances the chunk
+                                                                // regardless of scene success.
+                                                                runSceneDetection(blocks, i, block, blockText, prev, tag);
                                                             }
                                                         });
                                             }
@@ -516,36 +516,99 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /**
-     * Parse the {@code scenes} array the NER completion also returned, map each scene's
-     * within-chunk line range to ABSOLUTE byte offsets (chunk {@code start_offset} +
-     * cumulative UTF-8 line lengths), merge any scene carried open across the previous
-     * chunk boundary, and persist the result idempotently via {@link SceneRepository}.
-     *
-     * <p>Runs on the DB write executor (it is invoked from the NER persist callback).
-     * Scene analysis is additive and best-effort: any failure here is swallowed so it
-     * never fails the chunk's NER processing. {@link #openScene} is advanced ONLY on
-     * this success path, so a chunk retry re-uses the same carried-over open scene
-     * (carry-forward survives retries).
+     * Scene detection as a DEDICATED step (separate from NER), chosen by API-key presence:
+     * with an OpenAI key it runs the LLM scene call ({@link GptApiRepository#detectScenes});
+     * otherwise it runs the offline {@link OnDeviceSceneAnalyzer}. Either way it is
+     * best-effort — a scene failure is swallowed and the chunk still advances. Runs after
+     * NER has persisted, before advancing to the next chunk, so the LLM carry-forward
+     * ({@link #openScene}) stays correctly ordered and survives chunk retries.
      */
-    private void persistChunkScenes(final TextBlock block, final String blockText, final String nerContent)
+    private void runSceneDetection(final List<TextBlock> blocks, final int i, final TextBlock block,
+                                   final String blockText, final String prev, final String tag)
     {
+        if (stopped) { return; }
+
+        if (gptApiRepository.hasApiKey())
+        {
+            String hint = (openScene != null && openScene.description != null) ? openScene.description : "";
+            gptApiRepository.detectScenes(blockText, prev, hint, tag, new ApiResponseListener()
+            {
+                @Override
+                public void OnResponse(@NonNull Call call, @NonNull Response response)
+                {
+                    if (stopped) { return; }
+                    persistLlmScenes(block, blockText, extractAssistantContent(response));
+                    onChunkPersisted(blocks, i, block);
+                }
+
+                @Override
+                public void OnError(@NonNull Call call, @NonNull IOException e)
+                {
+                    if (stopped) { return; }
+                    Log.d("ProcessTextFileViewModel", "scene detection failed (skipped): " + e.getMessage());
+                    onChunkPersisted(blocks, i, block);
+                }
+            });
+        }
+        else
+        {
+            persistOnDeviceScenes(block, blockText);
+            onChunkPersisted(blocks, i, block);
+        }
+    }
+
+    /**
+     * Parse the dedicated scene call's {@code scenes} array, map each scene's within-chunk
+     * line range to ABSOLUTE byte offsets, merge any scene carried open across the previous
+     * chunk boundary, and persist idempotently. {@link #openScene} advances ONLY here so a
+     * chunk retry re-uses the same carried-over open scene. Best-effort: any failure (incl.
+     * a null/truncated response) is swallowed.
+     */
+    private void persistLlmScenes(final TextBlock block, final String blockText, final String content)
+    {
+        if (content == null) { return; }
         try
         {
             List<String> lines = Arrays.asList(blockText.split("\n", -1));
             List<LlmSceneAnalyzer.ParsedScene> parsed =
-                    LlmSceneAnalyzer.parseChunkScenes(nerContent, block.getStartOffset(), lines);
+                    LlmSceneAnalyzer.parseChunkScenes(content, block.getStartOffset(), lines);
             LlmSceneAnalyzer.CarryResult result = LlmSceneAnalyzer.carryForward(openScene, parsed);
-
             if (bookSourceId >= 0 && !result.toPersist.isEmpty())
             {
                 sceneRepository.persistScenes(projectId, bookSourceId, result.toPersist, "llm", null);
             }
-            // Advance the carry-forward state only after a successful chunk.
             openScene = result.openScene;
         }
         catch (Exception e)
         {
-            Log.d("ProcessTextFileViewModel", "scene analysis skipped: " + e.getMessage());
+            Log.d("ProcessTextFileViewModel", "LLM scene parse skipped: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Free-tier scene detection: the offline {@link OnDeviceSceneAnalyzer} over this chunk's
+     * text. Its drafts are chunk-relative byte offsets, so they are shifted by the block's
+     * {@code start_offset} to absolute project offsets before persisting. Best-effort.
+     */
+    private void persistOnDeviceScenes(final TextBlock block, final String blockText)
+    {
+        try
+        {
+            List<SceneDraft> rel = OnDeviceSceneAnalyzer.analyzeText(
+                    blockText, OnDeviceSceneAnalyzer.defaultSettingDictionary());
+            if (bookSourceId < 0 || rel == null || rel.isEmpty()) { return; }
+            long base = block.getStartOffset();
+            List<SceneDraft> abs = new ArrayList<>(rel.size());
+            for (SceneDraft d : rel)
+            {
+                abs.add(new SceneDraft(base + d.getStartOffset(), base + d.getEndOffset(),
+                        d.getValence(), d.getArousal(), d.getDescription()));
+            }
+            sceneRepository.persistScenes(projectId, bookSourceId, abs, "on_device", null);
+        }
+        catch (Exception e)
+        {
+            Log.d("ProcessTextFileViewModel", "on-device scene analysis skipped: " + e.getMessage());
         }
     }
 
