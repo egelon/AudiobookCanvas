@@ -15,6 +15,7 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithMetadataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithTextBlocksDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.BookSourceDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.SceneDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -24,6 +25,8 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.EditHistory;
 import com.nimbusbg.audiobookcanvas.data.local.entities.MusicTrack;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
+import com.nimbusbg.audiobookcanvas.data.local.entities.SceneCharacterCrossRef;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
@@ -43,8 +46,10 @@ import java.util.concurrent.Executors;
         EditHistory.class,
         MusicTrack.class,
         TextBlock.class,
-        BookSource.class
-}, version = 6, exportSchema = true)
+        BookSource.class,
+        Scene.class,
+        SceneCharacterCrossRef.class
+}, version = 7, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -111,11 +116,52 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v6 -> v7: additive scene model (soundscape Phase B, task 07).
+    // New scene + sceneCharacterCrossRef tables + genre/musical_world columns on audiobookData.
+    // Existing v6 projects MUST survive: explicit CREATE/ALTER, not the destructive fallback.
+    static final Migration MIGRATION_6_7 = new Migration(6, 7)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("CREATE TABLE IF NOT EXISTS scene ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                    + "project_id INTEGER NOT NULL, "
+                    + "book_source_id INTEGER NOT NULL, "
+                    + "start_offset INTEGER NOT NULL, "
+                    + "end_offset INTEGER NOT NULL, "
+                    + "scene_uid TEXT, "
+                    + "description TEXT, "
+                    + "primary_atmosphere TEXT, "
+                    + "secondary_atmosphere TEXT, "
+                    + "valence REAL NOT NULL DEFAULT 0, "
+                    + "arousal REAL NOT NULL DEFAULT 0, "
+                    + "intensity_level INTEGER NOT NULL DEFAULT 1, "
+                    + "analysis_source TEXT, "
+                    + "state TEXT NOT NULL DEFAULT 'DETECTED', "
+                    + "FOREIGN KEY(project_id) REFERENCES audiobookProject(id) ON DELETE CASCADE, "
+                    + "FOREIGN KEY(book_source_id) REFERENCES bookSource(id) ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_scene_project_id ON scene(project_id)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_scene_book_source_id ON scene(book_source_id)");
+            database.execSQL("CREATE TABLE IF NOT EXISTS sceneCharacterCrossRef ("
+                    + "scene_id INTEGER NOT NULL, "
+                    + "character_id INTEGER NOT NULL, "
+                    + "PRIMARY KEY(scene_id, character_id), "
+                    + "FOREIGN KEY(scene_id) REFERENCES scene(id) ON DELETE CASCADE, "
+                    + "FOREIGN KEY(character_id) REFERENCES storyCharacter(id) ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_sceneCharacterCrossRef_scene_id ON sceneCharacterCrossRef(scene_id)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_sceneCharacterCrossRef_character_id ON sceneCharacterCrossRef(character_id)");
+            database.execSQL("ALTER TABLE audiobookData ADD COLUMN genre TEXT");
+            database.execSQL("ALTER TABLE audiobookData ADD COLUMN musical_world TEXT");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
     public abstract CharacterAliasDao characterAliasDao();
     public abstract BookSourceDao bookSourceDao();
+    public abstract SceneDao sceneDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
@@ -123,7 +169,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

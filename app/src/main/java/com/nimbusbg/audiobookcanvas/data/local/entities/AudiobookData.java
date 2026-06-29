@@ -38,6 +38,12 @@ public class AudiobookData implements Serializable {
     @ColumnInfo(name = "description")
     private String description;
 
+    @ColumnInfo(name = "genre")
+    private String genre;
+
+    @ColumnInfo(name = "musical_world")
+    private String musicalWorld;
+
     public AudiobookData(int project_id, String bookTitle, String author, @NonNull String language, String description) {
         this.project_id = project_id;
         this.bookTitle = bookTitle;
@@ -92,5 +98,21 @@ public class AudiobookData implements Serializable {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getGenre() {
+        return genre;
+    }
+
+    public void setGenre(String genre) {
+        this.genre = genre;
+    }
+
+    public String getMusicalWorld() {
+        return musicalWorld;
+    }
+
+    public void setMusicalWorld(String musicalWorld) {
+        this.musicalWorld = musicalWorld;
     }
 }
