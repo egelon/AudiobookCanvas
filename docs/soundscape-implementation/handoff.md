@@ -489,3 +489,74 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   5/5 green, no regressions). No build.gradle changes. Source touched:
   `viewmodels/TextChunkingViewModel`, `viewmodels/ProcessTextFileViewModel`,
   new `util/SpanResolver` (+ its test) + index.md, handoff.md. **Phase A complete.**
+
+### Task 06 — MoodVocabulary util — Closed  (opens Phase B)
+- **Outcome:** New pure helper `util/MoodVocabulary.java` (no Android imports,
+  fully unit-testable). Public API:
+  - `Set<String> families()` — stable insertion-ordered family names.
+  - `double[] anchorOf(String family)` — defensive-copy `{valence, arousal}`
+    anchor, or `null` for an unknown family (reverse lookup for selection task 13).
+  - `String nearestFamily(double v, double a)` — Euclidean-nearest anchor (linear
+    scan, squared distance — no `sqrt` needed for ordering).
+  - `String[] atmospherePair(double v, double a)` — `[primary, secondary]` =
+    nearest + 2nd-nearest DISTINCT family (feeds `primary`/`secondary` atmosphere
+    columns).
+  - `int levelCount()` — discrete intensity-level count, returns 4.
+  - `int intensityLevel(double arousal)` — bucket arousal → `1..levelCount()`;
+    out-of-range arousal clamped to `[0,1]`.
+- **FINAL FAMILY LIST + V-A ANCHORS (verbatim — tasks 08, 09, 10, 13 depend on
+  these EXACT names & values; valence first, arousal second):**
+
+  | family    | valence | arousal |
+  |-----------|---------|---------|
+  | `calm`    |  +0.6   |  0.15   |
+  | `tender`  |  +0.7   |  0.35   |
+  | `wonder`  |  +0.5   |  0.60   |
+  | `triumph` |  +0.7   |  0.85   |
+  | `tension` |  −0.4   |  0.60   |
+  | `dread`   |  −0.7   |  0.50   |
+  | `fear`    |  −0.6   |  0.90   |
+  | `grief`   |  −0.7   |  0.20   |
+  | `mundane` |   0.0   |  0.30   |
+  | `action`  |  −0.1   |  0.95   |
+
+  10 families total. Insertion order above == `families()` iteration order.
+- **AROUSAL → INTENSITY BUCKET THRESHOLDS (verbatim; `levelCount()==4`):**
+  `[0, 0.25) → 1`, `[0.25, 0.5) → 2`, `[0.5, 0.75) → 3`, `[0.75, 1.0] → 4`.
+  Implementation: `level = floor(clamp(arousal,0,1) * 4) + 1`, capped at 4 (so the
+  upper boundary `arousal == 1.0` lands in bucket 4, and lower bucket boundaries
+  `0.25/0.5/0.75` open the NEXT bucket). Verified: `0.1→1, 0.4→2, 0.6→3, 0.95→4`;
+  boundaries `0.0→1, 0.25→2, 0.5→3, 0.75→4, 1.0→4`.
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric). RED confirmed
+  via compile failure ("cannot find symbol MoodVocabulary"); minimal GREEN with a
+  `LinkedHashMap` anchor table + linear scan. Used the anchor set suggested verbatim
+  in the task background, unchanged.
+- **Problems & resolutions:** None. Sanity-checked the task's RED case 2: point
+  `(v=-0.5, a=0.9)` → nearest is `fear` (anchor `(-0.6,0.9)`, dist 0.1), within the
+  negative-high set and not `calm`/`tender`; `atmospherePair` there returns
+  `[fear, action]` (distinct).
+- **Gotchas for later tasks:**
+  - `nearestFamily`/`atmospherePair` use SQUARED Euclidean distance over the raw
+    `(valence, arousal)` numbers — valence spans `[-1,1]` (range 2) while arousal
+    spans `[0,1]` (range 1), so the axes are NOT normalized; a 0.1 valence
+    difference weighs the same as a 0.1 arousal difference. If task 13 wants
+    setting/intensity-weighted matching, it must layer that on top, not assume an
+    isotropic normalized metric here.
+  - `families()` returns the LIVE unmodifiable keyset (read-only view); don't try
+    to mutate it. `anchorOf` returns a fresh array each call (safe to mutate).
+  - Ties in nearest-distance resolve to the FIRST family in insertion order
+    (strict `<` comparison keeps the earlier entry).
+- **Follow-ups discovered (not done):** None. Anchors/thresholds are intentionally
+  named constants in one file for easy tuning if downstream calibration needs it.
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/util/MoodVocabularyTest.java`
+  — **pure JVM unit** (8 tests: exact-anchor self-map for all 10 families,
+  negative-high quadrant → threat family, atmospherePair distinct+primary==nearest,
+  intensity bucketing, intensity boundaries, levelCount==4, anchorOf round-trip,
+  anchorOf unknown→null). Run with `JAVA_HOME='/f/Programs/Android Studio/jbr'
+  ./gradlew :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.util.MoodVocabularyTest --console=plain`.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD
+  SUCCESSFUL; `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (MoodVocabulary
+  8/8 green, no regressions). No build.gradle changes. Source touched: new
+  `util/MoodVocabulary` (+ its test) + index.md, handoff.md.
