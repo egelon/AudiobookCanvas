@@ -392,3 +392,100 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   regressions). No build.gradle changes. No source touched outside task 04 scope
   (`BookSourceRepository`, `AudiobookRepository.insertTextBlocks`,
   `ProjectWithTextBlocksDao`, the new test) + index.md, handoff.md.
+
+### Task 05 — Wire ViewModels to spans — Closed  (closes Phase A)
+- **Outcome:** The running app no longer relies on the copied `TextBlock.text`
+  column as the source of truth — block text + `prev` context for NER now come
+  from the immutable per-project source file via `readSpan(offsets)`. The cutover
+  is wired at exactly TWO live ViewModels (the import producer and the processing
+  consumer) plus a back-fill guard for legacy projects. `TextBlock.text` is kept
+  as a cache/legacy column (still populated by `insertTextBlocks`, still used by
+  the back-fill reconstruction).
+- **New pure helper:** `util/SpanResolver.java` — `static long[] prevSpanFor(
+  List<TextBlock> blocks, int i)` returns `{blocks[i-1].startOffset,
+  blocks[i-1].endOffset}` for `i>0`, else `{0,0}` (empty span = old `prev=""`).
+  Null/out-of-range inputs return `{0,0}` defensively. This is the extracted
+  non-trivial decision (prev-span resolution); the "needs back-fill?" decision was
+  NOT re-extracted because Task 04's `backfillLegacyProject` is already idempotent
+  and self-guarding (it checks `getByProjectId` and no-ops if a source exists).
+- **CALL SITES CHANGED (the Phase A integration record):**
+  1. **Import — `TextChunkingViewModel`** (constructor + `OnLanguageResponse`'s
+     nested `FileOperationListener.OnFileChunked`): added a `BookSourceRepository`
+     field; on chunking complete it now calls
+     `bookSourceRepository.writeSource(projID, BookSourceRepository.concatSource(chunks), ...)`
+     FIRST, and inserts the blocks (`databaseRepository.insertTextBlocks`) INSIDE
+     that `writeSource` callback. This guarantees the `BookSource` row + file exist
+     before the user can navigate to the processing screen (areTextBlocksInserted,
+     which drives navigation, is now only set after both succeed). `insertTextBlocks`
+     stamps offsets over the SAME `chunks` partition (Task 04), so they index the
+     written `concatSource` file exactly.
+  2. **Processing — `ProcessTextFileViewModel.processChunk`**: replaced
+     `block.getText()` (NER input, 2 sites: `updateCast` + `getCompletion`) and the
+     in-memory `prev = blocks.get(i-1).getText()` with two `readSpan` reads at the
+     top of `processChunk`: `blockText = readSpan(projectId, block.start, block.end)`
+     and `prev = readSpan(projectId, SpanResolver.prevSpanFor(blocks,i))`. On
+     `IOException` it routes to `failChunk(...)` (treated as a chunk failure → retry/
+     halt, consistent with other failures). Added a `BookSourceRepository` field.
+  3. **BACK-FILL TRIGGER POINT:** new private `ensureSourceThenProcess(blocks,
+     startIndex)` in `ProcessTextFileViewModel` calls
+     `bookSourceRepository.backfillLegacyProject(projectId, cb)` and only runs
+     `processChunk(blocks, startIndex)` inside the callback. BOTH processing entry
+     points — `startProcessing()` AND `retryErrorTextBlocks()` — were changed to call
+     `ensureSourceThenProcess(...)` instead of `processChunk(...)` directly. So every
+     processing run (first run, resume, retry) first ensures a source exists.
+- **THREADING (load-bearing):** `processChunk` now does synchronous file I/O
+  (`readSpan`) at its top, so it MUST run off the main thread. After this change it
+  always does: (a) first call comes from `backfillLegacyProject`'s callback (DB
+  write executor), (b) recursion from `onChunkPersisted` runs inside
+  `persistNerResult`'s `InsertedMultipleItemsListener` (DB executor), (c) retry from
+  `backoffExecutor.schedule`. No call path reaches `processChunk` on the main
+  thread anymore. (Previously `startProcessing`/`retry` called it directly on the
+  main thread — that's why the back-fill wrapper doubles as the thread hop.)
+- **Behaviour equivalence:** for a fresh import the source file == `concatSource(
+  chunks)` and offsets == `byteSpans(chunks)` (Task 04), so `readSpan(block.start,
+  block.end)` == old `block.getText()` byte-for-byte, and `prev` == old previous-
+  block text. NER input + `prev` semantics are unchanged. For legacy (pre-v6)
+  projects, back-fill reconstructs the identical bytes from the cached `text`
+  before the first read, so they keep working.
+- **What I did NOT touch (scope):**
+  - **Preview (`TextChunkingFragment`):** the task lists "preview reads spans for
+    display", but the fragment does NOT render chunk text — it only observes the
+    `TextBlock` list to know when to navigate to processing. There is no on-screen
+    chunk text to re-source, so no preview change was needed/made.
+  - **Dead code:** `ProcessTextFileViewModel.insertTextBlocks/getTextChunks/
+    setTextChunks/chunkInputFile` have NO callers (the live import path is
+    `TextChunkingViewModel`). Left untouched (out of scope; not deleting).
+- **Gotchas for later tasks:**
+  - `TextBlock.text` is now a CACHE, not the source of truth. Read block/scene text
+    via `BookSourceRepository.readSpan(projectId, start, end)` off the main thread.
+    `readSpan(int,...)` throws `IOException` if no `BookSource` row exists — call
+    `backfillLegacyProject` first (it's idempotent) when opening an arbitrary
+    project.
+  - `databaseWriteExecutor` is an 8-thread pool: in the import path I CHAIN
+    `insertTextBlocks` inside the `writeSource` callback (not two fire-and-forget
+    submissions) precisely so the source row is guaranteed before blocks/navigation.
+    Keep that pairing if you touch the import flow.
+- **Follow-ups discovered (not done):** (1) Remove the dead
+  `ProcessTextFileViewModel.insertTextBlocks/getTextChunks/setTextChunks/
+  chunkInputFile` cluster. (2) If a future screen wants to DISPLAY block text, add
+  an async `readSpan`-backed accessor rather than reviving `getText()` in adapters
+  (avoid main-thread I/O).
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/util/SpanResolverTest.java`
+  — **pure JVM unit** (5 tests: i==0 empty span, i==1→block[0] span, i==2→block[1]
+  span, empty-span zero length, null/out-of-range guard). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest
+  --tests com.nimbusbg.audiobookcanvas.util.SpanResolverTest --console=plain`.
+  The ViewModel wiring itself is NOT unit-tested (per task: no faked LiveData/OkHttp)
+  — gated by the compile gate + manual reasoning above.
+- **End-to-end verification:** NOT run on a device (headless environment, no
+  emulator). Verified by: compile gate green, full unit suite green, and the
+  byte-equivalence argument above (fresh-import `readSpan` == old `getText()`).
+  **NEEDS DEVICE VERIFICATION** of one fresh import→process run (confirm NER output
+  still produced) and one legacy-project resume (confirm back-fill populates the
+  source and processing proceeds).
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD
+  SUCCESSFUL; `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (SpanResolver
+  5/5 green, no regressions). No build.gradle changes. Source touched:
+  `viewmodels/TextChunkingViewModel`, `viewmodels/ProcessTextFileViewModel`,
+  new `util/SpanResolver` (+ its test) + index.md, handoff.md. **Phase A complete.**

@@ -18,7 +18,7 @@ Red→green→refactor TDD breakdown of
 | 02 | [readSpan byte-range reader](task-02-booksource-readspan.md) | `BookSourceRepository.readSpan(start,end)` — UTF-8 byte-range read; multibyte round-trip. | 01 | Closed |
 | 03 | [Chunker emits byte offsets](task-03-chunker-byte-offsets.md) | `TextFileRepository` produces `(startByte,endByte)` chunk spans that reconstruct the source exactly. | 02 | Closed |
 | 04 | [writeSource + insert offsets + back-fill](task-04-writesource-and-backfill.md) | Write the immutable file, store offsets on insert, back-fill legacy projects from existing `text`. | 01,02,03 | Closed |
-| 05 | [Wire ViewModels to spans](task-05-wire-viewmodels-to-spans.md) | `ProcessTextFileViewModel`/`TextChunkingViewModel` fetch text via `readSpan` instead of copied strings. | 04 | Open |
+| 05 | [Wire ViewModels to spans](task-05-wire-viewmodels-to-spans.md) | `ProcessTextFileViewModel`/`TextChunkingViewModel` fetch text via `readSpan` instead of copied strings. | 04 | Closed |
 
 ## Phase B — Scene & atmosphere model + analysis
 

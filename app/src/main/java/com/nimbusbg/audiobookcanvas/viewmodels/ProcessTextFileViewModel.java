@@ -28,12 +28,14 @@ import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
+import com.nimbusbg.audiobookcanvas.util.SpanResolver;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -62,6 +64,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final TextFileRepository fileRepository;
     private final GptApiRepository gptApiRepository;
     private final TtsRepository ttsRepository;
+    private final BookSourceRepository bookSourceRepository;
 
     private ArrayList<String> textChunks;
     private boolean isProcessingStarted;
@@ -150,6 +153,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         fileRepository = new TextFileRepository(application);
         gptApiRepository = new GptApiRepository(application);
         ttsRepository = new TtsRepository(application);
+        bookSourceRepository = new BookSourceRepository(application);
         voiceNameProvider = () -> ttsRepository.getRandomVoiceName();
         ttsInitStatus.postValue(false);
         currentProjectWithTextBlocks = databaseRepository.getProjectWithTextBlocksById(proj_id);
@@ -283,7 +287,31 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         etaMillis.postValue(null);
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
 
-        processChunk(blocks, startIndex);
+        ensureSourceThenProcess(blocks, startIndex);
+    }
+
+    /**
+     * Back-fill trigger (Task 05). Pre-v6 projects (imported before the
+     * source-of-truth cutover) have {@link TextBlock}s but no {@code BookSource},
+     * so {@code readSpan} would fail. {@code backfillLegacyProject} is idempotent
+     * and self-guarding: it reconstructs the immutable source from the existing
+     * block {@code text} and stamps byte offsets the first time, and no-ops for
+     * projects that already have a source (fresh imports). We always run it before
+     * processing so reads work on first run AND on resume. Its callback fires on
+     * the DB write executor, so the subsequent {@link #processChunk} (which now
+     * does file I/O via {@code readSpan}) runs off the main thread.
+     */
+    private void ensureSourceThenProcess(final List<TextBlock> blocks, final int startIndex)
+    {
+        bookSourceRepository.backfillLegacyProject(projectId, new InsertedItemListener()
+        {
+            @Override
+            public void onInsert(int sourceId)
+            {
+                if (stopped) { return; }
+                processChunk(blocks, startIndex);
+            }
+        });
     }
 
     private void processChunk(final List<TextBlock> blocks, final int i)
@@ -301,8 +329,31 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         }
 
         final TextBlock block = blocks.get(i);
-        final String prev = (i > 0) ? blocks.get(i - 1).getText() : "";
         final String tag = "TAG_" + block.getId();
+
+        // Source-of-truth cutover (Task 05): the block's text and the previous
+        // block's read-only context (`prev`) now come from the immutable source
+        // file via byte-offset spans, NOT from the cached TextBlock.text column.
+        // For a freshly imported project these are byte-identical to the old
+        // getText() values (the source file IS concatSource(chunks) and offsets
+        // are byteSpans over the same partition), so behaviour is unchanged.
+        // readSpan does file I/O and throws on a missing source; processChunk is
+        // always invoked off the main thread (see ensureSourceThenProcess /
+        // onChunkPersisted / backoffExecutor), so the synchronous read is safe.
+        final String blockText;
+        final String prev;
+        try
+        {
+            blockText = bookSourceRepository.readSpan(
+                    projectId, block.getStartOffset(), block.getEndOffset());
+            long[] prevSpan = SpanResolver.prevSpanFor(blocks, i);
+            prev = bookSourceRepository.readSpan(projectId, prevSpan[0], prevSpan[1]);
+        }
+        catch (IOException e)
+        {
+            failChunk(blocks, i, "readSpan failed: " + e.getMessage());
+            return;
+        }
 
         chunkStartMillis = SystemClock.elapsedRealtime();
         currentlyProcessing.postValue(i);
@@ -317,7 +368,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                 if (stopped) { return; }
 
                 // Step 2: context-aware cast update.
-                gptApiRepository.updateCast(prev, block.getText(), currentRoster, tag, new ApiResponseListener()
+                gptApiRepository.updateCast(prev, blockText, currentRoster, tag, new ApiResponseListener()
                 {
                     @Override
                     public void OnResponse(@NonNull Call call, @NonNull Response response)
@@ -364,7 +415,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                                         if (stopped) { return; }
 
                                         // Step 5: attribute lines (no minting downstream).
-                                        gptApiRepository.getCompletion(block.getText(), nerRoster, prev, tag, new ApiResponseListener()
+                                        gptApiRepository.getCompletion(blockText, nerRoster, prev, tag, new ApiResponseListener()
                                         {
                                             @Override
                                             public void OnResponse(@NonNull Call call, @NonNull Response response)
@@ -587,7 +638,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         etaMillis.postValue(null);
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
 
-        processChunk(blocks, startIndex);
+        ensureSourceThenProcess(blocks, startIndex);
     }
 
     public void stopCharacterRequests()

@@ -21,6 +21,7 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptLanguageIdentification;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.DocumentImportRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
@@ -37,6 +38,7 @@ public class TextChunkingViewModel extends AndroidViewModel
     private final AudiobookRepository databaseRepository;
     private final TextFileRepository fileRepository;
     private final DocumentImportRepository documentImportRepository;
+    private final BookSourceRepository bookSourceRepository;
     // Written on the extraction executor thread, read on the OkHttp callback
     // thread (in OnLanguageResponse); volatile guarantees visibility across the
     // hand-off, matching the isCancelled convention used elsewhere.
@@ -85,6 +87,7 @@ public class TextChunkingViewModel extends AndroidViewModel
         databaseRepository = new AudiobookRepository(application);
         fileRepository = new TextFileRepository(application);
         documentImportRepository = new DocumentImportRepository(application);
+        bookSourceRepository = new BookSourceRepository(application);
 
         projID = proj_id;
         fileUri = Uri.parse(textFileUri);
@@ -194,12 +197,28 @@ public class TextChunkingViewModel extends AndroidViewModel
                             @Override
                             public void OnFileChunked(ArrayList<String> chunks)
                             {
-                                databaseRepository.insertTextBlocks(projID, chunks, new InsertedItemListener()
+                                // Source-of-truth cutover (Task 05): write the immutable
+                                // per-project source file (the byte-exact concatenation of
+                                // the emitted chunk strings) FIRST, then insert the blocks.
+                                // insertTextBlocks stamps each block's byte offsets from the
+                                // same chunk partition, so readSpan(start,end) returns exactly
+                                // the block text during processing. Inserting blocks inside the
+                                // writeSource callback guarantees the BookSource row exists
+                                // before the user can navigate to the processing screen.
+                                String fullSource = BookSourceRepository.concatSource(chunks);
+                                bookSourceRepository.writeSource(projID, fullSource, new InsertedItemListener()
                                 {
                                     @Override
-                                    public void onInsert(int itemId)
+                                    public void onInsert(int sourceId)
                                     {
-                                        areTextBlocksInserted = true;
+                                        databaseRepository.insertTextBlocks(projID, chunks, new InsertedItemListener()
+                                        {
+                                            @Override
+                                            public void onInsert(int itemId)
+                                            {
+                                                areTextBlocksInserted = true;
+                                            }
+                                        });
                                     }
                                 });
                             }
