@@ -105,11 +105,77 @@ public class MigrationTest {
         db.close();
     }
 
+    /**
+     * v7 -> v8 (soundscape task 11): additive soundscape engine tables. Creates the
+     * {@code ambienceAsset} (asset catalog; {@code project_id} NULLABLE = global bundled)
+     * and {@code sceneLayer} (per-scene mix rows) tables without destroying existing data.
+     * Validated against the auto-exported 8.json by
+     * {@link MigrationTestHelper#runMigrationsAndValidate}.
+     */
+    @Test
+    public void migrate7To8_addsAmbienceAssetAndSceneLayerTables() throws IOException {
+        // Create the DB at v7 (schema 7.json) and close it.
+        SupportSQLiteDatabase db = helper.createDatabase(TEST_DB, 7);
+        db.close();
+
+        // Run MIGRATION_7_8 and validate the resulting schema matches 8.json.
+        db = helper.runMigrationsAndValidate(
+                TEST_DB, 8, true, AudiobookProjectDatabase.MIGRATION_7_8);
+
+        // New tables exist.
+        assertTrue("ambienceAsset table should exist after migration",
+                tableExists(db, "ambienceAsset"));
+        assertTrue("sceneLayer table should exist after migration",
+                tableExists(db, "sceneLayer"));
+
+        // ambienceAsset has the catalog columns (project_id is the nullable global/per-project key).
+        Set<String> assetColumns = columnNames(db, "ambienceAsset");
+        assertTrue("ambienceAsset.project_id should exist", assetColumns.contains("project_id"));
+        assertTrue("ambienceAsset.effect_key should exist", assetColumns.contains("effect_key"));
+        assertTrue("ambienceAsset.category should exist", assetColumns.contains("category"));
+        assertTrue("ambienceAsset.intensity_level should exist", assetColumns.contains("intensity_level"));
+        assertTrue("ambienceAsset.file_path should exist", assetColumns.contains("file_path"));
+        assertTrue("ambienceAsset.valence should exist", assetColumns.contains("valence"));
+        assertTrue("ambienceAsset.arousal should exist", assetColumns.contains("arousal"));
+        assertTrue("ambienceAsset.source should exist", assetColumns.contains("source"));
+        assertTrue("ambienceAsset.license should exist", assetColumns.contains("license"));
+        assertTrue("ambienceAsset.provenance should exist", assetColumns.contains("provenance"));
+
+        // ambienceAsset.project_id must be NULLABLE (notnull == 0).
+        assertTrue("ambienceAsset.project_id should be nullable",
+                isColumnNullable(db, "ambienceAsset", "project_id"));
+
+        // sceneLayer has the mix columns.
+        Set<String> layerColumns = columnNames(db, "sceneLayer");
+        assertTrue("sceneLayer.scene_id should exist", layerColumns.contains("scene_id"));
+        assertTrue("sceneLayer.asset_id should exist", layerColumns.contains("asset_id"));
+        assertTrue("sceneLayer.role should exist", layerColumns.contains("role"));
+        assertTrue("sceneLayer.volume should exist", layerColumns.contains("volume"));
+        assertTrue("sceneLayer.oneshot_frequency_per_min should exist",
+                layerColumns.contains("oneshot_frequency_per_min"));
+        assertTrue("sceneLayer.seed should exist", layerColumns.contains("seed"));
+
+        db.close();
+    }
+
     private static boolean tableExists(SupportSQLiteDatabase db, String tableName) {
         try (Cursor cursor = db.query(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='" + tableName + "'")) {
             return cursor.getCount() > 0;
         }
+    }
+
+    private static boolean isColumnNullable(SupportSQLiteDatabase db, String tableName, String column) {
+        try (Cursor cursor = db.query("PRAGMA table_info(" + tableName + ")")) {
+            int nameIndex = cursor.getColumnIndex("name");
+            int notNullIndex = cursor.getColumnIndex("notnull");
+            while (cursor.moveToNext()) {
+                if (column.equals(cursor.getString(nameIndex))) {
+                    return cursor.getInt(notNullIndex) == 0;
+                }
+            }
+        }
+        return false;
     }
 
     private static Set<String> columnNames(SupportSQLiteDatabase db, String tableName) {

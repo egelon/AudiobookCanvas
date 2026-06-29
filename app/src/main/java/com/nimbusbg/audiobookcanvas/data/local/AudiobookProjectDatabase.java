@@ -16,6 +16,8 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithTextBlocksDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.BookSourceDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SceneDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.SceneLayerDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -27,6 +29,8 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.EditHistory;
 import com.nimbusbg.audiobookcanvas.data.local.entities.MusicTrack;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SceneCharacterCrossRef;
+import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
+import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
@@ -48,8 +52,10 @@ import java.util.concurrent.Executors;
         TextBlock.class,
         BookSource.class,
         Scene.class,
-        SceneCharacterCrossRef.class
-}, version = 7, exportSchema = true)
+        SceneCharacterCrossRef.class,
+        AmbienceAsset.class,
+        SceneLayer.class
+}, version = 8, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -156,12 +162,52 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v7 -> v8: additive soundscape engine tables (soundscape Phase C, task 11).
+    // New ambienceAsset (asset catalog; project_id NULLABLE = global bundled) + sceneLayer
+    // (per-scene mix rows) tables. Existing v7 projects MUST survive: explicit CREATE, not
+    // the destructive fallback.
+    static final Migration MIGRATION_7_8 = new Migration(7, 8)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("CREATE TABLE IF NOT EXISTS ambienceAsset ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                    + "project_id INTEGER, "
+                    + "effect_key TEXT NOT NULL, "
+                    + "category TEXT NOT NULL, "
+                    + "intensity_level INTEGER NOT NULL DEFAULT 1, "
+                    + "file_path TEXT NOT NULL, "
+                    + "valence REAL NOT NULL DEFAULT 0, "
+                    + "arousal REAL NOT NULL DEFAULT 0, "
+                    + "source TEXT NOT NULL DEFAULT 'BUNDLED', "
+                    + "license TEXT, "
+                    + "provenance TEXT, "
+                    + "FOREIGN KEY(project_id) REFERENCES audiobookProject(id) ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_ambienceAsset_project_id ON ambienceAsset(project_id)");
+            database.execSQL("CREATE TABLE IF NOT EXISTS sceneLayer ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                    + "scene_id INTEGER NOT NULL, "
+                    + "asset_id INTEGER NOT NULL, "
+                    + "role TEXT NOT NULL, "
+                    + "volume INTEGER NOT NULL DEFAULT 15, "
+                    + "oneshot_frequency_per_min INTEGER, "
+                    + "seed INTEGER NOT NULL DEFAULT 0, "
+                    + "FOREIGN KEY(scene_id) REFERENCES scene(id) ON DELETE CASCADE, "
+                    + "FOREIGN KEY(asset_id) REFERENCES ambienceAsset(id) ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_sceneLayer_scene_id ON sceneLayer(scene_id)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_sceneLayer_asset_id ON sceneLayer(asset_id)");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
     public abstract CharacterAliasDao characterAliasDao();
     public abstract BookSourceDao bookSourceDao();
     public abstract SceneDao sceneDao();
+    public abstract AmbienceAssetDao ambienceAssetDao();
+    public abstract SceneLayerDao sceneLayerDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
@@ -169,7 +215,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();
