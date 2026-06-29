@@ -1224,3 +1224,71 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (selector 11/11 green, no
   regressions). No build.gradle changes. Source touched: new
   `data/analysis/SoundscapeSelector` (+ its test) + index.md, handoff.md.
+
+### Task 14 — One-shot scheduler (deterministic) — Closed
+- **Outcome:** New pure helper `data/analysis/OneShotScheduler.java` (NO Android/Room/
+  IO — fully unit-testable). Turns a scene window + one-shot frequency + seed into the
+  exact firing times (µs), DETERMINISTICALLY (same inputs → identical `long[]`), so a
+  baked render is reproducible. Public API:
+  - `static long[] schedule(long startUs, long endUs, double frequencyPerMin, long seed)`
+    — the firing times in `[startUs, endUs)`, strictly increasing, each pair ≥ `MIN_GAP_US`
+    apart, none within `TAIL_MARGIN_US` of `endUs`.
+  - `static int[] pickSampleVariants(int variantCount, int eventCount, long seed)` —
+    deterministic per-event variant choice, each in `[0, variantCount)`; empty when
+    either count ≤ 0.
+- **RECORDED CONSTANTS (Task 16's timeline/mixer expectations MUST match these):**
+  - `MIN_GAP_US = 1_500_000` (**1.5 s** minimum spacing between consecutive one-shots).
+  - `TAIL_MARGIN_US = 500_000` (**0.5 s** reserved at the end of the window — no event
+    is placed in the final 0.5 s so each one-shot has room to play out).
+  - Both are `public static final` on `OneShotScheduler` — read them, don't re-hardcode.
+- **COUNT BAND (so Task 16's assertions line up):** expected count =
+  `round(frequencyPerMin * durationMinutes)` over the FULL `[start,end)` window. For the
+  canonical case **60 s @ 6/min → expected 6, realised count lands in [4, 8]** (verified
+  across seeds 1..50). General rule: for a window comfortably longer than `MIN_GAP_US`
+  the realised count ≈ the expected count (stratified sampling rarely drops any); for a
+  tight window the count is bounded above by `span / MIN_GAP_US` (where
+  `span = (endUs - TAIL_MARGIN_US) - startUs`).
+- **ALGORITHM (why the band is tight & robust):** seeded `java.util.Random(seed)` (NOT
+  `Math.random()`, which is banned). `targetCount` equal-width strata across the usable
+  span `[startUs, endUs - TAIL_MARGIN_US)`; ONE `random.nextDouble()` point per stratum
+  (stratified sampling keeps points spread out → strictly increasing before filtering,
+  variance much lower than pure-uniform). Then a greedy min-gap filter drops any point
+  closer than `MIN_GAP_US` to the last kept one — this simultaneously (a) enforces the
+  ≥ MIN_GAP gap, (b) guarantees STRICT increase (equal/too-close dropped), and (c)
+  bounds the count for tight windows.
+- **DEGENERATE HANDLING (all return empty / ≤1):** `frequencyPerMin ≤ 0` → empty;
+  empty/inverted window (`endUs ≤ startUs`) → empty; usable span ≤ 0 after tail margin →
+  empty; `round(freq*durMin) == 0` → empty; window shorter than `MIN_GAP_US` → ≤ 1 event
+  (greedy filter keeps at most the first). `pickSampleVariants` with any non-positive
+  count → empty.
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric). RED confirmed via 18
+  "cannot find symbol OneShotScheduler" compile errors before the prod class existed;
+  minimal GREEN passed first run. Stratified sampling chosen over pure-uniform precisely
+  so the count band holds across ARBITRARY seeds (tested 1..50, not just a hand-picked
+  few) without widening the band.
+- **Gotchas for later tasks (15/16):**
+  - `schedule` reserves `TAIL_MARGIN_US` at the END only — the FIRST event can be at/near
+    `startUs`. If Task 15/16 wants a lead-in margin too, layer it on (don't assume one).
+  - Events are absolute µs in the SAME timebase you pass in. Task 15 maps a scene's byte
+    sub-range → `[startUs, endUs]`; feed that window straight into `schedule`.
+  - `seed` is the per-layer `SceneLayer.seed` (Task 11, default 0); `frequencyPerMin` is
+    `SceneLayer.oneshot_frequency_per_min` (Task 13 sets it = 2×intensityLevel → 2/4/6/8).
+    So a level-3 scene (6/min) over a 60 s window is the canonical 6-event case above.
+  - `pickSampleVariants` is OPTIONAL/independent — call it with `schedule(...).length` and
+    the layer's seed to pick which sample fires each time; it uses a fresh `Random(seed)`
+    (NOT the same stream as `schedule`), so variant choice is independent of placement.
+- **Follow-ups discovered (not done):** None. The scheduler is self-contained pure logic;
+  Task 16 wires it (window from Task 15, freq/seed from the persisted `SceneLayer`).
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/analysis/OneShotSchedulerTest.java`
+  — **pure JVM unit** (9 tests: determinism; different-seed→different placement; count band
+  [4,8] for 60s@6/min over seeds 1..50; in-range+strictly-increasing+min-gap over seeds
+  1..50 on a 2-min window; zero-freq→empty; negative-freq→empty; empty/inverted window→
+  empty; window<min-gap→≤1 event; pickSampleVariants determinism+range; pickSampleVariants
+  degenerate→empty). Run with `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew
+  :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.data.analysis.OneShotSchedulerTest --console=plain`. All GREEN.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (no regressions). No build.gradle
+  changes. Source touched: new `data/analysis/OneShotScheduler` (+ its test) + index.md,
+  handoff.md.
