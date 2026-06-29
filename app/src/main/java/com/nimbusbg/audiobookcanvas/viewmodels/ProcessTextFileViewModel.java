@@ -37,6 +37,7 @@ import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
+import com.nimbusbg.audiobookcanvas.services.ProcessingController;
 import com.nimbusbg.audiobookcanvas.services.ProcessingService;
 
 import androidx.core.content.ContextCompat;
@@ -84,6 +85,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // scene spanning chunks becomes one Scene. Advanced ONLY when a chunk succeeds, so a chunk
     // retry re-uses the same carried-over open scene.
     private LlmSceneAnalyzer.OpenScene openScene = null;
+
+    // Stable handler instance so the notification's Stop action can stop this driver
+    // (registered with ProcessingController on start, cleared on teardown).
+    private final Runnable stopHandler = this::stopCharacterRequests;
 
     private ArrayList<String> textChunks;
     private boolean isProcessingStarted;
@@ -356,6 +361,18 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             return;
         }
 
+        // Never re-process a chunk that already finished. The resume index only skips the
+        // LEADING run of done blocks; this also skips any later already-done block (states
+        // are the run-start snapshot), so non-contiguous completions are never redone.
+        if (blocks.get(i).getState() == BlockState.NOT_REVIEWED
+                || blocks.get(i).getState() == BlockState.REVIEWED)
+        {
+            progress.postValue(new int[]{i + 1, totalChunks});
+            updateProcessingNotification(i + 1, Math.min(i + 2, totalChunks));
+            processChunk(blocks, i + 1);
+            return;
+        }
+
         final TextBlock block = blocks.get(i);
         final String tag = "TAG_" + block.getId();
 
@@ -385,6 +402,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         chunkStartMillis = SystemClock.elapsedRealtime();
         currentlyProcessing.postValue(i);
+        // Live notification: bar at completed count (i), text "Processing chunk i+1 of M".
+        updateProcessingNotification(i, i + 1);
         setTextBlockStateById(block.getId(), BlockState.WAITING_RESPONSE);
 
         // Step 1: current cast roster ("name | gender | age", Narrator excluded).
@@ -632,7 +651,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         final int processedCount = i + 1;
         attemptsMade = 0;
         progress.postValue(new int[]{processedCount, totalChunks});
-        updateProcessingNotification(processedCount);
+        updateProcessingNotification(processedCount, Math.min(processedCount + 1, totalChunks));
         postEta(processedCount);
 
         processChunk(blocks, i + 1);
@@ -819,6 +838,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     {
         try
         {
+            // Let the notification's Stop action reach this driver.
+            ProcessingController.setStopHandler(stopHandler);
             ContextCompat.startForegroundService(
                     getApplication(), ProcessingService.startIntent(getApplication(), totalChunks));
         }
@@ -828,13 +849,16 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         }
     }
 
-    /** Refresh the ongoing notification's N/M progress. Safe no-op if the service isn't up. */
-    private void updateProcessingNotification(int processedCount)
+    /**
+     * Refresh the ongoing notification: progress bar at {@code completed}/total, text
+     * "Processing chunk {currentOneBased} of total". Safe no-op if the service isn't up.
+     */
+    private void updateProcessingNotification(int completed, int currentOneBased)
     {
         try
         {
-            getApplication().startService(
-                    ProcessingService.updateIntent(getApplication(), processedCount, totalChunks));
+            getApplication().startService(ProcessingService.updateIntent(
+                    getApplication(), completed, totalChunks, currentOneBased));
         }
         catch (Exception e)
         {
@@ -871,5 +895,6 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         gptApiRepository.stopQueuedRequests();
         backoffExecutor.shutdownNow();
         stopProcessingService();
+        ProcessingController.clearStopHandler(stopHandler);
     }
 }

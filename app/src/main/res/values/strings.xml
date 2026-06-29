@@ -171,5 +171,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="processing_notification_channel_desc">Keeps text processing running while the screen is off.</string>
     <string name="processing_notification_title">Preparing your audiobook</string>
     <string name="processing_notification_progress">%1$d / %2$d chunks processed</string>
+    <string name="processing_notification_chunk">Processing chunk %1$d of %2$d</string>
     <string name="processing_notification_preparing">Preparing…</string>
+    <string name="processing_notification_stop">Stop</string>
 </resources>

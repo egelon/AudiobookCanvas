@@ -42,9 +42,12 @@ public class ProcessingService extends Service {
     public static final String ACTION_START = "com.nimbusbg.audiobookcanvas.action.PROC_START";
     public static final String ACTION_UPDATE = "com.nimbusbg.audiobookcanvas.action.PROC_UPDATE";
     public static final String ACTION_STOP = "com.nimbusbg.audiobookcanvas.action.PROC_STOP";
+    // User tapped "Stop" on the notification — stop the DRIVER (via ProcessingController) too.
+    public static final String ACTION_STOP_PROCESSING = "com.nimbusbg.audiobookcanvas.action.PROC_STOP_USER";
 
     private static final String EXTRA_PROCESSED = "processed";
     private static final String EXTRA_TOTAL = "total";
+    private static final String EXTRA_CURRENT = "current";
 
     private static final String CHANNEL_ID = "audiobook_processing";
     private static final int NOTIF_ID = 1001;
@@ -60,11 +63,12 @@ public class ProcessingService extends Service {
                 .putExtra(EXTRA_TOTAL, total);
     }
 
-    public static Intent updateIntent(Context ctx, int processed, int total) {
+    public static Intent updateIntent(Context ctx, int processed, int total, int current) {
         return new Intent(ctx, ProcessingService.class)
                 .setAction(ACTION_UPDATE)
                 .putExtra(EXTRA_PROCESSED, processed)
-                .putExtra(EXTRA_TOTAL, total);
+                .putExtra(EXTRA_TOTAL, total)
+                .putExtra(EXTRA_CURRENT, current);
     }
 
     public static Intent stopIntent(Context ctx) {
@@ -88,12 +92,22 @@ public class ProcessingService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (ACTION_STOP_PROCESSING.equals(action)) {
+            // Stop the actual processing driver, then tear the service down.
+            ProcessingController.requestStop();
+            releaseWakeLock();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         int total = intent != null ? intent.getIntExtra(EXTRA_TOTAL, 0) : 0;
         int processed = intent != null ? intent.getIntExtra(EXTRA_PROCESSED, 0) : 0;
+        int current = intent != null ? intent.getIntExtra(EXTRA_CURRENT, 0) : 0;
 
         acquireWakeLock();
         // startForeground is idempotent — calling it again simply refreshes the notification.
-        startForeground(NOTIF_ID, buildNotification(processed, total));
+        startForeground(NOTIF_ID, buildNotification(processed, total, current));
         return START_NOT_STICKY;
     }
 
@@ -146,7 +160,7 @@ public class ProcessingService extends Service {
         nm.createNotificationChannel(channel);
     }
 
-    private Notification buildNotification(int processed, int total) {
+    private Notification buildNotification(int processed, int total, int current) {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             piFlags |= PendingIntent.FLAG_IMMUTABLE;
@@ -156,9 +170,20 @@ public class ProcessingService extends Service {
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 piFlags);
 
-        String text = total > 0
-                ? getString(R.string.processing_notification_progress, processed, total)
-                : getString(R.string.processing_notification_preparing);
+        // "Stop" action — routes to ACTION_STOP_PROCESSING so the driver is stopped too.
+        PendingIntent stopIntent = PendingIntent.getService(
+                this, 1,
+                new Intent(this, ProcessingService.class).setAction(ACTION_STOP_PROCESSING),
+                piFlags);
+
+        String text;
+        if (total > 0 && current > 0) {
+            text = getString(R.string.processing_notification_chunk, current, total);
+        } else if (total > 0) {
+            text = getString(R.string.processing_notification_progress, processed, total);
+        } else {
+            text = getString(R.string.processing_notification_preparing);
+        }
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.processing_notification_title))
@@ -167,7 +192,8 @@ public class ProcessingService extends Service {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(contentIntent)
-                .setPriority(NotificationCompat.PRIORITY_LOW);
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .addAction(0, getString(R.string.processing_notification_stop), stopIntent);
 
         if (total > 0) {
             b.setProgress(total, Math.min(processed, total), false);
