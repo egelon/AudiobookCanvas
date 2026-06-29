@@ -102,6 +102,13 @@ public class TextPreparationFragment extends Fragment
     {
         super.onViewCreated(view, savedInstanceState);
 
+        // The processing pass is a long chain of network calls on background executors.
+        // If the screen locks, Android Doze cuts the radio/DNS and suspends the work
+        // (seen as "Unable to resolve host"). Keep the screen on while this screen is
+        // shown so an unattended run completes. (A foreground service is the proper fix
+        // for running with the screen actually off.)
+        view.setKeepScreenOn(true);
+
         appActivityContext = this.getActivity();
 
         processTextFileViewModel = new ViewModelProvider(NavHostFragment.findNavController(this).getViewModelStoreOwner(R.id.nav_graph), new ProcessTextFileViewModelFactory(requireActivity().getApplication(), projectId)).get(ProcessTextFileViewModel.class);
