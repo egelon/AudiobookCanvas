@@ -84,4 +84,12 @@
     <color name="voice_male_background">#336366F1</color>      <!-- indigo  ~20% -->
     <color name="voice_female_background">#33EC4899</color>    <!-- pink    ~20% -->
     <color name="voice_general_background">#3314B8A6</color>   <!-- teal    ~20% -->
+
+    <!-- ============================================================
+         Character role chip tints — translucent (read on both themes),
+         mirroring the voice chip pattern above.
+         ============================================================ -->
+    <color name="role_protagonist_background">#331FA463</color> <!-- green  ~20% -->
+    <color name="role_villain_background">#33E0413E</color>     <!-- red    ~20% -->
+    <color name="role_background_background">#338A8CA6</color>  <!-- grey   ~20% -->
 </resources>
