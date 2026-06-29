@@ -517,52 +517,86 @@ public class AudiobookRepository
                     for (CastOp op : ops)
                     {
                         if (op == null) { continue; }
-                        switch (op.kind)
+                        // Isolate each op: a single failing cast op (e.g. an INSERT that
+                        // collides with a tombstoned same-name row on the unique
+                        // (name, project_id) index) must NOT abort the whole cast update
+                        // and fail the chunk into an expensive full retry. Log + skip it;
+                        // NER still attributes against the existing roster.
+                        try
                         {
-                            case INSERT:
+                            switch (op.kind)
                             {
-                                StoryCharacter created = new StoryCharacter(
-                                        op.name, op.gender, voiceProvider.nextVoiceName(), projectId);
-                                created.setAge(op.age);
-                                projectWithTextBlocksDao.insertCharacter(created);
-                                events.add(CastChangeEvent.added(op.name));
-                                break;
-                            }
-                            case MERGE:
-                            {
-                                projectWithTextBlocksDao.applyMergeTransaction(
-                                        projectId, op.survivorId, op.survivorName,
-                                        op.loserId, op.loserName);
-                                events.add(CastChangeEvent.merged(op.loserName, op.survivorName));
-                                break;
-                            }
-                            case RENAME:
-                            {
-                                projectWithTextBlocksDao.renameCharacterInProject(
-                                        projectId, op.characterId, op.fromName, op.toName);
-                                events.add(CastChangeEvent.renamed(op.fromName, op.toName));
-                                break;
-                            }
-                            case SET_ATTRS:
-                            {
-                                if (op.gender != null)
+                                case INSERT:
                                 {
-                                    projectWithTextBlocksDao.updateCharacterGender(op.characterId, op.gender);
+                                    StoryCharacter created = new StoryCharacter(
+                                            op.name, op.gender, voiceProvider.nextVoiceName(), projectId);
+                                    created.setAge(op.age);
+                                    // Revive a previously-merged (tombstoned) same-name row instead of
+                                    // inserting a duplicate that would trip the unique index.
+                                    StoryCharacter existing =
+                                            projectWithTextBlocksDao.getCharacterByNameAndProject(projectId, op.name);
+                                    if (existing != null)
+                                    {
+                                        // A tombstoned (previously-merged) row owns this name on the
+                                        // unique index — revive it instead of inserting a duplicate.
+                                        projectWithTextBlocksDao.reviveCharacter(existing.getId());
+                                        if (op.gender != null)
+                                        {
+                                            projectWithTextBlocksDao.updateCharacterGender(existing.getId(), op.gender);
+                                        }
+                                        if (op.age != null)
+                                        {
+                                            projectWithTextBlocksDao.updateCharacterAge(existing.getId(), op.age);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        projectWithTextBlocksDao.insertCharacter(created);
+                                    }
+                                    events.add(CastChangeEvent.added(op.name));
+                                    break;
                                 }
-                                if (op.age != null)
+                                case MERGE:
                                 {
-                                    projectWithTextBlocksDao.updateCharacterAge(op.characterId, op.age);
+                                    projectWithTextBlocksDao.applyMergeTransaction(
+                                            projectId, op.survivorId, op.survivorName,
+                                            op.loserId, op.loserName);
+                                    events.add(CastChangeEvent.merged(op.loserName, op.survivorName));
+                                    break;
                                 }
-                                if (op.gender != null)
+                                case RENAME:
                                 {
-                                    StoryCharacter c = projectWithTextBlocksDao.getCharacterById(op.characterId);
-                                    String name = (c != null) ? c.getName() : op.name;
-                                    events.add(CastChangeEvent.genderSet(name, op.gender));
+                                    projectWithTextBlocksDao.renameCharacterInProject(
+                                            projectId, op.characterId, op.fromName, op.toName);
+                                    events.add(CastChangeEvent.renamed(op.fromName, op.toName));
+                                    break;
                                 }
-                                break;
+                                case SET_ATTRS:
+                                {
+                                    if (op.gender != null)
+                                    {
+                                        projectWithTextBlocksDao.updateCharacterGender(op.characterId, op.gender);
+                                    }
+                                    if (op.age != null)
+                                    {
+                                        projectWithTextBlocksDao.updateCharacterAge(op.characterId, op.age);
+                                    }
+                                    if (op.gender != null)
+                                    {
+                                        StoryCharacter c = projectWithTextBlocksDao.getCharacterById(op.characterId);
+                                        String name = (c != null) ? c.getName() : op.name;
+                                        events.add(CastChangeEvent.genderSet(name, op.gender));
+                                    }
+                                    break;
+                                }
+                                default:
+                                    break;
                             }
-                            default:
-                                break;
+                        }
+                        catch (Exception opEx)
+                        {
+                            android.util.Log.w("AudiobookRepository",
+                                    "cast op " + op.kind + " skipped: " + opEx.getMessage());
                         }
                     }
                 }

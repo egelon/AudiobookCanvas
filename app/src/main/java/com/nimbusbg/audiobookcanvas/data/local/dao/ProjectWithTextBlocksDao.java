@@ -74,6 +74,11 @@ public interface ProjectWithTextBlocksDao
     @Query("SELECT * FROM storyCharacter WHERE project_id = :projectId AND merged_into_id IS NULL ORDER BY id ASC")
     List<StoryCharacter> getActiveCharactersForProjectSync(int projectId);
 
+    /** Un-tombstone a character (clears merged_into_id) so a re-introduced name reuses its row
+     *  instead of tripping the unique (name, project_id) index with a duplicate insert. */
+    @Query("UPDATE storyCharacter SET merged_into_id = NULL WHERE id = :id")
+    void reviveCharacter(int id);
+
     // ---- low-level queries composed by the transactions below ----
 
     @Query("SELECT id FROM characterLine " +
