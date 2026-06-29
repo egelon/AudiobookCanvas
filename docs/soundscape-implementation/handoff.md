@@ -1123,3 +1123,104 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `data/repository/AmbienceLibraryRepository`, `app/src/main/assets/ambience/manifest.json`,
   `docs/soundscape-implementation/AMBIENCE_MANIFEST.md`, + the new unit test, index.md,
   handoff.md.
+
+### Task 13 — Scene→layer selection + atmosphere dedup — Closed
+- **Outcome:** New pure decision class `data/analysis/SoundscapeSelector.java` (NO
+  Android/Room/IO — fully unit-testable). One entry point:
+  `static List<SceneLayerSpec> selectLayers(SceneMood scene, List<AmbienceAsset>
+  catalog)`. Maps a scene's mood+setting onto the bundled/generated `AmbienceAsset`
+  catalog → a BED (always, if any bed exists) plus 0–2 ONESHOTs. The two value
+  types are PUBLIC STATIC NESTED classes of `SoundscapeSelector` (kept in the one
+  in-scope file): `SoundscapeSelector.SceneMood` and
+  `SoundscapeSelector.SceneLayerSpec`. It does NOT touch the DB — Task 16's mixer/
+  a future wiring task feeds it `AmbienceAssetDao.findByEffectAndLevel`/`getBundled`
+  results and persists the chosen layers via `SceneLayerDao` (Task 11).
+- **SceneMood shape (selection INPUT):** `{double valence, double arousal,
+  int intensityLevel(1..4), String settingEffectKey(nullable), String
+  primaryAtmosphere(nullable), String secondaryAtmosphere(nullable)}` — exactly the
+  task spec. Construct from a persisted `Scene`: V-A from `valence`/`arousal`,
+  `intensityLevel` from `intensity_level`, `settingEffectKey` from the analyzer
+  setting hint (Scene `description` carries it on the on-device path; nullable),
+  `primary/secondaryAtmosphere` from the `primary_atmosphere`/`secondary_atmosphere`
+  columns (the exact `MoodVocabulary` family names).
+- **SceneLayerSpec shape (selection OUTPUT — Task 16's mixer consumes this):**
+  `{int assetId, String role, int volume, Integer oneshotFrequencyPerMin}` with
+  getters `getAssetId()/getRole()/getVolume()/getOneshotFrequencyPerMin()`.
+  `role` is the literal `"BED"` or `"ONESHOT"` (matches `AmbienceAsset.category` /
+  `SceneLayer.role`). `oneshotFrequencyPerMin` is `null` for the BED spec and set
+  for ONESHOTs. The returned list is BED first (when present), then the one-shots.
+  Maps 1:1 onto a `SceneLayer` row (`asset_id`, `role`, `volume`,
+  `oneshot_frequency_per_min`); `seed` is NOT chosen here (Task 14's scheduler).
+- **VOLUME DEFAULTS (recorded constants in `SoundscapeSelector`):**
+  `BED_VOLUME = 15`, `ONESHOT_VOLUME = 25` (one-shots intentionally louder than the
+  low bed). Both pushed through `clampVolume` → 0..100. (Note `SceneLayer.volume`
+  defaults to 15 in the v8 schema — the bed default matches.)
+- **INTENSITY → ONE-SHOT FREQUENCY SCALING (recorded):**
+  `oneshotFrequencyPerMin = ONESHOT_FREQ_PER_LEVEL * intensityLevel` with
+  `ONESHOT_FREQ_PER_LEVEL = 2`, so levels 1..4 → 2, 4, 6, 8 per minute (higher
+  intensity → more frequent). `intensityLevel < 1` is floored to 1.
+- **BED SELECTION ALGORITHM:** (1) target `effect_key` = the scene's
+  `settingEffectKey` IFF non-empty AND at least one BED asset has that key;
+  otherwise the `effect_key` of the BED asset NEAREST in V-A space (squared
+  Euclidean over the ASSET's stored `valence`/`arousal` vs the scene's — Task 12
+  gave mood-family beds the exact `MoodVocabulary` anchors as V-A, so this matches
+  `anchorOf`). (2) Within that key, pick the variant at the scene's
+  `intensityLevel`; if that exact level is missing, the NEAREST available level
+  (`min |level - target|`, tie → LOWER level), never null. So `settingEffectKey`
+  ALWAYS wins over a V-A-closer atmosphere when a matching bed exists (task RED #2),
+  and a missing exact intensity always falls back, never null (task RED #5).
+- **ONE-SHOT SELECTION ALGORITHM:** candidate keys in preference order
+  `[settingEffectKey, primaryAtmosphere, secondaryAtmosphere]`, de-duplicated
+  (a `LinkedHashSet`), skipping null/empty. For each key with ≥1 ONESHOT asset,
+  take its nearest-intensity variant; stop at `MAX_ONESHOTS = 2`. So 0–2 one-shots,
+  each a DISTINCT effect key.
+- **DETERMINISM / IMPLICIT DEDUP (load-bearing, the task's core invariant):**
+  selection depends ONLY on `(effect_key, intensity_level)` + stable tie-breaks,
+  NOT on catalog ordering. Tie-breaks: V-A distance ties → LOWEST asset id;
+  intensity-distance ties → LOWER level then LOWEST id; nearest-variant id ties →
+  LOWEST id. Therefore two `SceneMood`s with the same atmosphere+intensity over the
+  same catalog return the SAME `assetId`(s) (task RED #4) → callers reuse the asset
+  across scenes; no separate de-dup pass is needed. This is documented in the class
+  Javadoc.
+- **TOTALITY:** returns an empty list (never null) when `scene`/`catalog` is null or
+  the catalog has NO BED asset; otherwise always returns at least the BED. One-shots
+  are best-effort (0 if none match).
+- **What worked:** Pure-JVM JUnit per handoff §3 (no Robolectric). RED confirmed via
+  69 compile errors ("cannot find symbol SoundscapeSelector/SceneMood/SceneLayerSpec")
+  before the prod class existed; minimal GREEN passed first run (11/11). Tests build
+  the catalog with `AmbienceAsset(... )` + `setId(...)` so asset ids are assertable.
+- **Problems & resolutions:** None. Confirmed `AmbienceAsset.category` values are the
+  literal `"BED"|"ONESHOT"|"MUSIC"` (Task 11) — selection filters on `"BED"`/`"ONESHOT"`
+  and ignores `"MUSIC"` (musical-world beds are out of scope here).
+- **Gotchas for later tasks (14/16/17):**
+  - The selector reads `AmbienceAsset.valence/arousal` for V-A nearest-match — these
+    are placeholder V-A for setting beds and exact `MoodVocabulary` anchors for
+    mood-family beds (Task 12). If a project mixes `analysis_source` scenes or the
+    catalog lacks a setting/family bed, the V-A fallback still picks SOMETHING (the
+    nearest bed), so selection never fails for a non-empty bed catalog.
+  - `oneshotFrequencyPerMin` is per-MINUTE; Task 14's scheduler turns it (+ `seed` +
+    scene duration) into concrete placement times. The selector does NOT choose `seed`.
+  - Distances are RAW/unnormalized (valence range 2, arousal range 1) — same caveat
+    as `MoodVocabulary` (Task 06). Fine here because the setting hint dominates bed
+    choice and one-shots match by exact effect key; V-A is only the no-hint fallback.
+  - `SceneMood`/`SceneLayerSpec` are nested in `SoundscapeSelector`; import as
+    `SoundscapeSelector.SceneMood` / `SoundscapeSelector.SceneLayerSpec`.
+- **Follow-ups discovered (not done):** (1) No ViewModel/repository wires
+  `selectLayers` yet — a wiring task must query the catalog
+  (`findByEffectAndLevel`/`getBundled`), build `SceneMood` from a `Scene` row, call
+  the selector, and persist `SceneLayer` rows (Task 16 territory). (2) MUSIC-category
+  assets / `musical_world` beds are NOT selected here (separate concern). (3) No
+  cross-`analysis_source` scene de-dup (inherited from Task 10's gotcha).
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/analysis/SoundscapeSelectorTest.java`
+  — **pure JVM unit** (11 tests: the 5 task RED cases — intensity→bed level,
+  setting-hint-wins-over-VA, no-hint→nearest-VA, determinism/dedup, missing-intensity
+  →nearest-level — plus intensity→frequency scaling, ≤2 one-shots, volume clamp +
+  bed<oneshot, empty-catalog→empty list, bed has null frequency). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelectorTest --console=plain`.
+  All 11 GREEN.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (selector 11/11 green, no
+  regressions). No build.gradle changes. Source touched: new
+  `data/analysis/SoundscapeSelector` (+ its test) + index.md, handoff.md.
