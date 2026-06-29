@@ -45,4 +45,4 @@ Red→green→refactor TDD breakdown of
 
 | # | Task | Summary | Depends on | State |
 |---|------|---------|-----------|-------|
-| 17 | [ElevenLabs generation + dedup cache](task-17-elevenlabs-generation.md) | ElevenLabs SFX/Music client + generation job; dedup by (atmosphere,level) per book; cache as `AmbienceAsset`. | 11,13 | Open |
+| 17 | [ElevenLabs generation + dedup cache](task-17-elevenlabs-generation.md) | ElevenLabs SFX/Music client + generation job; dedup by (atmosphere,level) per book; cache as `AmbienceAsset`. | 11,13 | Closed |

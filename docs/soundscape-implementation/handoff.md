@@ -1504,3 +1504,112 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   `viewmodels/CharacterLinesViewModel` (rewired `addBackgroundMusic`, removed `enchanted_duel`),
   `res/xml/root_preferences.xml`, `res/values/strings.xml`; + index.md, handoff.md.
   **Phase C complete.**
+
+### Task 17 — ElevenLabs generation + dedup cache (BYO-key) — Closed  (closes Phase D + the WHOLE effort)
+- **Outcome:** Users who supply their OWN ElevenLabs key can now GENERATE per-project
+  ambience instead of relying only on the bundled CC0 library. New surface:
+  - `data/network/ElevenSfxRequest.java` — body for `POST /v1/sound-generation`
+    (prompt-driven ambience/SFX). Gson fields: `text` (the prompt), `duration_seconds`
+    (double), `prompt_influence` (double, default 0.3).
+  - `data/network/ElevenMusicComposeRequest.java` — body for `POST /v1/music/compose`
+    (prompt-driven instrumental). Gson fields: `model_id` (default `"music_v1"`),
+    `prompt`, `music_length_ms` (long), `force_instrumental` (forced `true`).
+  - `data/repository/AmbienceGenerationRepository.java` — **pure core** `buildPrompt(...)`
+    + `shouldGenerate(...)` (no Android/IO/network) + thin async glue
+    `generateForAtmosphere(...)` (DB-executor background job: dedup → HTTP → file write →
+    `AmbienceAsset` insert). Also `hasApiKey()`, public endpoint/key constants.
+- **EXACT ENDPOINTS + PARAMS USED (record; mid-2026 SNAPSHOT — RE-VERIFY before
+  shipping):**
+  - SFX/ambience: `POST https://api.elevenlabs.io/v1/sound-generation`, body
+    `{text, duration_seconds, prompt_influence:0.3}`, ~$0.12/min. **This is the path the
+    glue actually calls** (`requestSfx`): returns audio bytes written to internal storage
+    as `.mp3`.
+  - Music: `POST https://api.elevenlabs.io/v1/music/compose`, body
+    `{model_id:"music_v1", prompt, music_length_ms, force_instrumental:true}`, ~$0.15/min.
+    POJO exists + is serialization-tested but is NOT wired into the glue yet (future:
+    route MUSIC-category beds here; SFX is used for ambience beds in v1).
+  - **Auth header is `xi-api-key: <key>`** (ElevenLabs convention) — NOT
+    `Authorization: Bearer` (that is OpenAI's). The glue builds its own `Request.Builder`
+    with `xi-api-key` over the SHARED `OkHttpSingleton.getGptApiClient()` rather than
+    `OkHttpSingleton.createRequest(...)` (which hardcodes Bearer). Key is read from
+    `SharedPreferences` under **`elevenlabs_API_key`** (constant
+    `AmbienceGenerationRepository.PREF_ELEVENLABS_API_KEY`), SEPARATE from
+    `openai_API_key`. No key in source (BYO-key).
+- **DEDUP KEY (the load-bearing decision):** `(project_id, effect_key, intensity_level)`
+  over **GENERATED** assets only. `shouldGenerate(existingAssets, effectKey, level)` →
+  `false` (REUSE, no API call) iff `existingAssets` already holds an asset with
+  `source == "GENERATED"` AND matching `effect_key` AND matching `intensity_level`;
+  `true` otherwise. A **BUNDLED** asset with the same `(effect, level)` does NOT suppress
+  generation (dedup is per-project generated only). Callers pass
+  `AmbienceAssetDao.getForProject(projectId)` as `existingAssets`, so each distinct
+  atmosphere/intensity generates once per book → ~10–20 generations per book.
+  `generateForAtmosphere` re-checks the same predicate inside its DB-executor runnable
+  and, on a dedup hit, reports the EXISTING asset id (no network).
+- **buildPrompt CONTRACT (pure):** `buildPrompt(genre, description, primaryAtmo,
+  secondaryAtmo, intensityLevel)` composes
+  `"<genre> instrumental ambience bed. Atmosphere: <primary>, <secondary>. Scene:
+  <description>. Intensity <level> of 4. Background music only, fully instrumental, no
+  vocals, no speech, seamless looping ambience."` — genre/description/atmosphere parts
+  are skipped when null/blank, intensity floored to 1, and the instrumental instruction
+  is ALWAYS appended (so a bed never carries vocals under narration). The genre is
+  carried verbatim so a "fantasy" genre yields a fantasy-flavored prompt and "sci-fi"
+  a sci-fi one (tests assert the genre substring is present and the other absent).
+- **GENERATED AmbienceAsset shape:** `project_id = projectId` (NEVER null — a null
+  project_id GENERATED row would wrongly appear in `getBundled()`, per Task 11's gotcha),
+  `category = "BED"`, `source = "GENERATED"`, `license = "BYO-key (user ElevenLabs
+  account)"`, `provenance = "elevenlabs:<endpoint> durationMs=<n> prompt=<prompt>"`
+  (stored for reproducibility + license records, per the task gotcha). V-A left 0/0 in
+  v1 (the dedup/selection key is `effect_key`+`intensity_level`, not V-A, for generated
+  assets). File at `<filesDir>/ambience_gen_<projectId>_<safeEffectKey>_<level>.mp3`.
+- **LICENSING GUARDRAILS HONORED (task requirement):** BYO-key only — the user's own
+  ElevenLabs account holds the commercial license. Did NOT use Suno/Udio (no official API
+  + litigation), MusicGen weights (CC-BY-NC), or AIVA (no output ownership). All three
+  source files carry a "RE-VERIFY endpoints/prices/terms before shipping (mid-2026
+  snapshot)" note in their Javadoc.
+- **What worked:** RED first — `AmbienceGenerationTest` failed with 15 "cannot find
+  symbol" compile errors (missing `AmbienceGenerationRepository` + the two request
+  POJOs) before the prod code existed; minimal GREEN passed first run (8/8). Pure-JVM
+  JUnit per handoff §3 — `buildPrompt`, `shouldGenerate`, and both POJOs' Gson
+  serialization are exercised with NO network/Context/Room. The HTTP call + file write +
+  Room insert are glue behind the compile gate only (a synchronous `client.newCall(...)
+  .execute()` on the DB write executor, mirroring `BookSourceRepository`'s executor
+  pattern).
+- **Problems & resolutions:** None. Confirmed the `AmbienceAsset` 10-arg constructor
+  signature `(Integer projectId, String effectKey, String category, int intensityLevel,
+  String filePath, double valence, double arousal, String source, String license, String
+  provenance)` (Task 11) and used it for both the GENERATED insert and the test fixtures.
+- **Gotchas for later work:**
+  - `generateForAtmosphere` is fire-and-forget on `databaseWriteExecutor` and takes
+    ~30–60 s (latency note) — callers MUST keep falling back to the bundled bed (Task
+    13/16 selection) while a generation is in flight or has failed; do NOT block playback.
+    No ViewModel wires this yet (it is the BYO-key generation entry point; a future
+    Settings/soundscape-UI task should trigger it, e.g. pre-generate a book's distinct
+    atmospheres after scene analysis, then re-run selection so the mixer picks the
+    GENERATED asset via `findByEffectAndLevel`).
+  - The glue uses the SFX endpoint for ambience beds; the music-compose POJO is ready but
+    unwired (route MUSIC-category / `musical_world` beds to it when that feature lands).
+  - `xi-api-key` header + the endpoints/prices are a SNAPSHOT — re-verify before shipping.
+- **Follow-ups discovered (not done):** (1) Wire a trigger (Settings toggle +
+  post-analysis pre-generation pass) so generation actually runs; (2) wire
+  `music/compose` for musical-world beds; (3) a Settings UI field to enter the
+  `elevenlabs_API_key`; (4) populate generated-asset V-A (currently 0/0) if V-A nearest
+  match over generated assets is ever wanted; (5) re-verify ElevenLabs
+  endpoints/params/pricing/terms before shipping.
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/repository/AmbienceGenerationTest.java`
+  — **pure JVM unit** (8 tests: buildPrompt fantasy-flavored+atmosphere+instrumental,
+  buildPrompt sci-fi-flavored, buildPrompt null/blank tolerance; music-compose JSON shape
+  incl. `force_instrumental:true`+`music_length_ms`; SFX JSON shape `text`+`duration_seconds`;
+  dedup false on GENERATED match; dedup true on no-match/diff-level/diff-effect/empty/null;
+  dedup true when only a BUNDLED match exists). Run with
+  `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --tests
+  com.nimbusbg.audiobookcanvas.data.repository.AmbienceGenerationTest --console=plain`.
+  All 8 GREEN. The HTTP/file/DB glue is NOT unit-tested (no network in tests, per task) —
+  compile-gate only; NEEDS DEVICE VERIFICATION of a real generation+cache round-trip with
+  a valid BYO key.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (new 8 tests green, no
+  regressions). No build.gradle changes. Source touched: new
+  `data/network/ElevenSfxRequest`, `data/network/ElevenMusicComposeRequest`,
+  `data/repository/AmbienceGenerationRepository` (+ the new unit test); + index.md,
+  handoff.md. **Phase D complete — this closes the WHOLE soundscape effort.**
