@@ -305,8 +305,18 @@ public class AudiobookRepository
                     {
                         surface = "Unknown";
                     }
-                    String genderHint = genderHints.get(surface.trim().toLowerCase(Locale.ROOT));
-                    String canonicalName = resolveCanonical(projectId, surface, genderHint, resolved, voiceProvider, allowMint);
+                    // The model already mapped this speaker to the roster in 'canonical_name',
+                    // using full context (so "he"/"the man" -> the right named character). Trust
+                    // that mapping for KNOWN entities; only re-resolve the bare surface form when
+                    // the model flags a NEW entity or gives no canonical. This is why a properly
+                    // built roster should yield very few Unknowns.
+                    String modelCanonical = gl.getCanonical_name();
+                    String toResolve =
+                            (!gl.getIs_new_entity() && modelCanonical != null && !modelCanonical.trim().isEmpty())
+                                    ? modelCanonical.trim()
+                                    : surface;
+                    String genderHint = genderHints.get(toResolve.toLowerCase(Locale.ROOT));
+                    String canonicalName = resolveCanonical(projectId, toResolve, genderHint, resolved, voiceProvider, allowMint);
                     lines.add(new CharacterLine(textBlockId, index, canonicalName, gl.getLine()));
                     index++;
                 }
