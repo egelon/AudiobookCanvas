@@ -47,7 +47,13 @@ public class TextBlock  implements Serializable {
     @NonNull
     @ColumnInfo(name="state")
     private BlockState state;
-    
+
+    @ColumnInfo(name = "start_offset", defaultValue = "0")
+    private long startOffset;
+
+    @ColumnInfo(name = "end_offset", defaultValue = "0")
+    private long endOffset;
+
     @Ignore
     private String[] textLines;
 
@@ -149,5 +155,25 @@ public class TextBlock  implements Serializable {
     public void setState(BlockState state)
     {
         this.state = state;
+    }
+
+    public long getStartOffset()
+    {
+        return startOffset;
+    }
+
+    public void setStartOffset(long startOffset)
+    {
+        this.startOffset = startOffset;
+    }
+
+    public long getEndOffset()
+    {
+        return endOffset;
+    }
+
+    public void setEndOffset(long endOffset)
+    {
+        this.endOffset = endOffset;
     }
 }

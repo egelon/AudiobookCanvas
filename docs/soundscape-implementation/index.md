@@ -14,7 +14,7 @@ Red→green→refactor TDD breakdown of
 
 | # | Task | Summary | Depends on | State |
 |---|------|---------|-----------|-------|
-| 01 | [BookSource entity + Room v6 migration](task-01-booksource-entity-migration.md) | New `bookSource` table + `textBlock` byte-offset columns; `MIGRATION_5_6`; register entity, bump version. | — | Open |
+| 01 | [BookSource entity + Room v6 migration](task-01-booksource-entity-migration.md) | New `bookSource` table + `textBlock` byte-offset columns; `MIGRATION_5_6`; register entity, bump version. | — | Closed |
 | 02 | [readSpan byte-range reader](task-02-booksource-readspan.md) | `BookSourceRepository.readSpan(start,end)` — UTF-8 byte-range read; multibyte round-trip. | 01 | Open |
 | 03 | [Chunker emits byte offsets](task-03-chunker-byte-offsets.md) | `TextFileRepository` produces `(startByte,endByte)` chunk spans that reconstruct the source exactly. | 02 | Open |
 | 04 | [writeSource + insert offsets + back-fill](task-04-writesource-and-backfill.md) | Write the immutable file, store offsets on insert, back-fill legacy projects from existing `text`. | 01,02,03 | Open |

@@ -14,9 +14,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithMetadataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithTextBlocksDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.BookSourceDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
+import com.nimbusbg.audiobookcanvas.data.local.entities.BookSource;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
 import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
@@ -40,8 +42,9 @@ import java.util.concurrent.Executors;
         CharacterLine.class,
         EditHistory.class,
         MusicTrack.class,
-        TextBlock.class
-}, version = 5, exportSchema = false)
+        TextBlock.class,
+        BookSource.class
+}, version = 6, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -86,10 +89,33 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v5 -> v6: additive immutable-source backing store (soundscape Phase A, task 01).
+    // New bookSource table (one row per project) + byte-offset span columns on textBlock.
+    // Existing v5 projects MUST survive: explicit CREATE/ALTER, not the destructive fallback.
+    static final Migration MIGRATION_5_6 = new Migration(5, 6)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("CREATE TABLE IF NOT EXISTS bookSource ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, "
+                    + "project_id INTEGER NOT NULL, "
+                    + "file_path TEXT NOT NULL, "
+                    + "byte_length INTEGER NOT NULL, "
+                    + "encoding TEXT NOT NULL DEFAULT 'UTF-8', "
+                    + "created_on INTEGER, "
+                    + "FOREIGN KEY(project_id) REFERENCES audiobookProject(id) ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_bookSource_project_id ON bookSource(project_id)");
+            database.execSQL("ALTER TABLE textBlock ADD COLUMN start_offset INTEGER NOT NULL DEFAULT 0");
+            database.execSQL("ALTER TABLE textBlock ADD COLUMN end_offset INTEGER NOT NULL DEFAULT 0");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
     public abstract CharacterAliasDao characterAliasDao();
+    public abstract BookSourceDao bookSourceDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
@@ -97,7 +123,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

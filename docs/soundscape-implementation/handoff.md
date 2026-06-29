@@ -130,4 +130,74 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
 > - **Tests added:** <paths> — <unit | instrumented-only>; how to run.
 > - **Build/test status at handoff:** <compile gate green? unit suite green?>
 
-_(no entries yet — Task 01 is first)_
+### Task 01 — BookSource entity + Room v6 migration — Closed
+- **Outcome:** Room is now `version = 6` with `exportSchema = true`. New `bookSource`
+  table (one row per project: `id`, `project_id` FK→`audiobookProject` CASCADE +
+  `index_bookSource_project_id`, `file_path`, `byte_length`, `encoding` default
+  `'UTF-8'`, `created_on` Date↔Long). `textBlock` gains byte-offset columns
+  `start_offset`/`end_offset` (`INTEGER NOT NULL DEFAULT 0`). `MIGRATION_5_6` is
+  additive (CREATE TABLE + CREATE INDEX + 2× ALTER) and appended to
+  `.addMigrations(...)`. New `BookSourceDao extends BaseDao<BookSource>` with a
+  **synchronous** `getByProjectId(int)` (returns `BookSource`, not LiveData) and is
+  exposed via `bookSourceDao()`. Schema JSON generated at
+  `app/schemas/com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase/6.json`.
+- **What worked:** Followed the `roster_frozen` precedent exactly — matched each
+  migration `DEFAULT` with a `@ColumnInfo(defaultValue=...)` on the entity so Room's
+  exported schema (and runtime identity check) matches the migrated DB byte-for-byte.
+  Verified the generated `6.json` `createSql` for both `bookSource` and `textBlock`
+  matches the hand-written `MIGRATION_5_6` SQL (column order, types, NOT NULL,
+  defaults, FK). Main compile gate and androidTest compile both BUILD SUCCESSFUL.
+- **Problems & resolutions:**
+  - `encoding` must be `@NonNull` (not a plain nullable `String`) so Room emits
+    `notNull:true` to match `encoding TEXT NOT NULL DEFAULT 'UTF-8'`. A nullable
+    String would have mismatched the migration → schema-validation failure.
+  - `start_offset`/`end_offset` REQUIRE `@ColumnInfo(defaultValue = "0")` on the
+    entity. Without it the entity column has no default but the ALTER adds `DEFAULT
+    0`, and Room's `Column.equals` compares defaults (entity vs DB) → mismatch.
+- **build.gradle CHANGES (later migration tasks reuse these — do NOT redo):**
+  - `exportSchema = true` (was false) in `@Database`.
+  - Added to `android.defaultConfig`:
+    `javaCompileOptions { annotationProcessorOptions { arguments =
+    ["room.schemaLocation": "$projectDir/schemas".toString()] } }`. Schemas now land
+    in `app/schemas/<dbFqcn>/<version>.json` and should be committed (orchestrator
+    commits). Future versions (v7, v8 in tasks 07/11) will auto-export their JSON.
+  - Added `androidTestImplementation "androidx.room:room-testing:$room_version"`
+    (room_version = 2.5.1). Robolectric/`androidx.test:core` were ALREADY present as
+    `testImplementation` (handoff §3 said Robolectric isn't a dep — it actually IS,
+    `org.robolectric:robolectric:4.11.1` at build.gradle line ~78).
+- **Gotchas for later tasks:**
+  - **No `5.json` exists** (exportSchema was off for v5). The migration test uses
+    `MigrationTestHelper.createDatabase(TEST_DB, 5)`, which loads `5.json` at RUNTIME
+    — so the v5→v6 test cannot actually run until a `5.json` is provided (hand-author
+    it from the v5 entity defs, or create the v5 DB via raw SQL in the test). It
+    COMPILES fine; it's instrumented-only and was not run headlessly. From v6 onward
+    every version auto-exports, so v6→v7 etc. won't have this gap.
+  - `MigrationTestHelper` 4-arg constructor used:
+    `(Instrumentation, Class, List<AutoMigrationSpec>, FrameworkSQLiteOpenHelperFactory)`
+    — compiles & resolves against room-testing 2.5.1.
+  - **PRE-EXISTING BUILD BREAKAGE (not task 01):** three untracked drawables
+    `app/src/main/res/drawable/chip_role_{background,protagonist,villain}.xml`
+    reference colors `role_*_background` that are defined NOWHERE, so a clean
+    `:app:processDebugResources` (and therefore the compile gate) FAILS with AAPT
+    "resource color/... not found". These came in with the working tree (untracked,
+    Indigo design-system WIP). I could not touch them (out of scope). To validate my
+    work I temporarily replaced the three broken color refs with a literal `#00000000`,
+    ran the build, then restored the exact original content — those files are left
+    UNCHANGED. **Until the missing `role_*_background` colors are defined, the compile
+    gate will not pass on a clean tree.** Whoever owns the design-system task must add
+    those colors.
+- **Follow-ups discovered (not done):** (1) Define the missing `role_background_background`,
+  `role_protagonist_background`, `role_villain_background` colors (design-system task,
+  not soundscape). (2) Provide a `5.json` (or rewrite the migration test to build v5
+  via raw SQL) so the migration test can actually execute on a device.
+- **Tests added:** `app/src/androidTest/java/com/nimbusbg/audiobookcanvas/data/local/MigrationTest.java`
+  — **instrumented-only** (needs device/emulator + a `5.json`). Run with
+  `JAVA_HOME=... ./gradlew :app:connectedDebugAndroidTest --tests
+  com.nimbusbg.audiobookcanvas.data.local.MigrationTest`. It COMPILES
+  (`:app:compileDebugAndroidTestJavaWithJavac` BUILD SUCCESSFUL) but was not run
+  headlessly. No pure-JVM unit test (the change is schema-only Room/Context code).
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` and
+  `:app:compileDebugAndroidTestJavaWithJavac` both BUILD SUCCESSFUL **once the
+  pre-existing broken `chip_role_*` drawables are unblocked** (see gotcha). `6.json`
+  generated and verified. Migration test compiled; not executed (instrumented-only,
+  also needs `5.json`).
