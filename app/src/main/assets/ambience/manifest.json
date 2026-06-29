@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "_comment": "Bundled CC0/public-domain ambience library (soundscape task 12). PLACEHOLDER ENTRIES: the .ogg files referenced here are NOT yet committed — audio curation is a separate content task. effect_key uses the task-09 setting dictionary keys (fireplace, rain, tavern, forest, combat, ocean, wind, city) and the task-06 MoodVocabulary families (calm, tender, wonder, triumph, tension, dread, fear, grief, mundane, action). category is BED|ONESHOT|MUSIC; intensity_level is 1..4. ONLY CC0/public-domain entries may live here — the parser rejects anything else.",
+
+  "assets": [
+    { "effect_key": "calm",    "category": "BED",   "intensity_level": 1, "file": "ambience/bed/calm_l1.ogg",     "valence":  0.6, "arousal": 0.15, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "tender",  "category": "BED",   "intensity_level": 2, "file": "ambience/bed/tender_l2.ogg",   "valence":  0.7, "arousal": 0.35, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "wonder",  "category": "BED",   "intensity_level": 3, "file": "ambience/bed/wonder_l3.ogg",   "valence":  0.5, "arousal": 0.60, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "triumph", "category": "MUSIC", "intensity_level": 4, "file": "ambience/music/triumph_l4.ogg","valence":  0.7, "arousal": 0.85, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "tension", "category": "BED",   "intensity_level": 2, "file": "ambience/bed/tension_l2.ogg",  "valence": -0.4, "arousal": 0.40, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "tension", "category": "BED",   "intensity_level": 3, "file": "ambience/bed/tension_l3.ogg",  "valence": -0.4, "arousal": 0.60, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "tension", "category": "BED",   "intensity_level": 4, "file": "ambience/bed/tension_l4.ogg",  "valence": -0.4, "arousal": 0.80, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "dread",   "category": "BED",   "intensity_level": 3, "file": "ambience/bed/dread_l3.ogg",    "valence": -0.7, "arousal": 0.50, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "fear",    "category": "BED",   "intensity_level": 4, "file": "ambience/bed/fear_l4.ogg",     "valence": -0.6, "arousal": 0.90, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "grief",   "category": "MUSIC", "intensity_level": 1, "file": "ambience/music/grief_l1.ogg",  "valence": -0.7, "arousal": 0.20, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "mundane", "category": "BED",   "intensity_level": 2, "file": "ambience/bed/mundane_l2.ogg",  "valence":  0.0, "arousal": 0.30, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "action",  "category": "BED",   "intensity_level": 4, "file": "ambience/bed/action_l4.ogg",   "valence": -0.1, "arousal": 0.95, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+
+    { "effect_key": "fireplace","category": "BED",  "intensity_level": 1, "file": "ambience/bed/fireplace_l1.ogg","valence":  0.5, "arousal": 0.15, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "rain",    "category": "BED",   "intensity_level": 2, "file": "ambience/bed/rain_l2.ogg",     "valence": -0.1, "arousal": 0.40, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "rain",    "category": "BED",   "intensity_level": 3, "file": "ambience/bed/rain_storm_l3.ogg","valence": -0.3,"arousal": 0.60, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "tavern",  "category": "BED",   "intensity_level": 2, "file": "ambience/bed/tavern_l2.ogg",   "valence":  0.4, "arousal": 0.40, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "forest",  "category": "BED",   "intensity_level": 1, "file": "ambience/bed/forest_l1.ogg",   "valence":  0.4, "arousal": 0.20, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "combat",  "category": "BED",   "intensity_level": 4, "file": "ambience/bed/combat_l4.ogg",   "valence": -0.2, "arousal": 0.90, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+    { "effect_key": "ocean",   "category": "BED",   "intensity_level": 2, "file": "ambience/bed/ocean_l2.ogg",    "valence":  0.2, "arousal": 0.35, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "wind",    "category": "BED",   "intensity_level": 2, "file": "ambience/bed/wind_l2.ogg",     "valence": -0.2, "arousal": 0.40, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "city",    "category": "BED",   "intensity_level": 2, "file": "ambience/bed/city_l2.ogg",     "valence":  0.0, "arousal": 0.45, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" },
+
+    { "effect_key": "rain",    "category": "ONESHOT","intensity_level": 3,"file": "ambience/oneshot/thunder.ogg", "valence": -0.3, "arousal": 0.70, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets (CC0 placeholder)" },
+    { "effect_key": "combat",  "category": "ONESHOT","intensity_level": 4,"file": "ambience/oneshot/sword_clash.ogg","valence":-0.1,"arousal": 0.95, "license": "CC0-1.0", "provenance": "https://kenney.nl/assets/impact-sounds (CC0 placeholder)" },
+    { "effect_key": "forest",  "category": "ONESHOT","intensity_level": 1,"file": "ambience/oneshot/owl_hoot.ogg","valence":  0.2, "arousal": 0.25, "license": "CC0-1.0", "provenance": "https://opengameart.org/ (CC0 placeholder)" }
+  ]
+}

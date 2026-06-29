@@ -1037,3 +1037,89 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidT
   touched: new `entities/AmbienceAsset`, `entities/SceneLayer`, `dao/AmbienceAssetDao`,
   `dao/SceneLayerDao`; edited `local/AudiobookProjectDatabase`; extended androidTest
   `MigrationTest`; + index.md, handoff.md.
+
+### Task 12 — CC0 bundle loader + manifest — Closed
+- **Outcome:** The bundled CC0 ambience library now exists as data + a pure parser + a
+  thin first-run seeding loader.
+  - **Manifest** `app/src/main/assets/ambience/manifest.json` — top-level
+    `{ "version", "_comment", "assets":[...] }`; **24 entries** (19 BED, 3 ONESHOT,
+    2 MUSIC), ALL `license: "CC0-1.0"`. Each entry: `effect_key`, `category`
+    (`BED|ONESHOT|MUSIC`), `intensity_level` (1..4), `file` (path under
+    `assets/ambience/...`), `valence`, `arousal`, `license`, `provenance`.
+  - **Pure parser** `data/repository/AmbienceManifestParser.java` (no Android/Context;
+    Gson 2.10.1): `parse(String)` / `parse(InputStream)` → `List<AmbienceManifestEntry>`
+    (throws `AmbienceManifestException` — a RuntimeException — on malformed JSON or a
+    missing `assets` array, NEVER a silent empty list); `parseAndValidate(...)` →
+    `Result{getShippable(), getRejected()}` partitioning by license; the single
+    guardrail `static boolean isCc0OrPublicDomain(String)`.
+  - **POJO** `data/repository/AmbienceManifestEntry.java` (`@SerializedName` snake_case
+    + `isCc0()` delegating to the parser guardrail).
+  - **Loader** `data/repository/AmbienceLibraryRepository.java` (ctor takes
+    `Application`): `seedBundledAssetsIfEmpty(InsertedMultipleItemsListener)` runs on
+    `databaseWriteExecutor`, no-ops (returns existing ids) if `AmbienceAssetDao.getBundled()`
+    is non-empty, else opens the asset manifest, `parseAndValidate`s it, inserts ONE
+    `AmbienceAsset(projectId=null, …, source="BUNDLED", license, provenance)` per
+    **shippable** entry, logs the rejected (non-CC0) count, and reports inserted ids.
+  - **License doc** `docs/soundscape-implementation/AMBIENCE_MANIFEST.md` — human table
+    mirroring the manifest (effect_key/category/level/V-A/file/license/provenance) +
+    the CC0-only rule + an "adding a real file" checklist.
+- **LICENSING GUARDRAIL (load-bearing, exactly as the task required):** `isCc0OrPublicDomain`
+  is case-insensitive and accepts `cc0`, `cc0-1.0`, `cc0 1.0 universal`, anything
+  `startsWith("cc0")`, `"creative commons zero"`, `"public domain"`/`"publicdomain"`,
+  and the literal `"pd"`. It REJECTS `null`/empty, `Pixabay`, `CC-BY`, `Uppbeat`, etc.
+  The loader only ever inserts `Result.getShippable()`, so a non-CC0 entry can never be
+  seeded/bundled.
+- **PLACEHOLDER vs REAL AUDIO:** the 24 `.ogg` paths are **PLACEHOLDERS — the audio
+  files are NOT committed.** Manifest + parser + loader are done and tested; sourcing
+  the real CC0 clips (Kenney / OpenGameArt-CC0 / verified PD) and dropping them at the
+  listed `assets/ambience/...` paths is a **separate content task** (checklist in the
+  license doc). The seeding inserts rows regardless — the files just won't resolve until
+  curated, which is fine until task 16's mixer needs them.
+- **effect_key VOCABULARY USED (for task 13 selection):** BOTH the task-09 setting
+  dictionary keys (`fireplace, rain, tavern, forest, combat, ocean, wind, city`) AND the
+  task-06 `MoodVocabulary` families (`calm, tender, wonder, triumph, tension, dread,
+  fear, grief, mundane, action`). Mood-family beds carry the exact `MoodVocabulary`
+  anchors as V-A; setting beds carry plausible placeholder V-A. All 10 families + all 8
+  setting keys are covered; intensity VARIANTS exist for `tension` (levels 2/3/4) and
+  `rain` (levels 2/3). So task 13 can key `findByEffectAndLevel` off a scene's setting
+  hint OR its primary atmosphere family and find a match.
+- **What worked:** RED first — `AmbienceManifestParserTest` failed with "cannot find
+  symbol" (22 errors) before the parser/POJO existed; minimal GREEN (5/5). Pure-JVM unit
+  test per handoff §3; the loader's `Context`/Room/asset bits are thin glue gated by the
+  compile gate only (NOT unit-tested — opening `AssetManager` + Room insert needs a
+  device/Robolectric).
+- **Problems & resolutions:** None. The real `manifest.json` was validated as well-formed
+  JSON (24 assets, 0 non-CC0) out-of-band; the parser unit tests use their own inline
+  sample strings (incl. a Pixabay entry) so they don't depend on the shipped manifest.
+- **Gotchas for later tasks (13/16/17):**
+  - Seeded bundled rows have `project_id = null` + `source = "BUNDLED"`; read them via
+    `AmbienceAssetDao.getBundled()` / `findByEffectAndLevel(effect, level, projectId)`
+    (globals + that project). Task 13 picks an asset; remember V-A on the asset lets you
+    nearest-match WITHIN an `(effect_key, intensity_level)` bucket.
+  - `seedBundledAssetsIfEmpty` is idempotent (guards on `getBundled()` non-empty) — call
+    it once on app/first-run; a re-call is a cheap no-op. NOT yet wired to any
+    Application/onCreate or ViewModel — wiring the first-run trigger is a follow-up (the
+    method exists; pick a call site, e.g. `MainActivity`/`Application.onCreate`).
+  - `AmbienceManifestEntry.file` is a manifest-relative path string; nothing verifies the
+    file EXISTS at seed time (placeholders). Task 16's mixer must handle a missing asset
+    file gracefully until audio is curated.
+- **Follow-ups discovered (not done):** (1) Wire `seedBundledAssetsIfEmpty` into a
+  first-run trigger (Application.onCreate or a splash/settings init). (2) Curate the real
+  CC0 audio files (separate content task; checklist in AMBIENCE_MANIFEST.md). (3) An
+  instrumented/Robolectric test for the loader's asset-open + Room insert path (only the
+  pure parser is unit-tested here).
+- **Tests added:**
+  `app/src/test/java/com/nimbusbg/audiobookcanvas/data/repository/AmbienceManifestParserTest.java`
+  — **pure JVM unit** (5 tests: valid manifest → typed entries w/ correct fields;
+  non-CC0 entry rejected/not-shippable; `isCc0OrPublicDomain` accept/reject matrix;
+  malformed JSON → `AmbienceManifestException`; missing `assets` array → exception).
+  Run with `JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest
+  --tests com.nimbusbg.audiobookcanvas.data.repository.AmbienceManifestParserTest
+  --console=plain`. All 5 GREEN.
+- **Build/test status at handoff:** `:app:compileDebugJavaWithJavac` BUILD SUCCESSFUL;
+  `:app:testDebugUnitTest` (full suite) BUILD SUCCESSFUL (parser 5/5 green, no
+  regressions). No build.gradle changes. Source touched: new
+  `data/repository/AmbienceManifestParser`, `data/repository/AmbienceManifestEntry`,
+  `data/repository/AmbienceLibraryRepository`, `app/src/main/assets/ambience/manifest.json`,
+  `docs/soundscape-implementation/AMBIENCE_MANIFEST.md`, + the new unit test, index.md,
+  handoff.md.

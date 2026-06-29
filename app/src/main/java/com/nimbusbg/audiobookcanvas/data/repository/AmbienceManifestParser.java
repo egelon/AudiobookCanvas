@@ -1,0 +1,186 @@
+package com.nimbusbg.audiobookcanvas.data.repository;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import com.google.gson.annotations.SerializedName;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Pure, {@code Context}-free parser for the bundled ambience manifest (task 12).
+ *
+ * <p>The manifest ({@code app/src/main/assets/ambience/manifest.json}) describes each
+ * bundled soundscape asset. Parsing is kept pure (parse from a {@code String} or
+ * {@code InputStream}, no Android dependency) so it can be unit-tested headlessly; the
+ * DB seeding ({@link AmbienceLibraryRepository}) is thin glue on top.
+ *
+ * <p><b>Licensing is load-bearing.</b> Only CC0 / public-domain audio may ship as
+ * bundled raw files. {@link #parseAndValidate(String)} partitions entries into
+ * {@link Result#getShippable() shippable} (CC0/PD) and {@link Result#getRejected()
+ * rejected} (everything else) so the loader can NEVER bundle a non-CC0 file (e.g. a
+ * Pixabay/Uppbeat clip, which is only legal baked into output, not shipped).
+ *
+ * <p>Malformed JSON, or a manifest missing its {@code assets} array, raises a clear
+ * {@link AmbienceManifestException} rather than silently returning an empty list.
+ */
+public final class AmbienceManifestParser {
+
+    private AmbienceManifestParser() {
+    }
+
+    // ------------------------------------------------------------------
+    // Public API
+    // ------------------------------------------------------------------
+
+    /**
+     * Parse a manifest JSON string into ALL its entries (regardless of license).
+     *
+     * @throws AmbienceManifestException if the JSON is malformed or has no
+     *     {@code assets} array.
+     */
+    public static List<AmbienceManifestEntry> parse(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            throw new AmbienceManifestException("Manifest is empty/null");
+        }
+        Manifest manifest;
+        try {
+            manifest = new Gson().fromJson(json, Manifest.class);
+        } catch (JsonParseException ex) {
+            throw new AmbienceManifestException("Malformed ambience manifest JSON", ex);
+        }
+        if (manifest == null || manifest.assets == null) {
+            throw new AmbienceManifestException(
+                    "Ambience manifest has no 'assets' array");
+        }
+        List<AmbienceManifestEntry> entries = new ArrayList<>();
+        for (AmbienceManifestEntry e : manifest.assets) {
+            if (e != null) {
+                entries.add(e);
+            }
+        }
+        return entries;
+    }
+
+    /** Parse from an {@link InputStream} (UTF-8) — used by the asset loader. */
+    public static List<AmbienceManifestEntry> parse(InputStream in) {
+        return parse(readAll(in));
+    }
+
+    /**
+     * Parse and partition entries by license: CC0/PD entries are
+     * {@link Result#getShippable() shippable}; all others are
+     * {@link Result#getRejected() rejected} (the licensing guardrail).
+     */
+    public static Result parseAndValidate(String json) {
+        List<AmbienceManifestEntry> all = parse(json);
+        List<AmbienceManifestEntry> shippable = new ArrayList<>();
+        List<AmbienceManifestEntry> rejected = new ArrayList<>();
+        for (AmbienceManifestEntry e : all) {
+            if (isCc0OrPublicDomain(e.getLicense())) {
+                shippable.add(e);
+            } else {
+                rejected.add(e);
+            }
+        }
+        return new Result(shippable, rejected);
+    }
+
+    /** {@code InputStream} overload of {@link #parseAndValidate(String)}. */
+    public static Result parseAndValidate(InputStream in) {
+        return parseAndValidate(readAll(in));
+    }
+
+    /**
+     * The single licensing guardrail: {@code true} iff {@code license} denotes CC0 or
+     * public domain. Matching is case-insensitive and tolerant of common spellings
+     * (e.g. {@code "CC0"}, {@code "CC0-1.0"}, {@code "CC0 1.0 Universal"},
+     * {@code "Public Domain"}, {@code "PD"}). Everything else — including permissive
+     * but attribution/usage-restricted licenses (CC-BY, Pixabay, Uppbeat, …) — is
+     * rejected, because those clips may NOT be shipped as raw files.
+     */
+    public static boolean isCc0OrPublicDomain(String license) {
+        if (license == null) {
+            return false;
+        }
+        String l = license.trim().toLowerCase(Locale.ROOT);
+        if (l.isEmpty()) {
+            return false;
+        }
+        if (l.equals("pd") || l.equals("cc0")) {
+            return true;
+        }
+        // "cc0-1.0", "cc0 1.0 universal", "creative commons zero", "public domain", …
+        return l.startsWith("cc0")
+                || l.contains("creative commons zero")
+                || l.contains("public domain")
+                || l.contains("publicdomain");
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers / types
+    // ------------------------------------------------------------------
+
+    private static String readAll(InputStream in) {
+        if (in == null) {
+            throw new AmbienceManifestException("Manifest InputStream is null");
+        }
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            char[] buf = new char[4096];
+            int n;
+            while ((n = reader.read(buf)) != -1) {
+                sb.append(buf, 0, n);
+            }
+        } catch (IOException ex) {
+            throw new AmbienceManifestException("Failed reading ambience manifest", ex);
+        }
+        return sb.toString();
+    }
+
+    /** Gson DTO for the top-level manifest object. */
+    private static final class Manifest {
+        @SerializedName("assets")
+        List<AmbienceManifestEntry> assets;
+    }
+
+    /** Outcome of {@link #parseAndValidate}: shippable (CC0/PD) vs rejected entries. */
+    public static final class Result {
+        private final List<AmbienceManifestEntry> shippable;
+        private final List<AmbienceManifestEntry> rejected;
+
+        Result(List<AmbienceManifestEntry> shippable, List<AmbienceManifestEntry> rejected) {
+            this.shippable = Collections.unmodifiableList(shippable);
+            this.rejected = Collections.unmodifiableList(rejected);
+        }
+
+        /** Entries safe to bundle as raw files (CC0/PD only). */
+        public List<AmbienceManifestEntry> getShippable() {
+            return shippable;
+        }
+
+        /** Entries dropped because their license is NOT CC0/PD. */
+        public List<AmbienceManifestEntry> getRejected() {
+            return rejected;
+        }
+    }
+
+    /** Raised on a malformed/absent manifest — never swallowed into an empty list. */
+    public static final class AmbienceManifestException extends RuntimeException {
+        public AmbienceManifestException(String message) {
+            super(message);
+        }
+
+        public AmbienceManifestException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}

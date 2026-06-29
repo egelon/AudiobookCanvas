@@ -35,7 +35,7 @@ Red→green→refactor TDD breakdown of
 | # | Task | Summary | Depends on | State |
 |---|------|---------|-----------|-------|
 | 11 | [AmbienceAsset + SceneLayer + Room v8](task-11-ambience-asset-tables.md) | Asset catalog + scene-layer mix rows + DAOs; `MIGRATION_7_8`. | 07 | Closed |
-| 12 | [CC0 bundle loader + manifest](task-12-cc0-bundle-loader.md) | License manifest + first-run seeding of bundled `AmbienceAsset` rows. | 11 | Open |
+| 12 | [CC0 bundle loader + manifest](task-12-cc0-bundle-loader.md) | License manifest + first-run seeding of bundled `AmbienceAsset` rows. | 11 | Closed |
 | 13 | [Scene→layer selection + dedup](task-13-layer-selection.md) | Nearest-V-A match within intensity+setting; reuse assets per atmosphere. Pure logic. | 06,11 | Open |
 | 14 | [One-shot scheduler](task-14-oneshot-scheduler.md) | `seed`+frequency+duration → deterministic one-shot placement times. Pure logic. | — | Open |
 | 15 | [Timeline mapping](task-15-timeline-mapping.md) | Per-line audio durations → map a scene's offset sub-range to `[startUs,endUs]`. Pure logic. | — | Open |
