@@ -98,9 +98,6 @@ public class SoundscapeResolutionRepository {
             List<SoundCue> cues = SoundscapeSelector.parseCues(scene.getSoundCuesJson());
             ResolveResult r = SoundscapeSelector.resolveLayers(cues, genre, catalog);
 
-            // Clear any prior layers first so re-resolution is idempotent.
-            sceneLayerDao.deleteLayersForScene(scene.getId());
-
             List<SceneLayer> layers = new ArrayList<>();
             int layerIndex = 0;
             for (SceneLayerSpec spec : r.getLayers()) {
@@ -116,10 +113,11 @@ public class SoundscapeResolutionRepository {
                         seed));
                 layerIndex++;
             }
-            if (!layers.isEmpty()) {
-                sceneLayerDao.insert(layers);
-                layersInserted += layers.size();
-            }
+            // Atomic delete+insert per scene: idempotent re-resolution, and concurrent
+            // passes (end-of-extraction vs a bake's self-heal) serialize per scene instead
+            // of interleaving into doubled or transiently-empty layer sets.
+            sceneLayerDao.replaceLayersForScene(scene.getId(), layers);
+            layersInserted += layers.size();
 
             unowned.addAll(r.getUnownedKeys());
             scenesProcessed++;

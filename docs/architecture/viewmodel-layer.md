@@ -1,13 +1,14 @@
 # ViewModel Layer
 
-Each non‑trivial screen has an `AndroidViewModel` that owns the repositories it needs, orchestrates the asynchronous work, and exposes results as `LiveData`. ViewModels that require constructor arguments (a `projectId`, `textblockId`, or file URI) are built by a matching `ViewModelProvider.Factory`. This is where OpenAI responses are parsed and where the multi‑step audio pipeline is sequenced.
+Each non‑trivial screen has an `AndroidViewModel` that owns the repositories it needs, orchestrates the asynchronous work, and exposes results as `LiveData`. ViewModels that require constructor arguments (a `projectId`, `textblockId`, or file URI) are built by a matching `ViewModelProvider.Factory`. This is where OpenAI responses are parsed, where the multi‑step audio/soundscape pipeline is sequenced, and where the **sequential cast‑reconciliation + NER + scene‑detection** loop is driven.
 
 ## Responsibilities
 
 - Hold and coordinate repositories; expose screen state as `LiveData`/`MutableLiveData`.
 - Parse OpenAI responses (Gson) into entities and persist them.
-- Sequence multi‑step flows (language → chunk → insert; NER per block; record → stitch → music).
+- Sequence multi‑step flows (extract → language → chunk → write source; cast → NER → scene per block; record → stitch → soundscape → publish).
 - Bridge repository listener callbacks into observable state via `postValue`.
+- Drive (and survive) the long processing pass via the foreground `ProcessingService`.
 
 ## Key types & files
 
@@ -18,8 +19,9 @@ Each non‑trivial screen has an `AndroidViewModel` that owns the repositories i
 | `ProcessTextFileViewModel` | `TextPreparationFragment` | nav‑graph | `ProcessTextFileViewModelFactory` | `projId` |
 | `CharacterLinesViewModel` | `CharacterLinesFragment` | fragment | `CharacterLinesViewModelFactory` | `textblockId`, `projectId` |
 | `CharacterSettingsViewModel` | `CharacterSettingsFragment` | nav‑graph | `CharacterSettingsViewModelFactory` | `projectId` |
+| `CharactersViewModel` | `CharactersFragment` | nav‑graph | `CharactersViewModelFactory` | `projectId` |
 
-Factories live in `viewmodelfactories/`. `CharacterLinesViewState` (`ui_state/`) is a simple state holder (character names, text lines, lines) — see *Gotchas*.
+Factories live in `viewmodelfactories/`. `CharacterLinesViewState` (`ui_state/`) is a legacy state holder — see *Gotchas*.
 
 ## How it works / data flow
 
@@ -33,12 +35,14 @@ flowchart TD
         CL[CharacterLinesFragment]
         PS[ProjectSetupFragment]
         CS[CharacterSettingsFragment]
+        CH[CharactersFragment]
     end
     PWM[ProjectWithMetadataViewModel]
     TCV[TextChunkingViewModel]
     PTV[ProcessTextFileViewModel]
     CLV[CharacterLinesViewModel]
     CSV[CharacterSettingsViewModel]
+    CHV[CharactersViewModel]
 
     PL --> PWM
     NP --> PWM
@@ -47,37 +51,67 @@ flowchart TD
     TP --> PTV
     CL --> CLV
     CS --> CSV
+    CH --> CHV
 
     PWM --> AudiobookRepository
-    TCV --> TextFileRepository & GptApiRepository & AudiobookRepository
-    PTV --> GptApiRepository & TextFileRepository & TtsRepository & AudiobookRepository
-    CLV --> GptApiRepository & TtsRepository & AudioMixingRepository & MediaStorageRepository & AudiobookRepository
+    TCV --> DocumentImportRepository & TextFileRepository & GptApiRepository & BookSourceRepository & AudiobookRepository
+    PTV --> GptApiRepository & BookSourceRepository & SceneRepository & TtsRepository & AudiobookRepository
+    CLV --> GptApiRepository & TtsRepository & AudioMixingRepository & AmbienceLibraryRepository & MediaStorageRepository & AudiobookRepository
     CSV --> TtsRepository & GptApiRepository & MediaStorageRepository & AudiobookRepository
+    CHV --> AudiobookRepository
 ```
 
 ### Why factories exist
 
-`ViewModelProvider` can only instantiate a ViewModel with an empty (or `Application`‑only) constructor. The four ViewModels that take extra arguments therefore each need a `ViewModelProvider.Factory` whose `create()` returns `new XxxViewModel(application, …args)`. `ProjectWithMetadataViewModel` takes only `Application`, so it is created without a custom factory.
+`ViewModelProvider` can only instantiate a ViewModel with an empty (or `Application`‑only) constructor. The five ViewModels that take extra arguments each need a `ViewModelProvider.Factory` whose `create()` returns `new XxxViewModel(application, …args)`. `ProjectWithMetadataViewModel` takes only `Application`, so it is created without a custom factory.
 
 ### `ProjectWithMetadataViewModel` — project CRUD
 
-Builds an in‑memory `ProjectWithMetadata` (`createEmptyNewProject` seeds defaults, `BuildConfig.VERSION_NAME`, device info, `Locale.getDefault()` language tag), exposes `getAllProjectsWithMetadata()`, inserts (`insertNewProject`), updates (`updateProjectWithMetadata`, appends `.mp3` to the audiobook name), deletes, and gates the UI via `hasApiKey()` (reads `openai_API_key` from `SharedPreferences`).
+Builds an in‑memory `ProjectWithMetadata` (`createEmptyNewProject` seeds defaults, `BuildConfig.VERSION_NAME`, device info, `Locale.getDefault()` language tag), exposes `getAllProjectsWithMetadata()`, inserts, updates (appends `.mp3` to the audiobook name), deletes, and gates the UI via `hasApiKey()` (reads `openai_API_key` from `SharedPreferences`).
 
-### `TextChunkingViewModel` — language detect → chunk → insert
+### `TextChunkingViewModel` — extract → language → chunk → write source
 
-`getTextFileLanguage()` reads a text sample (`TextFileRepository.getTextStartSample`), sends it to `GptApiRepository.getTextLanguage`, parses the response into `GptLanguageIdentification` (`OnLanguageResponse`), sets the dialogue start/end chars, stores the language (`storeProjectLanguageByProjectId`), then calls `GetSanitisedChunks` and inserts the resulting blocks. `onCleared()` calls `cleanupProject`, which **deletes the project** if no text blocks were inserted.
+Now the ingestion hub. For a picked document it routes through `DocumentImportRepository` (TXT/EPUB/PDF/DOCX) to extract plain text (surfacing failures via `extractionError`, including DRM‑protected files), reads a sample, sends it to `GptApiRepository.getTextLanguage`, parses `GptLanguageIdentification` (`OnLanguageResponse`), sets dialogue start/end chars, stores the language, then calls `GetSanitisedChunks`. On chunking complete it **writes the immutable source file first** (`bookSourceRepository.writeSource(projId, concatSource(chunks), …)`) and inserts the blocks **inside that callback**, so the `BookSource` row + per‑block byte offsets exist before navigation. One‑shot guards (`chunkingStarted`, `navigatedToProcessing`) prevent re‑entry on rotation; `onCleared()` deletes the project if no blocks were inserted.
 
-### `ProcessTextFileViewModel` — NER orchestrator
+### `ProcessTextFileViewModel` — the cast/NER/scene orchestrator
 
-Iterates the project's `TextBlock`s and, for each `NOT_REQUESTED` (or `ERROR` on retry) block, sets `WAITING_RESPONSE` and calls `GptApiRepository.getCompletion`. `OnCompletionResponse` parses `GptChatResponse`; on success `storeCharactersForTextBlock` parses `choices[0].message.content` into `GptCompletion`, capitalizes names, always prepends a `Narrator` `StoryCharacter`, assigns each character a **random on‑device voice** (`TtsRepository.getRandomVoiceName`), and persists via `storeCharacterLinesAndCharacters` → block becomes `NOT_REVIEWED`. Errors/parse failures set `ERROR`; `stopCharacterRequests` reverts `WAITING_RESPONSE` blocks and cancels OkHttp calls.
+The heart of the text‑analysis pass. It iterates the project's `TextBlock`s and runs a **strictly sequential, one‑chunk‑at‑a‑time** chain (`processChunk`), skipping any block already `NOT_REVIEWED`/`REVIEWED` (resume support), and keeping the work alive through the foreground `ProcessingService`:
 
-### `CharacterLinesViewModel` — the audio pipeline heart
+```mermaid
+flowchart TD
+    A["ensureSourceThenProcess<br/>(backfillLegacyProject + start service/wake lock)"] --> B["readSpan(block) + readSpan(prev)<br/>from immutable BookSource"]
+    B --> C["updateCast(roster, blockText, prev)<br/>→ parse CastUpdate"]
+    C --> D["applyCastUpdate<br/>(voiceNameProvider assigns voices, push CastChangeEvent)"]
+    D --> E["buildRosterForProject<br/>(name | gender | age)"]
+    E --> F["getCompletion(blockText, roster, prev)<br/>→ parse GptCompletion (NER)"]
+    F --> G["persistNerResult(allowMint=false)<br/>→ block NOT_REVIEWED"]
+    G --> H["runSceneDetection<br/>(LLM detectScenes if key, else OnDeviceSceneAnalyzer)"]
+    H -->|next block| B
+    F -.failure.-> R["failChunk → RetryBackoff.schedule<br/>(or ERROR + halted on max retries)"]
+```
 
-Coordinates `GptApiRepository` (TTS), `AudioMixingRepository`, `MediaStorageRepository`, and `TtsRepository`. `recordAllCharacterLines` → per‑line network synthesis with `processedUtterances` progress; `combineVoices` → stitch; `addBackgroundMusic` → mix + publish; `setCurrentTextblockDone` marks the block `REVIEWED`. State is exposed via `ttsInitStatus`, `processedUtterances`, `wavFilesStitched`. Full detail in [Audio Pipeline](audio-pipeline.md).
+Key behaviours:
+
+- **Source‑of‑truth reads:** block text and the previous‑block context come from `BookSourceRepository.readSpan(projectId, start, end)` (byte spans), not the cached `TextBlock.text`; `SpanResolver.prevSpanFor` resolves the previous span. `IOException` routes to `failChunk`.
+- **Cast reconciliation:** `updateCast` asks the model for additions/renames/merges; `applyCastUpdate` persists them (assigning voices through a `VoiceNameProvider`) and emits a newest‑first `castFeed` (capped at 20) for the UI. NER then runs with `allowMint=false` so downstream chunks attribute to the existing canonical roster rather than minting new characters.
+- **Scene detection:** with an API key, `detectScenes` runs as a **separate key‑gated LLM call**; chunk‑relative byte spans are shifted to absolute offsets and an open scene is carried forward, then persisted via `SceneRepository`. Without a key, `OnDeviceSceneAnalyzer` produces scenes offline.
+- **Retry/ETA/stop:** `RetryBackoff` schedules retries on `backoffExecutor`; `etaMillis` is posted from a running average of chunk durations; the notification **Stop** action reaches the ViewModel through `ProcessingController` (a process‑wide stop‑handler bridge) to revert in‑flight blocks and cancel OkHttp calls.
+
+### `CharacterLinesViewModel` — the audio/soundscape pipeline heart
+
+Coordinates `GptApiRepository` (TTS), `AudioMixingRepository`, `AmbienceLibraryRepository`, `MediaStorageRepository`, and `TtsRepository`:
+
+- **Voice‑mode routing:** `recordAllCharacterLines` branches on the configured provider — **ON_DEVICE** (`recordCharacterLine` → `TtsRepository.speakCharacterLine`) or **OPENAI** (`recordOpenAiVoiceCharacterLine` → `GptApiRepository.getSpeech`). Both resolve the per‑character voice via `getVoiceByCharacterName` and increment an `AtomicInteger` published as `processedUtterances`.
+- **Stitch:** `combineVoices` (guarded against rotation re‑entry) globs the block's per‑line files and calls `AudioMixingRepository.stitchAudioFiles`, posting `wavFilesStitched`.
+- **Soundscape baking:** `addBackgroundMusic` is gated on `SoundscapePreferences.isEnabled()`. When on, `buildSoundscapeInputs` loads the scenes overlapping the block (`SceneDao.getScenesOverlapping`), selects layers (`SoundscapeSelector`), resolves bundled asset files (`AmbienceLibraryRepository`), and computes deterministic placements before calling `AudioMixingRepository.mixSoundscape`. When off, the stitched narration is exported as‑is. The result is published to the Music directory. Full detail in [Audio Pipeline](audio-pipeline.md).
 
 ### `CharacterSettingsViewModel` — voice assignment
 
-Exposes `MetadataWithCharacters` (characters + language), plays voice samples (on‑device `playVoiceSample` or online `requestOnlineVoiceSampleText`), and persists per‑character voice changes (`updateCharacterVoice`).
+Exposes `MetadataWithCharacters` (active characters + language), plays voice samples (on‑device or online), and persists per‑character voice changes (`updateCharacterVoice`).
+
+### `CharactersViewModel` — roster & merges
+
+Backs the new `CharactersFragment`. Builds `CharacterRow`s by merging the active roster with their `CharacterAlias` rows (a `MediatorLiveData` that rebuilds when either source changes), and applies user‑selected character merges (`mergeSelectedCharacters` → `applyMergeTransaction`, reversible).
 
 ## Conventions & patterns
 
@@ -85,21 +119,22 @@ Exposes `MetadataWithCharacters` (characters + language), plays voice samples (o
 - Construct repositories in the ViewModel constructor; never expose them to the View.
 - Turn listener callbacks into `LiveData` with `postValue`; expose read‑only `LiveData` getters.
 - Put a `ViewModelProvider.Factory` next to any ViewModel that needs constructor args.
+- Long, resumable passes register a stop handler with `ProcessingController` and drive `ProcessingService` for foreground survival.
 
 ## Interactions / dependencies
 
 - Down to [Repository Layer](repository-layer.md); response shapes from [Network Layer](network-layer.md); entities from [Data Persistence](data-persistence.md).
 - Up to [Presentation Layer](presentation-layer.md), which observes the `LiveData`.
-- Threading via [Concurrency & Async Model](concurrency-and-async.md).
+- Threading/foreground service via [Concurrency & Async Model](concurrency-and-async.md).
 
 ## Gotchas & tech debt
 
-- **Inconsistent scoping of `ProjectWithMetadataViewModel`**: `ProjectListFragment` and `ProjectSetupFragment` resolve it at **nav‑graph** scope, but `NewProjectFragment` uses `new ViewModelProvider(this)` (**fragment** scope) — a *different* instance, so the in‑progress new project isn't the shared one.
-- **Response parsing lives in ViewModels** (`OnCompletionResponse`, `storeCharactersForTextBlock`, `OnLanguageResponse`), coupling them to the OpenAI JSON contract.
+- **Inconsistent scoping of `ProjectWithMetadataViewModel`**: `ProjectListFragment`/`ProjectSetupFragment` resolve it at **nav‑graph** scope, but `NewProjectFragment` uses fragment scope — a *different* instance, so the in‑progress new project isn't the shared one.
+- **Response parsing lives in ViewModels** (`OnCompletionResponse`, cast/scene parsing, `OnLanguageResponse`), coupling them to the OpenAI JSON contract.
 - **Synchronous `LiveData.getValue()`** is used in `CharacterLinesViewModel` (`waitForTTS`, `recordAllCharacterLines`, `combineVoices`) assuming data is already loaded → possible `NullPointerException`.
+- **Blocking file I/O in `processChunk`** (`readSpan`) means it must never run on the main thread — every entry routes through a background callback or `backoffExecutor`.
 - **Unchecked casts** in every factory's `create()` (`return (T) new …`).
-- `CharacterLinesViewState` (`ui_state/`) is defined but **not used** by `CharacterLinesFragment` (which keeps a local `List<String>` of names instead).
-- `ProcessTextFileViewModel` carries unused fields (`textChunks` write path, `voices`, `textBlocks`, `tts`).
+- `CharacterLinesViewState` (`ui_state/`) is defined but **not used** by `CharacterLinesFragment`.
 - `TextChunkingViewModel.onCleared()` deletes the project when chunks weren't inserted — navigating away mid‑chunk discards the project.
 
 ## Related docs
@@ -109,3 +144,4 @@ Exposes `MetadataWithCharacters` (characters + language), plays voice samples (o
 - [Audio Pipeline (TTS, Mixing, Storage)](audio-pipeline.md)
 - [Network Layer (OpenAI)](network-layer.md)
 - [Concurrency & Async Model](concurrency-and-async.md)
+</content>

@@ -145,7 +145,37 @@ public class TextBlock  implements Serializable {
             return "textBlock_" + String.valueOf(id) + "_Line_-1.mp3";
         }
     }
-    
+
+    /**
+     * Reverse of {@link #getLineAudioPath(int)}: the line start index encoded in a per-line
+     * clip filename of block {@code blockId}, or {@code -1} when {@code fileName} is not a
+     * valid line clip of that block (different block, foreign naming, unparsable or negative
+     * index — including the {@code _Line_-1} error filename the encoder emits). Keeps the
+     * per-line naming scheme in ONE place, next to the encoder above.
+     */
+    public static int parseLineAudioIndex(int blockId, String fileName)
+    {
+        if (fileName == null)
+        {
+            return -1;
+        }
+        String prefix = "textBlock_" + blockId + "_Line_";
+        int dot = fileName.lastIndexOf('.');
+        if (!fileName.startsWith(prefix) || dot <= prefix.length())
+        {
+            return -1;
+        }
+        try
+        {
+            int index = Integer.parseInt(fileName.substring(prefix.length(), dot));
+            return index < 0 ? -1 : index;
+        }
+        catch (NumberFormatException ex)
+        {
+            return -1;
+        }
+    }
+
     @NonNull
     public BlockState getState()
     {

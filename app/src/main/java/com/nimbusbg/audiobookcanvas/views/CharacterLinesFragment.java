@@ -106,6 +106,13 @@ public class CharacterLinesFragment extends Fragment
                                                                 {
                                                                     updateProgressBar(10000, null);
                                                                 }
+
+                                                                @Override
+                                                                public void onError(String message)
+                                                                {
+                                                                    Log.e("CharacterLinesFragment", "Audio generation failed: " + message);
+                                                                    updateProgressBar(0, R.color.textblock_error);
+                                                                }
                                                             });
                                                         }
                                                     });
@@ -179,6 +186,13 @@ public class CharacterLinesFragment extends Fragment
                         updateProgressBar(10000, R.color.textblock_done);
                         characterLinesViewModel.setCurrentTextblockDone();
                     }
+
+                    @Override
+                    public void onError(String message)
+                    {
+                        Log.e("CharacterLinesFragment", "Stitching failed: " + message);
+                        updateProgressBar(0, R.color.textblock_error);
+                    }
                 });
             }
             else
@@ -218,6 +232,13 @@ public class CharacterLinesFragment extends Fragment
                     {
                         updateProgressBar(10000, R.color.textblock_done);
                         characterLinesViewModel.setCurrentTextblockDone();
+                    }
+
+                    @Override
+                    public void onError(String message)
+                    {
+                        Log.e("CharacterLinesFragment", "Soundscape/publish mixing failed: " + message);
+                        updateProgressBar(0, R.color.textblock_error);
                     }
                 });
             }

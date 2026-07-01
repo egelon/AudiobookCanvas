@@ -8,57 +8,39 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Pure scene-to-layer selection (soundscape Phase C, task 13).
+ * Pure cue&nbsp;&rarr;&nbsp;asset resolution (soundscape Phases 4&ndash;5).
  *
- * <p>Given a scene's mood + setting hint and the available {@link AmbienceAsset}
- * catalog, choose the {@link SceneLayerSpec}s to play: one BED (always, if the
- * catalog has any bed) plus 0&ndash;2 ONESHOTs. The selection is a <b>pure,
- * total, deterministic</b> function of the {@code (SceneMood, catalog)} pair:
- * it never touches Room/Android, it always returns a list (empty only when the
- * catalog has no bed), and the same mood over the same catalog always yields the
- * same asset ids.
+ * <p>{@link #parseCues} turns a scene's raw {@code sound_cues} JSON (as emitted by
+ * the model) into {@link SoundCue}s; {@link #resolveLayers} resolves those cues
+ * against the project's OWNED {@link AmbienceAsset} catalog into the
+ * {@link SceneLayerSpec}s the bake plays, plus the set of cue keys the user does
+ * not yet own (an upsell signal).
  *
- * <p><b>Determinism =&gt; implicit dedup.</b> The chosen bed/one-shot ids depend
- * only on {@code (effect_key, intensity_level)} and stable tie-breaks (lowest
- * asset id), not on catalog ordering. So two scenes that share an atmosphere +
- * intensity resolve to the SAME {@code assetId}(s); callers can reuse the asset
- * across scenes without an extra de-dup pass.
+ * <p><b>Precedence per cue:</b> owned assets realizing the cue's key in the
+ * project genre bundle, else the {@link #CORE_BUNDLE}, else any other owned
+ * bundle; a key with no owned realization at all falls back to the nearest asset
+ * in the whole owned category by V-A (from the neutral origin). <b>Caps:</b> at
+ * most {@link #MAX_BEDS} beds and {@link #MAX_ONESHOT_POOLS} one-shots per scene,
+ * dropping the lowest-prominence cues first; concurrent bed volumes are
+ * normalized onto the {@link #BED_BUS_BUDGET} ambience-bus budget.
  *
- * <h3>Bed selection</h3>
- * <ol>
- *   <li>Pick a target {@code effect_key}: the scene's {@code settingEffectKey}
- *       hint when present AND a bed with that key exists; otherwise the
- *       {@code effect_key} of the bed nearest the scene in V-A space (squared
- *       Euclidean over {@code (valence, arousal)}).</li>
- *   <li>Within that key, pick the variant at the scene's {@code intensityLevel};
- *       if that exact level is missing, fall back to the nearest available level
- *       (ties &rarr; lower level). Ties on id &rarr; lowest id.</li>
- * </ol>
- *
- * <h3>One-shot selection</h3>
- * Up to two ONESHOT assets whose {@code effect_key} matches the scene's setting
- * hint, then its primary atmosphere, then its secondary atmosphere (in that
- * preference order, de-duplicated by effect key). Each is taken at the variant
- * nearest the scene's intensity level. Its {@code oneshotFrequencyPerMin} is
- * scaled by intensity (higher intensity &rarr; more frequent).
+ * <p>The whole path is a <b>pure, total, deterministic</b> function of the
+ * {@code (cues, genre, catalog)} triple: it never touches Room/Android, it never
+ * throws on malformed input, and ties always break toward the lowest asset id, so
+ * identical cues over the same catalog resolve to the same asset ids.
  */
 public final class SoundscapeSelector {
 
     // ---- tunables (recorded in the handoff) -------------------------------
 
-    /** Bed sits low in the mix. */
-    static final int BED_VOLUME = 15;
     /** One-shots sit a bit higher than the bed. */
     static final int ONESHOT_VOLUME = 25;
-    /** Max number of one-shot layers per scene. */
-    static final int MAX_ONESHOTS = 2;
     /** One-shot frequency (per minute) = this * intensityLevel (1..4 -> 2,4,6,8). */
     static final int ONESHOT_FREQ_PER_LEVEL = 2;
 
@@ -67,9 +49,9 @@ public final class SoundscapeSelector {
     /**
      * Ambience-bus budget: all concurrent BED layers together must sit at or below
      * this. Split across beds by relative prominence so three beds don't turn to mud
-     * (mirrors the single-bed {@link #BED_VOLUME}).
+     * (a lone bed takes the whole budget and still sits low in the mix).
      */
-    static final int BED_BUS_BUDGET = BED_VOLUME;
+    static final int BED_BUS_BUDGET = 15;
     /** At most this many concurrent BED layers per scene (lowest-prominence dropped past it). */
     static final int MAX_BEDS = 3;
     /** At most this many concurrent ONESHOT layers per scene (lowest-prominence dropped past it). */
@@ -90,39 +72,10 @@ public final class SoundscapeSelector {
 
     private SoundscapeSelector() {}
 
-    /**
-     * Select the layers for {@code scene} from {@code catalog}.
-     *
-     * @return BED first (when a bed exists) then 0&ndash;2 ONESHOTs; never null,
-     * empty only when the catalog contains no BED asset.
-     */
-    public static List<SceneLayerSpec> selectLayers(SceneMood scene, List<AmbienceAsset> catalog) {
-        List<SceneLayerSpec> specs = new ArrayList<>();
-        if (scene == null || catalog == null || catalog.isEmpty()) {
-            return specs;
-        }
-
-        AmbienceAsset bed = selectBed(scene, catalog);
-        if (bed == null) {
-            // No bed in the catalog -> nothing to anchor the scene; return empty.
-            return specs;
-        }
-        specs.add(new SceneLayerSpec(bed.getId(), ROLE_BED, clampVolume(BED_VOLUME), null));
-
-        int freq = oneshotFrequencyFor(scene.getIntensityLevel());
-        for (AmbienceAsset oneshot : selectOneshots(scene, catalog)) {
-            specs.add(new SceneLayerSpec(
-                    oneshot.getId(), ROLE_ONESHOT, clampVolume(ONESHOT_VOLUME), freq));
-        }
-        return specs;
-    }
-
     // ======================================================================
     // Multi-source cue -> asset resolver (Phase 4).
     //
-    // A NEW path, alongside selectLayers/SceneMood (which the current bake still
-    // uses). Where selectLayers derives layers from a scene's *mood*, this path
-    // resolves the LLM's explicit per-scene sound_cues[] against the project's
+    // Resolves the LLM's explicit per-scene sound_cues[] against the project's
     // OWNED asset catalog, with bundle precedence (project genre -> core ->
     // whole-category V-A fallback) and an upsell signal for cues the user does
     // not yet own. Pure, total, deterministic (ties -> lowest asset id).
@@ -278,7 +231,8 @@ public final class SoundscapeSelector {
         if (categoryAssets.isEmpty()) {
             return null; // nothing of this category owned at all -> no layer, just the upsell.
         }
-        return nearestByVa(neutralMoodFor(cue), categoryAssets);
+        // The cue fallback deliberately queries the neutral V-A origin (deterministic).
+        return nearestByVa(0.0, 0.0, categoryAssets);
     }
 
     /** Keep the {@code cap} highest-prominence resolutions; ties break toward the lowest asset id. */
@@ -350,69 +304,7 @@ public final class SoundscapeSelector {
         return out;
     }
 
-    /**
-     * A neutral-mood {@link SceneMood} for a cue, used only to drive the whole-category V-A
-     * fallback ({@link #nearestByVa} reads valence/arousal/id). Neutral V-A (0,0) means the
-     * fallback picks the category asset nearest the V-A origin, deterministically.
-     */
-    private static SceneMood neutralMoodFor(SoundCue cue) {
-        int level = cue == null ? 1 : cue.intensity;
-        return new SceneMood(0.0, 0.0, level, cue == null ? null : cue.key, null, null);
-    }
-
-    // ---- bed --------------------------------------------------------------
-
-    private static AmbienceAsset selectBed(SceneMood scene, List<AmbienceAsset> catalog) {
-        List<AmbienceAsset> beds = ofCategory(catalog, CATEGORY_BED);
-        if (beds.isEmpty()) {
-            return null;
-        }
-        String targetKey = resolveBedEffectKey(scene, beds);
-        List<AmbienceAsset> withKey = withEffectKey(beds, targetKey);
-        // targetKey is always one present among beds, so withKey is non-empty.
-        return nearestIntensityVariant(withKey, scene.getIntensityLevel());
-    }
-
-    /**
-     * The setting hint when it actually matches a bed, otherwise the effect key
-     * of the V-A-nearest bed.
-     */
-    private static String resolveBedEffectKey(SceneMood scene, List<AmbienceAsset> beds) {
-        String hint = scene.getSettingEffectKey();
-        if (hint != null && !hint.isEmpty() && hasEffectKey(beds, hint)) {
-            return hint;
-        }
-        AmbienceAsset nearest = nearestByVa(scene, beds);
-        return nearest.getEffectKey();
-    }
-
     // ---- one-shots --------------------------------------------------------
-
-    private static List<AmbienceAsset> selectOneshots(SceneMood scene, List<AmbienceAsset> catalog) {
-        List<AmbienceAsset> oneshots = ofCategory(catalog, CATEGORY_ONESHOT);
-        List<AmbienceAsset> chosen = new ArrayList<>();
-        if (oneshots.isEmpty()) {
-            return chosen;
-        }
-        // Preference order: setting hint, primary atmosphere, secondary atmosphere.
-        // De-dup keys so each contributes at most one layer.
-        Set<String> keys = new LinkedHashSet<>();
-        addIfPresent(keys, scene.getSettingEffectKey());
-        addIfPresent(keys, scene.getPrimaryAtmosphere());
-        addIfPresent(keys, scene.getSecondaryAtmosphere());
-
-        for (String key : keys) {
-            List<AmbienceAsset> withKey = withEffectKey(oneshots, key);
-            if (withKey.isEmpty()) {
-                continue;
-            }
-            chosen.add(nearestIntensityVariant(withKey, scene.getIntensityLevel()));
-            if (chosen.size() >= MAX_ONESHOTS) {
-                break;
-            }
-        }
-        return chosen;
-    }
 
     static int oneshotFrequencyFor(int intensityLevel) {
         int level = intensityLevel < 1 ? 1 : intensityLevel;
@@ -431,32 +323,14 @@ public final class SoundscapeSelector {
         return out;
     }
 
-    private static List<AmbienceAsset> withEffectKey(List<AmbienceAsset> assets, String effectKey) {
-        List<AmbienceAsset> out = new ArrayList<>();
-        for (AmbienceAsset a : assets) {
-            if (effectKey != null && effectKey.equals(a.getEffectKey())) {
-                out.add(a);
-            }
-        }
-        return out;
-    }
-
-    private static boolean hasEffectKey(List<AmbienceAsset> assets, String effectKey) {
-        for (AmbienceAsset a : assets) {
-            if (effectKey.equals(a.getEffectKey())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Nearest in squared-Euclidean V-A; ties broken by lowest asset id. */
-    private static AmbienceAsset nearestByVa(SceneMood scene, List<AmbienceAsset> assets) {
+    /** Nearest to {@code (valence, arousal)} in squared-Euclidean V-A; ties broken by lowest asset id. */
+    private static AmbienceAsset nearestByVa(double valence, double arousal,
+                                             List<AmbienceAsset> assets) {
         AmbienceAsset best = null;
         double bestDistSq = Double.POSITIVE_INFINITY;
         for (AmbienceAsset a : assets) {
-            double dv = scene.getValence() - a.getValence();
-            double da = scene.getArousal() - a.getArousal();
+            double dv = valence - a.getValence();
+            double da = arousal - a.getArousal();
             double distSq = dv * dv + da * da;
             if (distSq < bestDistSq || (distSq == bestDistSq && a.getId() < best.getId())) {
                 bestDistSq = distSq;
@@ -490,12 +364,6 @@ public final class SoundscapeSelector {
         return best;
     }
 
-    private static void addIfPresent(Set<String> set, String key) {
-        if (key != null && !key.isEmpty()) {
-            set.add(key);
-        }
-    }
-
     private static int clampVolume(int v) {
         return v < 0 ? 0 : (v > 100 ? 100 : v);
     }
@@ -503,41 +371,6 @@ public final class SoundscapeSelector {
     // ======================================================================
     // Value types (plain POJOs — no Android/Room).
     // ======================================================================
-
-    /**
-     * The selection input: a scene's mood + setting hint + pre-derived
-     * atmosphere families. {@code valence}/{@code arousal} drive V-A matching;
-     * {@code intensityLevel} (1..4) picks the bed variant and scales one-shot
-     * frequency; {@code settingEffectKey} (nullable) is the strongest bed hint;
-     * {@code primaryAtmosphere}/{@code secondaryAtmosphere} (nullable) drive
-     * one-shot matching.
-     */
-    public static final class SceneMood {
-        private final double valence;
-        private final double arousal;
-        private final int intensityLevel;
-        private final String settingEffectKey;   // nullable
-        private final String primaryAtmosphere;  // nullable
-        private final String secondaryAtmosphere;// nullable
-
-        public SceneMood(double valence, double arousal, int intensityLevel,
-                         String settingEffectKey, String primaryAtmosphere,
-                         String secondaryAtmosphere) {
-            this.valence = valence;
-            this.arousal = arousal;
-            this.intensityLevel = intensityLevel;
-            this.settingEffectKey = settingEffectKey;
-            this.primaryAtmosphere = primaryAtmosphere;
-            this.secondaryAtmosphere = secondaryAtmosphere;
-        }
-
-        public double getValence() { return valence; }
-        public double getArousal() { return arousal; }
-        public int getIntensityLevel() { return intensityLevel; }
-        public String getSettingEffectKey() { return settingEffectKey; }
-        public String getPrimaryAtmosphere() { return primaryAtmosphere; }
-        public String getSecondaryAtmosphere() { return secondaryAtmosphere; }
-    }
 
     /**
      * One selected layer of a scene's mix (the unit task 16's mixer consumes).

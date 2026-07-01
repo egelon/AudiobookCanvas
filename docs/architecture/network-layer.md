@@ -1,11 +1,11 @@
-# Network Layer (OpenAI)
+# Network Layer (OpenAI + ElevenLabs)
 
-All remote calls go to OpenAI over HTTP. `GptApiRepository` builds three kinds of request — Named‑Entity‑Recognition (NER) chat completion, language identification, and text‑to‑speech — serializes them with Gson, and dispatches them through the shared `OkHttpSingleton`. Responses return on OkHttp's callback thread via `ApiResponseListener`; the calling ViewModel parses the body. This document covers the client, the request/response POJOs, and the strict JSON‑Schema mechanism that forces structured model output.
+All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiRepository` builds five kinds of OpenAI request — Named‑Entity‑Recognition (NER) chat completion, **scene detection**, **cast update**, language identification, and text‑to‑speech — serializes them with Gson, and dispatches them async; responses return on OkHttp's callback thread via `ApiResponseListener`, and the calling ViewModel parses the body. A separate ElevenLabs path (`AmbienceGenerationRepository`) generates ambience for BYO‑key users. This document covers the client, the request/response POJOs, and the strict JSON‑Schema mechanism that forces structured model output.
 
 ## Responsibilities
 
-- Construct and send OpenAI requests (NER, language ID, TTS).
-- Inject the API key and content type at the HTTP layer.
+- Construct and send OpenAI requests (NER, scene detection, cast update, language ID, TTS).
+- Inject the API key and content type at the HTTP layer; never log the key.
 - Define the Gson POJOs for request bodies and parsed responses.
 - Enforce structured output via OpenAI `json_schema` response formats.
 - Map a detected language code to its dialogue start/end characters.
@@ -15,60 +15,70 @@ All remote calls go to OpenAI over HTTP. `GptApiRepository` builds three kinds o
 | Type | Role | Path |
 |------|------|------|
 | `GptApiRepository` | Builds + enqueues all OpenAI requests | `data/repository/GptApiRepository.java` |
-| `OkHttpSingleton` | Process‑wide `OkHttpClient`, request builder | `data/singletons/OkHttpSingleton.java` |
+| `OkHttpSingleton` | Process‑wide `OkHttpClient`, request builder, debug body logging | `data/singletons/OkHttpSingleton.java` |
 | `ApiResponseListener` | Raw OkHttp callback bridge | `data/listeners/ApiResponseListener.java` |
-| `GptChatRequest` | Chat completion body | `data/network/GptChatRequest.java` |
+| `GptChatRequest` | Chat completion body (reasoning params) | `data/network/GptChatRequest.java` |
 | `GptChatMessage` | A `{role, content}` message | `data/network/GptChatMessage.java` |
 | `GptResponseFormat` | `{type:"json_schema", json_schema:{…}}` | `data/network/GptResponseFormat.java` |
 | `CharacterLinesResponseSchema` | NER strict schema (hardcoded JSON) | `data/network/CharacterLinesResponseSchema.java` |
-| `TextLanguageResponseSchema` | Language strict schema (hardcoded JSON) | `data/network/TextLanguageResponseSchema.java` |
-| `GptTextToSpeechRequest` | TTS body | `data/network/GptTextToSpeechRequest.java` |
+| `SceneDetectionResponseSchema` | Scene strict schema | `data/network/SceneDetectionResponseSchema.java` |
+| `CastUpdateResponseSchema` | Cast‑update strict schema | `data/network/CastUpdateResponseSchema.java` |
+| `TextLanguageResponseSchema` | Language strict schema | `data/network/TextLanguageResponseSchema.java` |
+| `GptTextToSpeechRequest` | TTS body (`gpt-4o-mini-tts`) | `data/network/GptTextToSpeechRequest.java` |
 | `GptChatResponse` / `GptChatChoice` / `GptUsage` / `GptError` | Parsed completion response | `data/network/*.java` |
 | `GptCompletion` / `GptCharacterLine` / `GptCharacter` | Parsed NER payload | `data/network/*.java` |
+| `CastUpdate` / `CastMember` | Parsed cast‑update payload | `data/network/*.java` |
+| `SceneDraft` | Analyzer‑neutral scene holder (byte spans + V‑A) | `data/network/SceneDraft.java` |
 | `GptLanguageIdentification` | Language result **+ dialogue‑char map** | `data/network/GptLanguageIdentification.java` |
+| `ElevenMusicComposeRequest` / `ElevenSfxRequest` | ElevenLabs generation bodies | `data/network/*.java` |
 | `Result<T>` | Generic `Success`/`Error` wrapper | `data/network/Result.java` |
 
 ## How it works / data flow
 
 ### Client & auth (`OkHttpSingleton`)
 
-A lazy singleton holding one `OkHttpClient`, configured with: a `Dispatcher` whose `maxRequestsPerHost = availableProcessors()`, a matching `ConnectionPool`, `readTimeout` 60 s, `connectTimeout` **2 s**, `retryOnConnectionFailure(true)`, and a 1 MB disk cache under `cacheDir/okhttp`. `createRequest(url, jsonBody, apiKey)` builds a `POST` with `Content-Type: application/json` and `Authorization: Bearer <apiKey>`. `cancelAllRequests()` calls `dispatcher().cancelAll()` (used to abort a run).
+A lazy singleton holding one `OkHttpClient`, configured with: a `Dispatcher` whose `maxRequestsPerHost = availableProcessors()`, a matching `ConnectionPool`, **`readTimeout` 180 s** (the `gpt-5.4` reasoning model — especially scene‑aware analysis — can think well past a minute), `writeTimeout` 60 s, `connectTimeout` **15 s**, `retryOnConnectionFailure(true)`, and a 1 MB disk cache under `cacheDir/okhttp`. `createRequest(url, jsonBody, apiKey)` builds a `POST` with `Content-Type: application/json; charset=utf-8` and `Authorization: Bearer <apiKey>`. `cancelAllRequests()` calls `dispatcher().cancelAll()` (used to abort a run).
+
+In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the request method/URL/body and the response status/timing/body, splitting long bodies into ~3500‑char chunks to dodge logcat truncation. It deliberately **does not log headers**, so the API key never reaches the log.
 
 ### Configuration
 
-- **API key**: `GptApiRepository`'s constructor reads `openai_API_key` from default `SharedPreferences`; nothing is hardcoded.
-- **Endpoints**: `R.string.openai_completions_endpoint` and `R.string.openai_speech_endpoint` (from `res/values/strings.xml`).
+- **API key**: `GptApiRepository`'s constructor reads `openai_API_key` from default `SharedPreferences`; nothing is hardcoded. `hasApiKey()` gates the optional LLM scene‑detection path (and the ElevenLabs generation path) — without a key the app falls back to offline on‑device analysis.
+- **Endpoints**: `R.string.openai_completions_endpoint` (`…/v1/chat/completions` — used by NER, scene detection, cast update, **and** language ID) and `R.string.openai_speech_endpoint` (`…/v1/audio/speech`), from `res/values/strings.xml`.
 - **Model IDs** (hardcoded in `GptApiRepository`):
-  - NER completion → `ft:gpt-4o-2024-08-06:personal::A3PcsOfF` (a fine‑tuned model).
-  - Language ID → `gpt-4o-2024-08-06`.
-  - TTS → `tts-1` (response format `wav`, speed `1.0`).
+  - NER, scene detection, language ID, cast update → **`gpt-5.4`** (a *reasoning* model).
+  - TTS → **`gpt-4o-mini-tts`** (response format `mp3`, speed `1.0`).
 
-### The three requests
+### The five OpenAI requests
 
-| Method | Model | Endpoint | Response format |
-|--------|-------|----------|-----------------|
-| `getCompletion(text, tag, listener)` | fine‑tuned NER | completions | `CharacterLinesResponseSchema` |
-| `getTextLanguage(sample, tag, listener)` | `gpt-4o-2024-08-06` | completions | `TextLanguageResponseSchema` |
-| `getSpeech(input, voice, tag, listener)` | `tts-1` | speech | n/a (returns audio bytes) |
+| Method | Model | `reasoning_effort` | `max_completion_tokens` | Response format |
+|--------|-------|--------------------|-------------------------|-----------------|
+| `getCompletion(text, roster, prev, tag, listener)` | `gpt-5.4` | `low` | 32000 | `CharacterLinesResponseSchema` |
+| `detectScenes(text, prev, openHint, tag, listener)` | `gpt-5.4` | `low` | 16000 | `SceneDetectionResponseSchema` |
+| `updateCast(prevChunk, currChunk, roster, tag, listener)` | `gpt-5.4` | `low` | 8000 | `CastUpdateResponseSchema` |
+| `getTextLanguage(sample, tag, listener)` | `gpt-5.4` | `low` | 4000 | `TextLanguageResponseSchema` |
+| `getSpeech(input, voice, tag, listener)` | `gpt-4o-mini-tts` | n/a | n/a | n/a (audio bytes) |
 
-`GptChatRequest` sends `temperature = 0`, `max_tokens = 1700`, `top_p = 1`, `frequency_penalty = 0`, `presence_penalty = 0`. (Note: `temperature` and `top_p` are declared `int`, so only integer values are expressible.) The NER system prompt instructs the model to copy each input line verbatim, mark narration as the `Narrator`, use `Unknown` for unattributable dialogue, and emit one `characterLines` entry per input line plus a deduplicated `characters` array with inferred gender — exactly the shape the schema enforces.
+Because `gpt-5.4` is a reasoning model it **rejects** the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`); `GptChatRequest` therefore carries `reasoning_effort` + `max_completion_tokens` instead (both nullable, omitted for TTS). The NER system prompt is structured for **prompt caching** (a fixed instruction prefix + roster, then the variable block as a separate user message) and the headroom (32k) accounts for line‑by‑line output expanding 2–2.5× over the input.
 
 ### Strict structured output
 
-`GptResponseFormat` serializes to `{ "type": "json_schema", "json_schema": { … } }`, where the inner object is parsed from a **hardcoded JSON string** (`JsonParser.parseString(...)`). Both schemas set `"strict": true` and `"additionalProperties": false`:
+`GptResponseFormat` serializes to `{ "type": "json_schema", "json_schema": { … } }`, where the inner object is parsed from a **hardcoded JSON string** (`JsonParser.parseString(...)`). All schemas set `"strict": true` and `"additionalProperties": false`:
 
-- `CharacterLinesResponseSchema` → object with `characterLines: [{line, character}]` and `characters: [{character, gender ∈ {male,female,unknown}}]`.
-- `TextLanguageResponseSchema` → object with `language ∈ {en_US, en_GB, fr_FR, de_DE, es_ES, pt_PT, it_IT, ru_RU, bg_BG, el_GR}`.
+- **`CharacterLinesResponseSchema`** → `characterLines: [{ reasoning, line, character, surface_form, canonical_name, is_new_entity, confidence }]` + `characters: [{ character, gender ∈ {male,female,unknown} }]`. The mandatory `reasoning` field comes *first* so the model commits to a rationale before the attribution; `surface_form` is the name exactly as written and `canonical_name` is the roster‑resolved identity.
+- **`SceneDetectionResponseSchema`** → `scenes: [{ start_line, end_line (0‑based, inclusive), valence, arousal, primary, secondary, description, participants[], continues_open, open_at_end }]`. `continues_open`/`open_at_end` drive the cross‑chunk open‑scene carry‑forward.
+- **`CastUpdateResponseSchema`** → `characters: [{ canonical_name, aliases[], gender ∈ {male,female,unknown}, age ∈ {child,young,adult,old,unknown} }]`.
+- **`TextLanguageResponseSchema`** → `language ∈ {en_US, en_GB, fr_FR, de_DE, es_ES, pt_PT, it_IT, ru_RU, bg_BG, el_GR}`.
 
 ### Request lifecycle
 
 ```mermaid
 sequenceDiagram
-    participant VM as CharacterLinesViewModel
+    participant VM as ProcessTextFileViewModel
     participant GR as GptApiRepository
     participant OK as OkHttpSingleton
     participant API as OpenAI
-    VM->>GR: getCompletion(text, tag, listener)
+    VM->>GR: getCompletion(text, roster, prev, tag, listener)
     GR->>GR: build GptChatRequest + schema, Gson.toJson
     GR->>OK: createRequest(endpoint, json, apiKey)
     GR->>OK: client.newCall(request).enqueue(cb)
@@ -82,11 +92,19 @@ sequenceDiagram
     end
 ```
 
-`ApiResponseListener` exposes the raw `Call`/`Response`; **deserialization of the body into `GptChatResponse` and then into `GptCompletion` (NER) or the language value happens in the ViewModel**, not in the repository. `GptChatResponse.hasError()` guards the `GptError` payload.
+`ApiResponseListener` exposes the raw `Call`/`Response`; **deserialization of the body happens in the ViewModel**, not in the repository. `GptChatResponse.hasError()` guards the `GptError` payload.
+
+### NER attribution model (canonical names, never Narrator for dialogue)
+
+The persistence side (`AudiobookRepository.persistNerResult` / `resolveCanonical`) consumes the schema's new fields:
+
+- **Attribute via `canonical_name`, not the bare `surface_form`.** For a known entity (`is_new_entity == false`) with a non‑blank `canonical_name`, that canonical value is trusted directly — the roster was built before NER and the model already mapped pronouns/descriptors to it with full context; re‑deriving a match locally would wrongly drop them to `Unknown`. New/blank entities fall back to `surface_form`.
+- **Unresolved dialogue speaker → `Unknown`, never `Narrator`.** When the roster is frozen (`allowMint == false`), an unmatched speaker is fuzzy‑matched (threshold 0.85) against the **active** roster, but `Narrator` is explicitly skipped from that match — dialogue can never be narration. Both `Narrator` and `Unknown` are guaranteed to exist.
+- **Idempotent lines:** prior `CharacterLine`s for a block are deleted before re‑insert, so retry/resume never duplicates lines.
 
 ### Language → dialogue characters
 
-`GptLanguageIdentification` holds the detected `language` and computes the dialogue start/end characters in `getDialogue_start()`/`getDialogue_end()` (a `switch` on the ISO code). These characters drive both chunking ([Repository Layer](repository-layer.md)) and the NER prompt:
+`GptLanguageIdentification` holds the detected `language` and computes the dialogue start/end characters in `getDialogue_start()`/`getDialogue_end()` (a `switch` on the ISO code). These characters drive both chunking ([Repository Layer](repository-layer.md)) and the NER/scene prompts:
 
 | Language | start | end |
 |----------|-------|-----|
@@ -97,32 +115,39 @@ sequenceDiagram
 
 When start == end (pt_PT, bg_BG), the chunker uses the em‑dash‑per‑paragraph strategy.
 
+### ElevenLabs ambience generation (BYO‑key)
+
+`AmbienceGenerationRepository` ([Repository Layer](repository-layer.md)) uses the same `OkHttpSingleton` to call ElevenLabs for users who supply a key: `ElevenSfxRequest` → `…/v1/sound-generation` (ambience SFX, `prompt_influence` 0.3) and `ElevenMusicComposeRequest` → `…/v1/music/compose` (`model_id "music_v1"`, `force_instrumental true`). These are gated, cached as `AmbienceAsset` rows, and deduplicated per `(effect_key, intensity_level)`. Endpoints/pricing in those POJOs are a mid‑2026 snapshot and carry a "re‑verify before shipping" note.
+
 ## Conventions & patterns
 
 - Build a typed request POJO, serialize with a fresh `Gson`, and call `enqueueRequest(endpoint, json, listener)`.
 - Always go through `OkHttpSingleton` (single client, shared dispatcher/cache); never construct an `OkHttpClient` ad hoc.
 - Force structured output with a `strict` `json_schema` response format; keep schema strings and prompts together.
 - Endpoints and prompts that face the network live in `strings.xml`, not in code.
+- For a reasoning model, set `reasoning_effort` + `max_completion_tokens`; never the sampling params.
 
 ## Interactions / dependencies
 
-- Called by `CharacterLinesViewModel` (NER, TTS), the chunking/language ViewModels (`getTextLanguage`), and character‑settings flows. See [ViewModel Layer](viewmodel-layer.md).
+- Called by `ProcessTextFileViewModel` (NER, cast update, scene detection, language ID) and `CharacterLinesViewModel`/`CharacterSettingsViewModel` (TTS). See [ViewModel Layer](viewmodel-layer.md).
 - TTS bytes returned by `getSpeech` feed the [Audio Pipeline](audio-pipeline.md) (network voice path).
+- `SceneDraft` output is persisted by `SceneRepository`; cast output by `AudiobookRepository` — see [Repository Layer](repository-layer.md).
 - Concurrency/threading via OkHttp's dispatcher — see [Concurrency & Async Model](concurrency-and-async.md).
 
 ## Gotchas & tech debt
 
-- **`LineProperties` and `LineItemSchemaProperties` are vestigial** — early POJO models of the NER schema (with placeholder values), superseded by the hardcoded JSON string in `CharacterLinesResponseSchema`. They are not referenced by `GptApiRepository`.
+- **`LineProperties` and `LineItemSchemaProperties` are vestigial** — early POJO models of the NER schema, superseded by the hardcoded JSON strings. Not referenced by `GptApiRepository`.
 - **`Result<T>` (Success/Error) is a generic wrapper not used in the active request flow** — response handling uses `ApiResponseListener` + manual Gson parsing instead.
-- `connectTimeout` is a tight **2 s**, which can spuriously fail on slow networks while `readTimeout` is a generous 60 s.
-- `temperature`/`top_p` typed as `int` preclude fractional sampling values.
+- **`GptCharacter`'s constructor parameter is misnamed** (`name` is actually assigned to `gender`).
 - Response parsing lives in the ViewModel, so the network layer alone is not a complete abstraction of the API contract.
-- `GptApiRepository` has an empty `if(!API_key.isEmpty()){}` block (leftover scaffolding).
+- Four distinct LLM calls per chunk (cast update, NER, scene detection, plus periodic language ID) on a slow reasoning model make the processing pass long — hence the foreground service, 180 s read timeout, and retry/backoff (see [ViewModel Layer](viewmodel-layer.md)).
+- ElevenLabs endpoint URLs/pricing are an explicit snapshot and must be re‑verified before any release.
 
 ## Related docs
 
-- [Repository Layer](repository-layer.md) — `GptApiRepository` as one repository among several.
+- [Repository Layer](repository-layer.md) — `GptApiRepository`/`AmbienceGenerationRepository` among the repositories.
 - [Audio Pipeline (TTS, Mixing, Storage)](audio-pipeline.md) — consumes `getSpeech` output.
 - [ViewModel Layer](viewmodel-layer.md) — parses responses, drives the calls.
 - [Concurrency & Async Model](concurrency-and-async.md)
 - [Build, Config & Tooling](build-and-tooling.md) — where the key and endpoints are configured.
+</content>

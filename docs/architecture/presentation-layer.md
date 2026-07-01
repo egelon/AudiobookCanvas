@@ -16,15 +16,17 @@ The UI is a **single Activity** (`MainActivity`) hosting a stack of Fragments dr
 | `MainActivity` | Single activity, `NavController`, action bar | `views/MainActivity.java` |
 | `nav_graph.xml` | Destinations + actions | `res/navigation/nav_graph.xml` |
 | `ProjectListFragment` | Project list, API‑key gating, menu | `views/ProjectListFragment.java` |
-| `NewProjectFragment` | Create project, pick `.txt` | `views/NewProjectFragment.java` |
-| `TextChunkingFragment` | Language detect + chunk progress | `views/TextChunkingFragment.java` |
-| `TextPreparationFragment` | NER per block, review list | `views/TextPreparationFragment.java` |
-| `CharacterLinesFragment` | Per‑line review + audio generation | `views/CharacterLinesFragment.java` |
+| `NewProjectFragment` | Create project, pick a document | `views/NewProjectFragment.java` |
+| `TextChunkingFragment` | Extract + language detect + chunk progress | `views/TextChunkingFragment.java` |
+| `TextPreparationFragment` | Processing (cast/NER/scene) progress + review list | `views/TextPreparationFragment.java` |
+| `CharacterLinesFragment` | Per‑line review + audio/soundscape generation | `views/CharacterLinesFragment.java` |
 | `ProjectSetupFragment` | Existing‑project metadata/actions | `views/ProjectSetupFragment.java` |
 | `CharacterSettingsFragment` | Per‑character voice picker | `views/CharacterSettingsFragment.java` |
-| `SettingsFragment` | Preferences (API key) | `views/SettingsFragment.java` |
+| `CharactersFragment` | Character roster + merge | `views/CharactersFragment.java` |
+| `ConfirmationDialogFragment` | Reusable yes/no dialog (Fragment Result API) | `views/ConfirmationDialogFragment.java` |
+| `SettingsFragment` | Preferences (API key, voice, chunking, soundscape) | `views/SettingsFragment.java` |
 | `AboutFragment` | Static about screen | `views/AboutFragment.java` |
-| `ProjectAdapter` / `TextBlockAdapter` | RecyclerView adapters | `views/*.java` |
+| `ProjectAdapter` / `TextBlockAdapter` / `CharactersAdapter` | RecyclerView adapters | `views/*.java` |
 
 ## How it works / data flow
 
@@ -41,19 +43,22 @@ flowchart LR
     PL -.menu.-> SET["SettingsFragment"]
     PL -.menu.-> AB["AboutFragment"]
     NP -->|actionStartProcessing| TC["TextChunkingFragment"]
+    NP -->|actionCancelNewProject| PL
     TC -->|actionTextChunked| TP["TextPreparationFragment"]
     TC -->|actionStopTextChunking| PL
     PS -->|actionContinueProcessing| TP
     PS -->|actionChangeCharacterVoices| CS["CharacterSettingsFragment"]
-    PS -->|actionBackToProjectList| PL
+    PS -->|actionOpenCharacters| CH["CharactersFragment"]
+    PS -->|actionBackToProjectList / actionCancelProjectSetup| PL
     TP -->|actionProcessedTextBlockSelected| CL["CharacterLinesFragment"]
+    TP -->|actionBackFromTextProcessing| PS
 ```
 
-Arguments pass through `Bundle`s with string keys (`projectID`, `isNewProject`, `txtFileUri`, `textblockID`). Most fragments register an `OnBackPressedCallback` to control back navigation explicitly.
+Arguments pass through `Bundle`s with string keys (`projectID`, `isNewProject`, `txtFileUri`, `textblockID`). Most fragments register an `OnBackPressedCallback` to control back navigation explicitly. `SettingsFragment`/`AboutFragment` are reached from the options menu.
 
 ### Fragment ↔ ViewModel binding & scope
 
-Fragments obtain their ViewModel through `ViewModelProvider`. Three fragments scope the ViewModel to the **navigation graph** (`getViewModelStoreOwner(R.id.nav_graph)`) so it survives within the flow; others scope to the fragment. ViewModels needing constructor args use a factory (see [ViewModel Layer](viewmodel-layer.md)).
+Fragments obtain their ViewModel through `ViewModelProvider`. Several scope the ViewModel to the **navigation graph** (`getViewModelStoreOwner(R.id.nav_graph)`) so it survives within the flow; others scope to the fragment. ViewModels needing constructor args use a factory (see [ViewModel Layer](viewmodel-layer.md)).
 
 | Fragment | ViewModel | Scope |
 |----------|-----------|-------|
@@ -63,27 +68,31 @@ Fragments obtain their ViewModel through `ViewModelProvider`. Three fragments sc
 | `TextPreparationFragment` | `ProcessTextFileViewModel` | nav‑graph |
 | `CharacterLinesFragment` | `CharacterLinesViewModel` | fragment |
 | `CharacterSettingsFragment` | `CharacterSettingsViewModel` | nav‑graph |
+| `CharactersFragment` | `CharactersViewModel` | nav‑graph |
 
 ### Notable screens
 
-- **`ProjectListFragment`** — if `hasApiKey()` is false it shows the API‑key prompt card + tutorial arrow and hides the list/FAB. Otherwise a `RecyclerView` + `ProjectAdapter` shows projects with an empty‑state view; the FAB triggers `actionProjectAdded`. Hosts the options menu (`settings_menu` → Settings/About).
-- **`NewProjectFragment`** — picks a file via `ActivityResultContracts`‑style `ACTION_OPEN_DOCUMENT` (`text/*`), takes a **persistable URI permission**, mirrors text fields into the ViewModel via `TextWatcher`s, and on "process" inserts the project then navigates to chunking.
-- **`TextChunkingFragment`** — calls `getTextFileLanguage()` (which detects language, chunks, and inserts blocks), and observes the project's text blocks to auto‑advance once `areTextBlocksInserted()`.
-- **`TextPreparationFragment`** — `RecyclerView` + `TextBlockAdapter`; buttons enqueue/stop/retry NER; gates the enqueue button on TTS init. Tapping a `NOT_REVIEWED`/`REVIEWED` block opens `CharacterLinesFragment`.
-- **`CharacterLinesFragment`** — a chain of observers (`projectMetadata` → `ttsInitStatus` → `allCharacters` → `textBlockWithData`) then **dynamically inflates** one `character_line_item` per line into a `LinearLayout`: a `Spinner` (reassign character → `updateCharacter`) plus the line text. The "generate audio" button drives `recordAllCharacterLines`; `processedUtterances`/`wavFilesStitched` observers chain stitching → background music.
-- **`CharacterSettingsFragment`** — per character, a voice `Spinner` populated from on‑device voices mapped to friendly names (e.g. `en-us-x-tpf-local` → "US Female 1") via a hardcoded map; selection persists through `updateCharacterVoice`. Gender drives a chip background drawable; the sample button calls `requestOnlineVoiceSampleText`.
-- **`SettingsFragment`** — `PreferenceFragmentCompat` over `res/xml/root_preferences.xml` (where the OpenAI key is entered). **`AboutFragment`** — a near‑empty generated scaffold.
+- **`ProjectListFragment`** — if `hasApiKey()` is false it shows the API‑key prompt card + tutorial arrow and hides the list/FAB. Otherwise a `RecyclerView` + `ProjectAdapter` shows projects with an empty‑state view; the FAB triggers `actionProjectAdded`. Hosts the options menu (Settings/About).
+- **`NewProjectFragment`** — picks a file via `ACTION_OPEN_DOCUMENT` (now accepting TXT/EPUB/PDF/DOCX, not just `text/*`), takes a **persistable URI permission**, mirrors text fields into the ViewModel via `TextWatcher`s, and on "process" inserts the project then navigates to chunking.
+- **`TextChunkingFragment`** — drives `TextChunkingViewModel`, which **extracts** the document (via `DocumentImportRepository`), detects language, chunks, and writes the immutable `BookSource`. It observes the project's text blocks to auto‑advance once blocks are inserted, and surfaces extraction failures (including DRM‑protected files) via the ViewModel's `extractionError`.
+- **`TextPreparationFragment`** — `RecyclerView` + `TextBlockAdapter`; buttons enqueue/stop/retry the processing pass. The pass now runs under the foreground `ProcessingService`, so the screen shows **live progress** (chunk N of M), an **ETA**, a **cast‑change feed**, and a **halted/error** state when retries are exhausted. Tapping a `NOT_REVIEWED`/`REVIEWED` block opens `CharacterLinesFragment`.
+- **`CharacterLinesFragment`** — a chain of observers (`projectMetadata` → `ttsInitStatus` → `allCharacters` → `textBlockWithData`) then **dynamically inflates** one `character_line_item` per line into a `LinearLayout`: a `Spinner` (reassign character → `updateCharacter`) plus the line text. The "generate audio" button drives `recordAllCharacterLines` (on‑device or OpenAI per `VoicePreferences`); `processedUtterances`/`wavFilesStitched` observers chain stitching → soundscape baking. A **Play** button previews the stitched block audio.
+- **`CharacterSettingsFragment`** — per character, a voice `Spinner` populated from on‑device voices (friendly names via a hardcoded map) or OpenAI voices; selection persists through `updateCharacterVoice`. Gender drives a chip background; the sample button plays a voice preview.
+- **`CharactersFragment`** — backs `CharactersViewModel`: a `RecyclerView` + `CharactersAdapter` of `CharacterRow`s (canonical character + its aliases) with multi‑select and a **merge** action (reversible). Reached from `ProjectSetupFragment`.
+- **`ConfirmationDialogFragment`** — a reusable yes/no dialog that returns its result through the Fragment Result API (survives rotation).
+- **`SettingsFragment`** — `PreferenceFragmentCompat` over `res/xml/root_preferences.xml`: OpenAI key, voice mode (on‑device vs OpenAI HQ), chunking token budget / retry cap, and soundscape master/volume toggles. **`AboutFragment`** — a near‑empty generated scaffold.
 
 ### Adapters
 
-- **`ProjectAdapter`** (`project_item.xml`) — shows id/name and a status telltale colored by completion (`status_done`/`status_idle`/`status_in_progress`); `setProjects` + `notifyDataSetChanged`.
-- **`TextBlockAdapter`** (`text_block_item.xml`) — renders a snippet whose text and telltale color vary by `BlockState` (e.g. `WAITING_RESPONSE` → "AI is thinking...", `ERROR` → failure message).
+- **`ProjectAdapter`** (`project_item.xml`) — id/name + a status telltale colored by completion.
+- **`TextBlockAdapter`** (`text_block_item.xml`) — a snippet whose text/telltale color vary by `BlockState` (e.g. `WAITING_RESPONSE` → "AI is thinking…", `ERROR` → failure message).
+- **`CharactersAdapter`** (`characters_item.xml`) — a `CharacterRow` (canonical name + aliases + gender chip) with selection state for merges.
 
 ### Design system — "Indigo" Material 3
 
 `Theme.AudiobookCanvas` extends `Theme.Material3.DayNight`. Tokens live in `res/values/` (with `values-night/` dark overrides):
 
-- **Color** (`colors.xml`): brand seed `brand_indigo #6366F1`, a full M3 scheme (`md_primary #4F46E5`, secondary/tertiary/error, surfaces, tonal `md_surface_container_*`, outline, inverse, scrim), semantic **status colors** (`status_idle/in_progress/processing/review/done/error`) with legacy `textblock_*` aliases used by the adapters, and translucent **voice chip** tints (male/female/general).
+- **Color** (`colors.xml`): brand seed `brand_indigo #6366F1`, a full M3 scheme (`md_primary #4F46E5`, secondary/tertiary/error, surfaces, tonal `md_surface_container_*`, outline, inverse, scrim), semantic **status colors** (`status_idle/in_progress/processing/review/done/error`) with legacy `textblock_*` aliases used by the adapters, translucent **voice chip** tints, and the **character‑role chip** colors (`role_protagonist/villain/background_background`).
 - **Theme/shape/components** (`themes.xml`, `styles.xml`): maps M3 color attrs, sets `shapeAppearance{Small,Medium,Large}Component` → `ShapeAppearance.Audiobook.*`, and default component styles (`Widget.Audiobook.Button/Card/TextInputLayout/Fab/Toolbar/AppBarLayout`). System bars blend with `colorSurface`.
 - **Spacing/flags** (`dimens.xml`, `bools.xml` e.g. `is_light_system_bars`).
 
@@ -98,16 +107,18 @@ Fragments obtain their ViewModel through `ViewModelProvider`. Three fragments sc
 
 - Each Fragment talks only to its [ViewModel](viewmodel-layer.md); no direct repository access.
 - The flow and arguments mirror the pipeline in [System Overview](overview.md).
+- The processing screen depends on the foreground `ProcessingService` for survival — see [Build, Config & Tooling](build-and-tooling.md) / [Concurrency & Async Model](concurrency-and-async.md).
 - Theme/resource setup is part of [Build, Config & Tooling](build-and-tooling.md).
 
 ## Gotchas & tech debt
 
 - **`CharacterLinesFragment` builds the line list by manual view inflation** into a `LinearLayout` (not a `RecyclerView`), re‑inflating every line on each data change — costly for large blocks.
-- **`setCurrentTextblockDone()` is called twice** for a finished block (in both the stitch `onEnd` and the background‑music `onEnd`).
+- **`setCurrentTextblockDone()` can be called more than once** for a finished block (across the stitch/soundscape `onEnd` callbacks).
 - The **friendly voice‑name map is hardcoded** (English + a little Bulgarian); a voice not in the map yields a `null` friendly name in the spinner.
 - `MainActivity` overrides the deprecated `onBackPressed()`.
-- `AboutFragment` is an unused generated template (`param1`/`param2`); `SettingsFragment` reads `skipGetStarted` but does nothing with it.
-- `nav_graph.xml` mixes id casing (`characterLinesFragment` vs PascalCase elsewhere) and uses literal `android:label` strings for a couple of destinations.
+- `AboutFragment` is an unused generated template; `SettingsFragment` reads `skipGetStarted` but does nothing with it.
+- `nav_graph.xml` mixes id casing and uses literal `android:label` strings for a couple of destinations.
+- The **`feature_project/` package is empty** — reserved for a future feature‑module refactor, currently unused.
 - Mixed ViewModel scoping (`ProjectWithMetadataViewModel`) — see [ViewModel Layer](viewmodel-layer.md).
 
 ## Related docs
@@ -116,3 +127,4 @@ Fragments obtain their ViewModel through `ViewModelProvider`. Three fragments sc
 - [System Overview & Pipeline](overview.md)
 - [Audio Pipeline (TTS, Mixing, Storage)](audio-pipeline.md)
 - [Build, Config & Tooling](build-and-tooling.md)
+</content>

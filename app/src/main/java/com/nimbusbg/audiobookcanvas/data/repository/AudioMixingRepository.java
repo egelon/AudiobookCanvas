@@ -7,8 +7,11 @@ import android.media.MediaFormat;
 import android.net.Uri;
 import android.util.Log;
 
+import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
+
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 import zeroonezero.android.audio_mixer.AudioMixer;
@@ -97,39 +100,56 @@ public class AudioMixingRepository
     
     
     
-    public void stitchAudioFiles(String audiobookName, List<File> matchingFiles, File outputFile, AudioMixer.ProcessingListener processingListener)
+    /**
+     * The inputs that are safe to feed the mixer: {@code inputFiles} minus any entry at
+     * the output's own absolute path. Constructing {@link AudioMixer} opens a MediaMuxer
+     * on the output path, which TRUNCATES that file before any input is read — so a stale
+     * copy of the output matched into the input list (a re-bake into the same folder)
+     * would become an unreadable zero-byte input AND destroy the previously-good page.
+     * Pure {@code java.io} logic so JVM unit tests cover it.
+     */
+    public static List<File> excludeOutputFile(List<File> inputFiles, File outputFile)
     {
+        List<File> safeInputs = new ArrayList<>();
+        if (inputFiles == null)
+        {
+            return safeInputs;
+        }
+        String outputPath = outputFile.getAbsolutePath();
+        for (File file : inputFiles)
+        {
+            if (file != null && !file.getAbsolutePath().equals(outputPath))
+            {
+                safeInputs.add(file);
+            }
+        }
+        return safeInputs;
+    }
+
+    public void stitchAudioFiles(String audiobookName, List<File> matchingFiles, File outputFile, MixingProcessListener listener)
+    {
+        List<File> inputFiles = excludeOutputFile(matchingFiles, outputFile);
+        if (matchingFiles != null && inputFiles.size() < matchingFiles.size())
+        {
+            Log.w("AudioMixingRepository", "stitchWavFiles: dropped stale output file from inputs: " + outputFile.getPath());
+        }
+        if (inputFiles.isEmpty())
+        {
+            // start() with zero inputs throws an unchecked UnsupportedOperationException;
+            // bail before the mixer exists so the output file isn't truncated either.
+            Log.e("AudioMixingRepository", "stitchWavFiles: no inputs to stitch into " + outputFile.getPath());
+            listener.onError("No audio inputs to stitch");
+            return;
+        }
         try
         {
             audioMixer = new AudioMixer(outputFile.getPath());
             Log.d("AudioMixingRepository", "stitchWavFiles: set output " + outputFile.getPath());
-            
+
             int i = 0;
-            for (File file : matchingFiles)
+            for (File file : inputFiles)
             {
-                String filePath = file.getPath();
-    
-    /*
-                MediaExtractor extractor = new MediaExtractor();
-                Uri fileUri = Uri.fromFile(new File(filePath));
-                try {
-                    extractor.setDataSource(context, fileUri, null);
-                } catch (IOException e) {
-                    Log.e("Test", "Failed to set data source: " + e.getMessage());
-                }
-                
-                
-     */
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                AudioInput currentAudio = new GeneralAudioInput(filePath);
+                AudioInput currentAudio = new GeneralAudioInput(file.getPath());
                 if (i == 0)
                 {
                     //get the metadata of the first file and use that to stitch the others
@@ -142,20 +162,37 @@ public class AudioMixingRepository
                 Log.d("AudioMixingRepository", "stitchWavFiles: added audio source " + file.getPath());
                 i++;
             }
-            
-            audioMixer.setProcessingListener(processingListener);
-            
+
+            audioMixer.setProcessingListener(new AudioMixer.ProcessingListener()
+            {
+                @Override
+                public void onProgress(double progress)
+                {
+                    listener.onProgress(progress);
+                }
+
+                @Override
+                public void onEnd()
+                {
+                    listener.onEnd();
+                }
+            });
+
             //it is for setting up the all the things
             audioMixer.start();
             Log.d("AudioMixingRepository", "stitchWavFiles: started mixer");
-            
+
             //starting real processing
             audioMixer.processAsync();
-        } catch (IOException ex)
+        } catch (IOException | RuntimeException ex)
         {
+            // RuntimeException too: the mixer throws unchecked on bad inputs/state, and
+            // this runs on the shared databaseWriteExecutor — an escape kills the process,
+            // while swallowing (the old behaviour) hung the pipeline with no onEnd.
             Log.e("AudioMixingRepository", "Exception while mixing audio: " + ex.getMessage());
+            listener.onError("Stitching failed: " + ex.getMessage());
         }
-        
+
     }
     
     private float mapVolume(int volume)
@@ -216,14 +253,18 @@ public class AudioMixingRepository
      *       at that time, at the one-shot {@code volume}.</li>
      * </ul>
      *
-     * <p><b>Mixer-capability limits (zeroonezero {@code android_audio_mixer}, honest v1):</b>
-     * the library exposes only MIXER-WIDE looping ({@code setLoopingEnabled}) — there is no
-     * per-input end time, crossfade or loop-to-fill. v1 keeps mixer-wide looping ON so a
-     * short bed fills the page (preserving the old single-track behaviour); the documented
-     * consequence is that one-shots also repeat. Per-input non-looping one-shots, exact
-     * per-window beds (pre-trim/loop-fill), crossfades and dynamic ducking are deferred
-     * follow-ups (see the task-16 handoff entry). Inputs whose file does not exist (e.g.
-     * un-curated placeholder CC0 assets) are skipped gracefully.</p>
+     * <p><b>Mixer-capability limits (zeroonezero {@code android_audio_mixer}):</b> the
+     * library has no per-input end time, crossfade or loop-to-fill; output-timeline
+     * placement is {@code setStartOffsetUs} (leading silence) — {@code setStartTimeUs} is
+     * an IN-SOURCE trim. Its parallel mix also divides every sample by the TOTAL input
+     * count (each input's volume-scaled sample is cast to short BEFORE dividing, so
+     * per-input volume must stay ≤ 1.0): narration loudness would drop with every added
+     * input. Phase 5 therefore feeds this method the WHOLE ambience bus as ONE pre-rendered
+     * exact-length WAV ({@code AmbienceRenderRepository.renderAmbienceTrack}: placement,
+     * loop-fill, fades/crossfades, gain envelopes, one-shot scheduling and clipping all
+     * baked in), so the mix is always narration + 1 track — constant /2 loudness, and
+     * mixer-wide looping stays OFF (whose v1 side effect was repeating one-shots). Inputs
+     * whose file does not exist are skipped gracefully.</p>
      */
     public void mixSoundscape(File pageAudio, File output, List<SoundscapeInput> inputs, AudioMixer.ProcessingListener processingListener)
     {
@@ -236,9 +277,9 @@ public class AudioMixingRepository
             audioMixer.setBitRate(bookAudio.getBitrate());
             audioMixer.setSampleRate(bookAudio.getSampleRate());
             audioMixer.setChannelCount(2); //stereo
-            // v1: mixer-wide looping so beds fill the page (lib has no per-input end /
-            // loop-to-fill). Caveat: one-shots also loop — documented follow-up.
-            audioMixer.setLoopingEnabled(true);
+            // Beds arrive pre-rendered to their exact planned length (loop-fill + fades
+            // baked in), so nothing may loop: one-shots must play exactly once.
+            audioMixer.setLoopingEnabled(false);
 
             audioMixer.addDataSource(bookAudio);
             Log.d("AudioMixingRepository", "mixSoundscape: added narration " + pageAudio.getPath());
@@ -252,6 +293,10 @@ public class AudioMixingRepository
                         Log.w("AudioMixingRepository", "mixSoundscape: skipping missing/unresolved asset");
                         continue;
                     }
+                    // PLACEMENT: setStartOffsetUs places an input on the OUTPUT timeline
+                    // (leading silence). setStartTimeUs would instead SEEK inside the
+                    // source (an in-source trim, clamped to the source's own length) —
+                    // using it here silences/misplaces every input placed past t=0.
                     if ("ONESHOT".equals(input.getRole()))
                     {
                         long[] times = input.getOneShotTimesUs();
@@ -261,17 +306,17 @@ public class AudioMixingRepository
                         }
                         for (long t : times)
                         {
-                            AudioInput oneShot = new GeneralAudioInput(input.getFile().getPath());
+                            GeneralAudioInput oneShot = new GeneralAudioInput(input.getFile().getPath());
                             applyVolume(oneShot, input.getVolume());
-                            oneShot.setStartTimeUs(t < 0 ? 0 : t);
+                            oneShot.setStartOffsetUs(t < 0 ? 0 : t);
                             audioMixer.addDataSource(oneShot);
                         }
                     }
                     else
                     {
-                        AudioInput bed = new GeneralAudioInput(input.getFile().getPath());
+                        GeneralAudioInput bed = new GeneralAudioInput(input.getFile().getPath());
                         applyVolume(bed, input.getVolume());
-                        bed.setStartTimeUs(input.getStartUs() < 0 ? 0 : input.getStartUs());
+                        bed.setStartOffsetUs(input.getStartUs() < 0 ? 0 : input.getStartUs());
                         audioMixer.addDataSource(bed);
                     }
                 }

@@ -2,6 +2,20 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## DOX framework — the CLAUDE.md contract-doc rail
+
+This repo uses a **DOX** documentation hierarchy in **claude mode**: nested `CLAUDE.md` files are binding, local work contracts for their subtree, and Claude Code auto-loads each one when reading files under it. This root CLAUDE.md hosts the DOX **root rail**. (The root `AGENTS.md` is auto-generated BMAD output — gitignored, not part of DOX, never hand-edit it; see "Other tooling" below.)
+
+**Read before editing:** nested contract docs load automatically as you work in their subtree — treat whatever loads as binding. If docs conflict, the closer doc controls local details, but no child may weaken DOX.
+
+**Update after editing:** every meaningful change needs a DOX pass before the task is done. Update the closest owning contract doc (and any affected parent/child + their Child DOX Index) when a change affects purpose, scope, ownership, durable structure, contracts, workflows, required inputs/outputs/constraints/artifacts, or a durable user preference. Delete stale or contradictory text immediately. **Contracts, not inventories** — never enumerate files/classes `ls` can produce.
+
+**Child DOX Index** (top-level contract docs):
+
+- [`app/CLAUDE.md`](app/CLAUDE.md) — the Android application module: all Java source, resources, tests, build config
+- [`docs/CLAUDE.md`](docs/CLAUDE.md) — architecture, soundscape-implementation, and planning documentation set
+- [`tools/soundscape/CLAUDE.md`](tools/soundscape/CLAUDE.md) — standalone Python ambience-bundle generator (separate from the app; licensing-gated)
+
 ## Architecture reference — load this before reasoning about the app's architecture
 
 **Whenever you need to reference, explain, or change anything that depends on the app's architecture, first load the architecture index — [`docs/architecture/index.md`](docs/architecture/index.md) — then follow the link to the relevant document and read that file before relying on it.** The index is the map; each linked document is the authoritative, source-grounded deep dive (file/line references, Mermaid diagrams, and known gotchas) for one layer or concern:
@@ -17,7 +31,7 @@ The `## Architecture` summary below is a quick orientation only — defer to the
 
 ## What this is
 
-Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns a plain-text book into a multi-voice audiobook. The pipeline: import a `.txt` file → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-5.4`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-block audiobook page → optionally mix in background music.
+Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns an imported book into a multi-voice audiobook. The pipeline: import a book file (TXT/EPUB/PDF/DOCX) → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-5.4`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-block audiobook page → optionally mix in background music.
 
 Despite the `org.jetbrains.kotlin.android` plugin being applied, **all source is Java** (Java 11 source level).
 
@@ -32,7 +46,7 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=pla
 
 - Android SDK lives at `F:\Programs\Android_SDK`, configured in `local.properties` (`sdk.dir`, not in VCS).
 - Gradle wrapper 8.10.2, AGP 8.8.0, `compileSdk 35`, `minSdk 29`, `targetSdk 33`. (AGP must stay ≥ 8.6.0 — required by `compileSdk 35` and by the `navigation`/`lifecycle` deps.)
-- Tests: `junit` (unit, `test/`) and Espresso/AndroidX (instrumented, `androidTest/`) are wired in but there are essentially no tests yet. Single instrumented test: `./gradlew :app:connectedDebugAndroidTest --tests <ClassName>`.
+- Tests: a real suite exists — ~37 JUnit/Robolectric unit classes under `test/` (analysis parsers, ingestion/DRM, util) and 5 instrumented classes under `androidTest/` (incl. `MigrationTest`). Run units: `./gradlew :app:testDebugUnitTest`; single instrumented test: `./gradlew :app:connectedDebugAndroidTest --tests <ClassName>`.
 
 ## Runtime configuration
 
@@ -53,7 +67,7 @@ MVVM with Android Architecture Components. Layers under `com.nimbusbg.audiobookc
   - `TtsRepository` — on-device Android `TextToSpeech` path: filters voices to the book's `Locale`, synthesizes a line to a `.wav` file. **Network (OpenAI) TTS is currently the active path** in `CharacterLinesViewModel.recordNetworkVoiceCharacterLine`; the on-device `recordCharacterLine` path is commented out.
   - `AudioMixingRepository` — wraps the `android_audio_mixer` (JitPack) library: `stitchWavFiles` concatenates per-line WAVs sequentially into a block's audio; `addBackgroundMusic` mixes a track in parallel at a given volume. Background music is currently a bundled `R.raw.enchanted_duel` at 20% (two more tracks, `enchanted_forest` and `symphony_of_shadows`, are also bundled in `res/raw/`).
   - `MediaStorageRepository` — file/folder management in app external storage and moving finished audio to the Music directory.
-- **`data/local/`** — Room. `AudiobookProjectDatabase` (`version = 1`, `fallbackToDestructiveMigration` — schema changes wipe data, no migrations written yet). Entities: `AudiobookProject`, `AppInfo`, `AudiobookData` (holds the detected language ISO code), `StoryCharacter`, `CharacterLine`, `TextBlock`, `MusicTrack`, `EditHistory`. `relations/` holds Room `@Relation` POJOs (e.g. `ProjectWithMetadata`, `TextBlockWithData`, `MetadataWithCharacters`) and the DAOs are split per-relation. A `TextBlock`'s lifecycle is tracked by the `BlockState` enum (`NOT_REQUESTED → WAITING_RESPONSE → NOT_REVIEWED → REVIEWED`, plus `ERROR`).
+- **`data/local/`** — Room. `AudiobookProjectDatabase` (`version = 10`, migrations `MIGRATION_2_3`…`MIGRATION_9_10` written and guarded by `MigrationTest`; `fallbackToDestructiveMigration()` remains the last resort — a schema change **without** a new migration still wipes data). Entities: `AudiobookProject`, `AppInfo`, `AudiobookData` (holds the detected language ISO code), `StoryCharacter`, `CharacterLine`, `TextBlock`, `MusicTrack`, `EditHistory`. `relations/` holds Room `@Relation` POJOs (e.g. `ProjectWithMetadata`, `TextBlockWithData`, `MetadataWithCharacters`) and the DAOs are split per-relation. A `TextBlock`'s lifecycle is tracked by the `BlockState` enum (`NOT_REQUESTED → WAITING_RESPONSE → NOT_REVIEWED → REVIEWED`, plus `ERROR`).
 - **`data/network/`** — Gson POJOs for OpenAI chat/TTS requests & responses, including the strict JSON-Schema response-format objects (`CharacterLinesResponseSchema`, `TextLanguageResponseSchema`, `LineProperties`, etc.) that force structured output from the model.
 - **`data/listeners/`** — callback interfaces used to bridge background executors / OkHttp callbacks back to ViewModels (there is no RxJava/coroutines; concurrency is raw `ExecutorService` + listeners + `LiveData.postValue`).
 - **`data/singletons/`** — `OkHttpSingleton`, `TtsSingleton` (process-wide shared clients).

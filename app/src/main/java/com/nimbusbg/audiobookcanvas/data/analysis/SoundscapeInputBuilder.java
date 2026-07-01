@@ -6,13 +6,17 @@ import com.nimbusbg.audiobookcanvas.data.repository.SoundscapeInput;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
- * Pure assembly of "scenes + selected layers + block timeline + one-shot schedule
- * &rarr; {@code List<SoundscapeInput>}" (soundscape Phase C, task 16). This is the
- * non-trivial decision that ties the soundscape engine together; the actual
- * {@code AudioMixer} call + file moves are thin glue around the output of this class.
+ * Pure assembly of "scenes + resolved layers + block timeline &rarr; per-scene
+ * {@link SceneWindow}s" (scene-aligned baking): each overlapping scene's time window on
+ * the page audio, its BED layers (pre-rendered downstream via {@code BedSegmentPlanner} +
+ * {@code AmbienceRenderRepository}) and its deterministically scheduled ONESHOT
+ * {@link SoundscapeInput}s. This is the non-trivial decision that ties the soundscape
+ * engine together; the actual {@code AudioMixer} call + file moves are thin glue around
+ * the output of this class.
  *
  * <p>PURE: no Android/Room/IO. It composes the already-pure {@link TimelineMapper}
  * (task 15, byte-span &rarr; time window) and {@link OneShotScheduler} (task 14,
@@ -40,30 +44,44 @@ public final class SoundscapeInputBuilder {
     }
 
     /**
-     * Build the soundscape inputs for one block.
+     * Build the per-scene windows for one block (Phase 5, scene-aligned baking): one
+     * {@link SceneWindow} per scene overlapping the block, carrying the scene's time
+     * window on the page audio, its bed carry-over flags, its BED layers (kept as
+     * {@link LayerSpec}s for the caller's bed pre-render pipeline) and its ONESHOT
+     * layers already scheduled into {@link SoundscapeInput}s.
+     *
+     * <p>Uses the newline-INCLUSIVE line-span convention: the timeline is built over
+     * {@link #linesWithNewlines(String[])} so each line's byte span includes its trailing
+     * newline byte, matching Task 10's persisted scene byte spans — see the class-level
+     * "Line-span newline convention" consistency gotcha.</p>
      *
      * @param blockStartOffset absolute UTF-8 byte offset of the block's first line
      * @param rawLines         the block's lines (block text split by {@code "\n"});
      *                         newline reconciliation is applied internally
      * @param lineDurationsUs  per-line clip durations (µs), same length/order as
-     *                         {@code rawLines} (task 16 supplies these from the rendered
-     *                         page audio; see {@link #proportionalDurationsUs})
+     *                         {@code rawLines} (see {@link #durationsFromClips} for real
+     *                         measured durations, {@link #proportionalDurationsUs} for
+     *                         the approximation fallback)
      * @param scenes           scenes overlapping the block, each with its selected layers
-     * @return one {@link SoundscapeInput} per layer of every overlapping scene; scenes
-     *         that do not overlap the block are skipped; never null
+     * @return one {@link SceneWindow} per overlapping scene, in scene input order; scenes
+     *         that do not overlap the block are skipped; never null (empty list for
+     *         null/empty scenes or an empty block)
      */
-    public static List<SoundscapeInput> build(long blockStartOffset, String[] rawLines,
-                                              long[] lineDurationsUs, List<SceneSpec> scenes) {
-        List<SoundscapeInput> out = new ArrayList<>();
+    public static List<SceneWindow> buildWindows(long blockStartOffset, String[] rawLines,
+                                                 long[] lineDurationsUs, List<SceneSpec> scenes) {
+        List<SceneWindow> out = new ArrayList<>();
         if (scenes == null || scenes.isEmpty()) {
             return out;
         }
 
         LineTimeline timeline =
                 TimelineMapper.buildTimeline(blockStartOffset, linesWithNewlines(rawLines), lineDurationsUs);
+        if (timeline.lineCount() == 0) {
+            return out; // empty block: no windows (block byte bounds would be meaningless)
+        }
 
         for (SceneSpec scene : scenes) {
-            if (scene == null || scene.getLayers() == null) {
+            if (scene == null) {
                 continue;
             }
             long[] window =
@@ -73,24 +91,31 @@ public final class SoundscapeInputBuilder {
             }
             long startUs = window[0];
             long endUs = window[1];
+            boolean openAtStart = scene.getStartByte() < timeline.blockByteStart();
+            boolean openAtEnd = scene.getEndByte() > timeline.blockByteEnd();
 
-            for (LayerSpec layer : scene.getLayers()) {
-                if (layer == null) {
-                    continue;
-                }
-                File file = layer.getFilePath() == null ? null : new File(layer.getFilePath());
-                if (ROLE_ONESHOT.equals(layer.getRole())) {
-                    int freq = layer.getOneshotFrequencyPerMin() == null
-                            ? 0 : layer.getOneshotFrequencyPerMin();
-                    long[] times = OneShotScheduler.schedule(startUs, endUs, freq, layer.getSeed());
-                    out.add(new SoundscapeInput(
-                            file, ROLE_ONESHOT, layer.getVolume(), startUs, endUs, false, times));
-                } else {
-                    // BED (and any non-one-shot role): wants to loop-to-fill its window.
-                    out.add(new SoundscapeInput(
-                            file, layer.getRole(), layer.getVolume(), startUs, endUs, true, new long[0]));
+            List<LayerSpec> bedLayers = new ArrayList<>();
+            List<SoundscapeInput> oneshots = new ArrayList<>();
+            if (scene.getLayers() != null) {
+                for (LayerSpec layer : scene.getLayers()) {
+                    if (layer == null) {
+                        continue;
+                    }
+                    if (ROLE_ONESHOT.equals(layer.getRole())) {
+                        File file = layer.getFilePath() == null ? null : new File(layer.getFilePath());
+                        int freq = layer.getOneshotFrequencyPerMin() == null
+                                ? 0 : layer.getOneshotFrequencyPerMin();
+                        long[] times = OneShotScheduler.schedule(startUs, endUs, freq, layer.getSeed());
+                        oneshots.add(new SoundscapeInput(
+                                file, ROLE_ONESHOT, layer.getVolume(), startUs, endUs, false, times));
+                    } else {
+                        // BED (and any non-one-shot role): kept as the LayerSpec itself —
+                        // the caller resolves it into pre-rendered bed segments.
+                        bedLayers.add(layer);
+                    }
                 }
             }
+            out.add(new SceneWindow(startUs, endUs, openAtStart, openAtEnd, bedLayers, oneshots));
         }
         return out;
     }
@@ -114,10 +139,12 @@ public final class SoundscapeInputBuilder {
 
     /**
      * Approximate per-line durations by distributing a known total page duration across
-     * the lines in proportion to their UTF-8 byte length (v1 helper: the per-line clip
-     * files are deleted after stitching, so exact per-clip durations are unavailable at
-     * bake time — see the task-16 handoff entry). The last line absorbs any rounding
-     * remainder so the durations sum EXACTLY to {@code totalUs}.
+     * the lines in proportion to their UTF-8 byte length. <b>FALLBACK only</b>: the
+     * primary path measures each clip's REAL duration before stitching and expands it via
+     * {@link #durationsFromClips}; this approximation is used only when that capture is
+     * unavailable or untrusted (e.g. process death between stitch and bake, or foreign
+     * files polluting the clip folder). The last line absorbs any rounding remainder so
+     * the durations sum EXACTLY to {@code totalUs}.
      */
     public static long[] proportionalDurationsUs(String[] rawLines, long totalUs) {
         if (rawLines == null) {
@@ -143,7 +170,53 @@ public final class SoundscapeInputBuilder {
             durations[i] = Math.round((double) totalUs * byteLens[i] / totalBytes);
             assigned += durations[i];
         }
-        durations[n - 1] = totalUs - assigned; // remainder -> exact total
+        // Remainder -> exact total, floored at 0: rounding the first n-1 lines UP (≤ +0.5µs
+        // each) can push `assigned` past totalUs when the last line is tiny/empty (split
+        // with -1 keeps a trailing "" line) — a negative duration would invert the last
+        // line's time span. The sub-µs shortfall is irrelevant; never go negative.
+        durations[n - 1] = Math.max(0L, totalUs - assigned);
+        return durations;
+    }
+
+    /**
+     * Expand sparse per-CLIP durations into the dense per-LINE durations array
+     * {@code TimelineMapper} needs (Phase 5: the ViewModel measures each per-line clip's
+     * real duration BEFORE stitching, replacing the {@link #proportionalDurationsUs}
+     * approximation). Clip {@code i} starts at raw line {@code clipStartIndices[i]} (the
+     * {@code CharacterLine.startIndex} of the line it STARTS at) and covers every line up
+     * to the next clip's start line; its whole duration is assigned to its START line and
+     * the covered follow-on lines get {@code 0} — time only advances at clip boundaries,
+     * which is exactly where the stitched audio advances.
+     *
+     * @param clipStartIndices raw-line start index of each clip, in stitch (filename) order
+     * @param clipDurationsUs  each clip's measured duration (µs), same length/order
+     * @param lineCount        number of raw lines in the block
+     * @return dense per-line durations (µs) of length {@code lineCount}; duplicate start
+     *         indices accumulate onto the same line, and empty clip arrays yield an
+     *         all-zeros array. Returns {@code null} — trust the capture fully or not at
+     *         all — when the inputs are unusable (null arrays, length mismatch, negative
+     *         {@code lineCount}) OR any entry is out of range / negative: a clip that WAS
+     *         stitched into the page but dropped here would silently shorten the timeline
+     *         and misalign every scene window, so the caller must fall back to
+     *         {@link #proportionalDurationsUs} instead.
+     */
+    public static long[] durationsFromClips(int[] clipStartIndices, long[] clipDurationsUs,
+                                            int lineCount) {
+        if (clipStartIndices == null || clipDurationsUs == null
+                || clipStartIndices.length != clipDurationsUs.length || lineCount < 0) {
+            return null;
+        }
+        long[] durations = new long[lineCount];
+        for (int i = 0; i < clipStartIndices.length; i++) {
+            int idx = clipStartIndices[i];
+            long durationUs = clipDurationsUs[i];
+            if (idx < 0 || idx >= lineCount || durationUs < 0) {
+                // The clip is IN the stitched audio but can't be placed on the timeline —
+                // a partial timeline would misalign everything after it. All or nothing.
+                return null;
+            }
+            durations[idx] += durationUs; // accumulate: duplicate start indices tolerated
+        }
         return durations;
     }
 
@@ -155,8 +228,8 @@ public final class SoundscapeInputBuilder {
      * One selected layer of a scene: the resolved asset {@code filePath}, its
      * {@code role} ({@code "BED"}/{@code "ONESHOT"}), {@code volume} (0..100), the
      * one-shot {@code oneshotFrequencyPerMin} (null for a bed) and the deterministic
-     * {@code seed}. Built by task 16's glue from a {@code SoundscapeSelector.SceneLayerSpec}
-     * + the resolved {@code AmbienceAsset.file_path}.
+     * {@code seed}. Built by the bake's glue from a resolved {@code SceneLayer} row + the
+     * resolved {@code AmbienceAsset.file_path}.
      */
     public static final class LayerSpec {
         private final String filePath;
@@ -199,5 +272,50 @@ public final class SoundscapeInputBuilder {
         public long getStartByte() { return startByte; }
         public long getEndByte() { return endByte; }
         public List<LayerSpec> getLayers() { return layers; }
+    }
+
+    /**
+     * One scene's presence on the block's page audio (Phase 5, scene-aligned baking):
+     * its time window, whether the scene extends beyond the block on either side (bed
+     * carry-over across pages), its BED layers (to be pre-rendered by the bed pipeline)
+     * and its already-scheduled ONESHOT inputs. Built by {@link #buildWindows}.
+     */
+    public static final class SceneWindow {
+        private final long startUs;
+        private final long endUs;
+        private final boolean openAtStart;
+        private final boolean openAtEnd;
+        private final List<LayerSpec> bedLayers;
+        private final List<SoundscapeInput> oneshots;
+
+        public SceneWindow(long startUs, long endUs, boolean openAtStart, boolean openAtEnd,
+                           List<LayerSpec> bedLayers, List<SoundscapeInput> oneshots) {
+            this.startUs = startUs;
+            this.endUs = endUs;
+            this.openAtStart = openAtStart;
+            this.openAtEnd = openAtEnd;
+            this.bedLayers = bedLayers == null
+                    ? Collections.emptyList() : Collections.unmodifiableList(bedLayers);
+            this.oneshots = oneshots == null
+                    ? Collections.emptyList() : Collections.unmodifiableList(oneshots);
+        }
+
+        /** Window start (inclusive, µs) on the block's page audio. */
+        public long getStartUs() { return startUs; }
+
+        /** Window end (exclusive, µs) on the block's page audio. */
+        public long getEndUs() { return endUs; }
+
+        /** True when the scene's byte span starts before this block (bed carries in from the previous page). */
+        public boolean isOpenAtStart() { return openAtStart; }
+
+        /** True when the scene's byte span ends after this block (bed carries out to the next page). */
+        public boolean isOpenAtEnd() { return openAtEnd; }
+
+        /** The scene's BED (non-one-shot) layers, unscheduled — the caller pre-renders them. Unmodifiable. */
+        public List<LayerSpec> getBedLayers() { return bedLayers; }
+
+        /** The scene's ONESHOT layers, already scheduled into {@code SoundscapeInput}s. Unmodifiable. */
+        public List<SoundscapeInput> getOneshots() { return oneshots; }
     }
 }

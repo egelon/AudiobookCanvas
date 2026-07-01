@@ -1,12 +1,12 @@
 # Build, Config & Tooling
 
-This document describes how Audiobook Canvas is built, configured at runtime, and what auxiliary (non-app) tooling lives in the repo. It is the reference for the Gradle toolchain, dependency catalog, JDK requirements, runtime configuration (API key + endpoints), and the BMAD agent scaffolding that is *not* part of the shipped app.
+This document describes how Audiobook Canvas is built, configured at runtime, and what auxiliary (non-app) tooling lives in the repo. It is the reference for the Gradle toolchain, dependency catalog, JDK requirements, runtime configuration (API key + endpoints + model IDs), the foreground-service/permission setup, and the BMAD agent scaffolding that is *not* part of the shipped app.
 
 ## Responsibilities
 
 - Define the Android/Gradle build: plugin versions, SDK levels, Java source level, dependencies.
 - Document the exact commands to compile and assemble the app, including the JDK pitfall.
-- Capture runtime configuration that lives outside source (OpenAI API key, endpoints, prompts).
+- Capture runtime configuration that lives outside source (OpenAI/ElevenLabs API keys, endpoints, prompts, model IDs).
 - Delineate what in the repo is *app* vs. *agent tooling* (BMAD/Cursor/Codex artifacts).
 
 ## Key types & files
@@ -14,26 +14,28 @@ This document describes how Audiobook Canvas is built, configured at runtime, an
 | File | Role | Path |
 |------|------|------|
 | Root build script | Declares plugin versions (`apply false`) | `build.gradle` |
-| App module build script | SDK levels, `compileOptions`, dependency list | `app/build.gradle` |
+| App module build script | SDK levels, `compileOptions`, Room schema arg, dependency list | `app/build.gradle` |
 | Settings | Repositories (incl. JitPack), module include | `settings.gradle` |
 | Gradle properties | JVM args, AndroidX flags, `buildconfig` toggle | `gradle.properties` |
 | Wrapper config | Gradle distribution version | `gradle/wrapper/gradle-wrapper.properties` |
-| Manifest | Permissions, Application class, single Activity | `app/src/main/AndroidManifest.xml` |
+| Manifest | Permissions, foreground service, Application class, single Activity | `app/src/main/AndroidManifest.xml` |
+| Exported Room schemas | Versioned schema JSON (committed) | `app/schemas/<dbFqcn>/{6,7,8}.json` |
 | SDK location | `sdk.dir` (NOT in VCS) | `local.properties` |
-| User-facing strings + endpoints | OpenAI endpoint URLs, prompts | `app/src/main/res/values/strings.xml` |
+| User-facing strings + endpoints | OpenAI/ElevenLabs endpoint URLs, prompts | `app/src/main/res/values/strings.xml` |
 
 ## How it works / data flow
 
 ### Toolchain versions (verified against source)
 
-- **Gradle wrapper**: `gradle-8.9-bin.zip` (`gradle/wrapper/gradle-wrapper.properties:3`).
-- **Android Gradle Plugin (AGP)**: `8.6.0` (`build.gradle:3-4`). **Must stay ≥ 8.6.0** — required by `compileSdk 35` and the navigation/lifecycle deps.
+- **Gradle wrapper**: `gradle-8.10.2-bin.zip` (`gradle/wrapper/gradle-wrapper.properties:3`).
+- **Android Gradle Plugin (AGP)**: `8.8.0` (`build.gradle:3-4`). **Must stay ≥ 8.6.0** — required by `compileSdk 35` and the navigation/lifecycle deps.
 - **Kotlin Android plugin**: `1.8.10` applied (`build.gradle:6`) — but **all source is Java**; the plugin is applied without any Kotlin sources.
 - **Navigation SafeArgs**: `2.5.3` (`build.gradle:5`).
-- **SDK levels** (`app/build.gradle`): `compileSdk 35`, `minSdk 29`, `targetSdk 33`.
-- **Java source/target**: `VERSION_11` (`app/build.gradle:27-30`).
+- **SDK levels** (`app/build.gradle:9-14`): `compileSdk 35`, `minSdk 29`, `targetSdk 33`.
+- **Java source/target**: `VERSION_11` (`app/build.gradle:33-36`).
 - **App identity**: `applicationId "com.nimbusbg.audiobookcanvas"`, `versionCode 1`, `versionName "1.0.0"`.
-- **Build features**: `viewBinding true` **and** `dataBinding.enabled = true` (both on).
+- **Build features**: `viewBinding true` **and** `dataBinding.enabled = true` (both on); `testOptions.unitTests.includeAndroidResources = true` so Robolectric unit tests can read resources.
+- **Room schema export**: `room.schemaLocation = "$projectDir/schemas"` (`app/build.gradle:20-24`); `exportSchema = true` on the `@Database`. Versioned JSON (`6/7/8.json`) is committed under `app/schemas/` for migration validation.
 
 ### JDK pitfall and build commands
 
@@ -43,10 +45,13 @@ The `java` on `PATH` is JDK 1.8 and is **too old** for this Gradle. Use the JDK 
 # Fast Java-only validation (~14s warm)
 JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:compileDebugJavaWithJavac --console=plain
 
+# Unit tests (JUnit + Robolectric + Room annotation processor)
+JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --console=plain
+
 # Full debug APK
 JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=plain
 
-# Single instrumented test
+# Single instrumented test (e.g. Room MigrationTest — needs a device/emulator)
 JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidTest --tests <ClassName>
 ```
 
@@ -54,62 +59,72 @@ The Android SDK lives at `F:\Programs\Android_SDK`, configured via `local.proper
 
 ```mermaid
 flowchart LR
-    Dev["Developer / Git Bash"] -->|"JAVA_HOME = Android Studio JBR 21"| GW["gradlew 8.9"]
-    GW --> AGP["AGP 8.6.0"]
+    Dev["Developer / Git Bash"] -->|"JAVA_HOME = Android Studio JBR 21"| GW["gradlew 8.10.2"]
+    GW --> AGP["AGP 8.8.0"]
     AGP -->|compileSdk 35| APK["Debug APK / compiled classes"]
     SDK["Android SDK at F:/Programs/Android_SDK"] -.->|"local.properties sdk.dir"| AGP
     APK --> Run["Install on minSdk 29+ device"]
 ```
 
-### Dependency catalog (from `app/build.gradle:39-79`)
+### Dependency catalog (from `app/build.gradle:50-98`)
 
 | Area | Artifact(s) |
 |------|-------------|
-| Room | `room-runtime:2.5.1`, `room-compiler:2.5.1` (annotationProcessor), `room-common:2.4.2` |
+| Room | `room-runtime:2.5.1`, `room-compiler:2.5.1` (annotationProcessor), `room-testing:2.5.1` (androidTest), `room-common:2.4.2` |
 | Lifecycle / LiveData | `lifecycle-livedata-ktx:2.6.1`, `lifecycle-viewmodel-ktx:2.6.1`, `lifecycle-viewmodel:2.6.1`, `lifecycle-livedata:2.6.1`, `lifecycle-compiler:2.6.1`, `lifecycle-extensions:2.2.0` |
 | Navigation | `navigation-fragment-ktx:2.9.8`, `navigation-ui-ktx:2.9.8`, **and** `navigation-fragment:2.3.5`, `navigation-ui:2.3.5` |
-| HTTP | `okhttp:4.11.0`, `com.android.volley:volley:1.2.1` |
+| HTTP | `okhttp:4.11.0`, `com.android.volley:volley:1.2.1` (legacy/unused) |
 | JSON | `gson:2.10.1` |
+| **Document ingestion** | `org.jsoup:jsoup:1.17.2` (EPUB/HTML parsing), `com.tom-roush:pdfbox-android:2.0.27.0` (PDF text), `org.apache.commons:commons-text:1.12.0` (DOCX/text cleanup) |
+| **Tokenisation** | `com.knuddels:jtokkit:1.1.0` (GPT token counting for chunk sizing) |
 | Audio mixing | `com.github.ZeroOneZeroR:android_audio_mixer:v1.1` (JitPack) |
 | UI | `material:1.9.0`, `appcompat:1.6.1`, `cardview:1.0.0`, `recyclerview:1.2.1`, `constraintlayout:2.1.4`, `preference:1.2.0`, `legacy-support-v4:1.0.0` |
-| Test | `junit:4.13.2`, `androidx.test.ext:junit:1.1.5`, `espresso-core:3.5.1`, `core-testing:2.2.0` |
+| Test | `junit:4.13.2`, `robolectric:4.11.1` (`testImplementation`), `androidx.test:core:1.5.0`, `androidx.arch.core:core-testing:2.2.0`, `androidx.test.ext:junit:1.1.5`, `espresso-core:3.5.1` |
 
 `settings.gradle` declares `RepositoriesMode.FAIL_ON_PROJECT_REPOS` with `google()`, `mavenCentral()`, and `maven { url 'https://jitpack.io' }` (the last is required for `android_audio_mixer`).
 
+> **No DOCX-specific heavyweight library** (e.g. Apache POI) is on the classpath — DOCX extraction is done by reading the `.docx` zip's `word/document.xml` directly (jsoup/commons-text), keeping the APK small. See `DocxFileRepository` in the [Repository Layer](repository-layer.md).
+
 ### Runtime configuration
 
-- **OpenAI API key**: read from `SharedPreferences` under key `openai_API_key`, set by the user in the in-app Settings screen. **There is no key in source.**
+- **OpenAI API key**: read from `SharedPreferences` under key `openai_API_key`, set by the user in the in-app Settings screen. **There is no key in source.** The same key gates the optional LLM scene-analysis and ElevenLabs ambience-generation paths.
 - **Endpoints & prompts**: `app/src/main/res/values/strings.xml` holds `openai_completions_endpoint`, `openai_speech_endpoint`, and the user-facing prompt strings.
-- **Model IDs**: hardcoded in `GptApiRepository` (a fine-tuned `ft:gpt-4o-...` model for NER, a `gpt-4o-...` model for language detection). See [Network Layer](network-layer.md).
-- **Manifest** declares three permissions: `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `INTERNET`; the Application class `.MyAudiobookCanvasApplication`; and a single launcher Activity `.views.MainActivity`.
+- **Model IDs**: hardcoded in `GptApiRepository` — **`gpt-5.4`** for both NER and language detection (a *reasoning* model, so requests use `reasoning_effort` + `max_completion_tokens`, not the classic sampling params), and `tts-1` for speech. See [Network Layer](network-layer.md).
+- **Manifest** (`app/src/main/AndroidManifest.xml`) declares:
+  - **Permissions**: `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `INTERNET`, plus (for the long processing pass) `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, and `POST_NOTIFICATIONS`.
+  - **Foreground service**: `.services.ProcessingService` (`exported=false`, `foregroundServiceType="dataSync"`) — keeps NER/synthesis alive with the screen off and posts a live progress notification (see [ViewModel Layer](viewmodel-layer.md) / [Concurrency & Async Model](concurrency-and-async.md)).
+  - The Application class `.MyAudiobookCanvasApplication` and a single launcher Activity `.views.MainActivity`.
 
 ## Conventions & patterns
 
 - Always build with the Android Studio JDK 21 via `JAVA_HOME`, never the PATH `java`.
 - Keep AGP ≥ 8.6.0 if you touch the build files.
 - New OpenAI endpoints/prompts go in `strings.xml`, never hardcoded in Java.
+- A new entity/migration must keep `exportSchema` happy: commit the new `app/schemas/<n>.json` and match SQL defaults with entity `@ColumnInfo(defaultValue=…)` (see [Data Persistence](data-persistence.md)).
 - `gradle.properties` enables `android.defaults.buildfeatures.buildconfig=true`, `android.nonTransitiveRClass=true`, `android.nonFinalResIds=false`; daemon runs with `-Xmx2048m`.
 
 ## Interactions / dependencies
 
-- The build wires Room codegen (annotation processors) used by [Data Persistence](data-persistence.md).
-- The `android_audio_mixer` JitPack dependency is consumed by [Audio Pipeline](audio-pipeline.md).
-- Runtime OpenAI config feeds the [Network Layer](network-layer.md).
+- The build wires Room codegen (annotation processors) + schema export used by [Data Persistence](data-persistence.md).
+- The document-ingestion libs (`jsoup`, `pdfbox-android`, `commons-text`, `jtokkit`) feed the import repositories in the [Repository Layer](repository-layer.md).
+- The `android_audio_mixer` JitPack dependency is consumed by the [Audio Pipeline](audio-pipeline.md).
+- Runtime OpenAI/ElevenLabs config feeds the [Network Layer](network-layer.md).
 
 ## Gotchas & tech debt
 
 - **`MyAudiobookCanvasApplication` is an empty stub** — `onCreate` does no initialization beyond `super.onCreate()`. No process-wide setup happens here; singletons self-initialize lazily (see [Concurrency & Async Model](concurrency-and-async.md)).
-- **Duplicate/conflicting Navigation deps**: both the `2.9.8` `-ktx` artifacts and the older `2.3.5` non-ktx artifacts are declared. Gradle will resolve to the highest, but the explicit `2.3.5` lines are misleading and should be removed.
+- **Duplicate/conflicting Navigation deps**: both the `2.9.8` `-ktx` artifacts and the older `2.3.5` non-ktx artifacts are declared. Gradle resolves to the highest, but the explicit `2.3.5` lines are misleading and should be removed.
 - **`com.android.volley:volley:1.2.1` is declared but the active HTTP path is OkHttp** (`OkHttpSingleton`). Volley appears unused/legacy.
 - **`lifecycle-extensions:2.2.0` is long-deprecated** and pulls in stale transitive lifecycle artifacts.
 - **Room version skew**: `room-common:2.4.2` is pinned older than `room-runtime`/`room-compiler:2.5.1`.
 - **Both `viewBinding` and `dataBinding` are enabled** — pick one to reduce build cost.
-- `versionCode` is still `1` / `versionName "1.0.0"` — release plumbing is untouched (`minifyEnabled false`).
-- The Room DB uses `fallbackToDestructiveMigration` — schema changes wipe data; see [Data Persistence](data-persistence.md).
+- `versionCode` is still `1` / `versionName "1.0.0"` — release plumbing is untouched (`minifyEnabled false`, no R8/ProGuard rules for the new reflection-using libs).
+- **Bundled ambience inflates the APK** — `app/src/main/assets/ambience/bed/` is ~17 MB of CC0 loops; the licensing of the redistributed clips is asserted, not independently verified (see `docs/soundscape-implementation/AMBIENCE_MANIFEST.md`).
+- The migration chain starts at `2→3`, so a true v1 install still hits the destructive fallback — see [Data Persistence](data-persistence.md).
 
 ### Non-app tooling in the repo (do not confuse with the app)
 
-`.bmad-core/`, `AGENTS.md`, `.cursor/rules/`, and `web-bundles/` are the **BMAD-METHOD** agent framework (for Codex/Cursor). They are auto-generated and **not part of the app**. In particular, **do not hand-edit `AGENTS.md`**. `docs/superpowers/plans/` holds planning documents, also not shipped code.
+`.bmad-core/`, `AGENTS.md`, `.cursor/rules/`, and `web-bundles/` are the **BMAD-METHOD** agent framework (for Codex/Cursor). They are auto-generated and **not part of the app**. In particular, **do not hand-edit `AGENTS.md`**. `docs/superpowers/plans/` and `docs/soundscape-implementation/` hold planning/TDD documents, also not shipped code.
 
 ## Related docs
 
@@ -117,3 +132,4 @@ flowchart LR
 - [Network Layer (OpenAI)](network-layer.md)
 - [Audio Pipeline (TTS, Mixing, Storage)](audio-pipeline.md)
 - [Data Persistence (Room)](data-persistence.md)
+</content>
