@@ -79,15 +79,17 @@ public class OkHttpSingleton
                 builder.addInterceptor(new BodyLoggingInterceptor());
             }
             gptApiClient = builder
-                    // gpt-5.4 is a reasoning model and the NER call now also emits the
-                    // per-chunk scenes array, so a single completion can legitimately run
-                    // well past a minute. 60s read timeout was tripping mid-response
-                    // ("NER error: timeout"); give reasoning + structured output real headroom.
+                    // gpt-5.4 is a reasoning model and the unified per-chunk NER call now also
+                    // emits the per-chunk scenes array, so a single completion can legitimately
+                    // run well past a minute. OkHttp's 10s default read timeout (and the earlier
+                    // 60s) tripped mid-response ("NER error: timeout"); give reasoning +
+                    // structured output real headroom on both the read and the whole call.
                     .readTimeout(180, TimeUnit.SECONDS)
+                    .callTimeout(180, TimeUnit.SECONDS)
                     .writeTimeout(60, TimeUnit.SECONDS)
                     .retryOnConnectionFailure(true)
                     // 2s connect timeout spuriously fails on slow/handoff mobile networks.
-                    .connectTimeout(15,TimeUnit.SECONDS)
+                    .connectTimeout(30, TimeUnit.SECONDS)
                     .connectionPool(new ConnectionPool(numThreads,5,TimeUnit.SECONDS))
                     .cache(new Cache(new File(ctx.getCacheDir(), gptApiCacheName), gptApiCacheSizeMb * 1024 * 1024))
                     .dispatcher(requestDispatcher)

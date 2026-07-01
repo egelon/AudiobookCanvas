@@ -36,6 +36,16 @@ public class StoryCharacter  implements Serializable {
     @ColumnInfo(name = "age")
     private String age = "unknown";
 
+    // Narrative ROLE (function). defaultValue mirrors MIGRATION_8_9.
+    @NonNull
+    @ColumnInfo(name = "role", defaultValue = "other")
+    private String role = "other";
+
+    // PROMINENCE tier (narrative weight). defaultValue mirrors MIGRATION_8_9.
+    @NonNull
+    @ColumnInfo(name = "prominence", defaultValue = "minor")
+    private String prominence = "minor";
+
     @NonNull
     @ColumnInfo(name = "voice")
     private String voice;
@@ -80,6 +90,22 @@ public class StoryCharacter  implements Serializable {
 
     public void setAge(String age) {
         this.age = age;
+    }
+
+    public String getRole() {
+        return role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
+    }
+
+    public String getProminence() {
+        return prominence;
+    }
+
+    public void setProminence(String prominence) {
+        this.prominence = prominence;
     }
 
     public String getVoice() {

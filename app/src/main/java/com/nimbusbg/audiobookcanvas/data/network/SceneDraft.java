@@ -29,6 +29,14 @@ public class SceneDraft implements Serializable {
     private final List<String> participantNames; // optional, may be null
     private final List<Integer> participantIds;  // optional, may be null
 
+    /**
+     * Raw genre-neutral semantic {@code sound_cues} JSON emitted by the LLM analyzer
+     * for this scene, captured verbatim to be resolved to concrete assets in a later
+     * phase. Optional; may be null (e.g. on-device analyzer emits none). Set via
+     * {@link #setSoundCuesJson(String)} so existing constructors stay unchanged.
+     */
+    private String soundCuesJson;             // optional, may be null
+
     public SceneDraft(long startOffset, long endOffset, double valence, double arousal) {
         this(startOffset, endOffset, valence, arousal, null, null, null);
     }
@@ -76,5 +84,13 @@ public class SceneDraft implements Serializable {
 
     public List<Integer> getParticipantIds() {
         return participantIds;
+    }
+
+    public String getSoundCuesJson() {
+        return soundCuesJson;
+    }
+
+    public void setSoundCuesJson(String soundCuesJson) {
+        this.soundCuesJson = soundCuesJson;
     }
 }

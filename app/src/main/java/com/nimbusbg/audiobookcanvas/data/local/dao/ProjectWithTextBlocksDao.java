@@ -120,6 +120,12 @@ public interface ProjectWithTextBlocksDao
     @Query("UPDATE storyCharacter SET age = :a WHERE id = :id")
     void updateCharacterAge(int id, String a);
 
+    @Query("UPDATE storyCharacter SET role = :r WHERE id = :id")
+    void updateCharacterRole(int id, String r);
+
+    @Query("UPDATE storyCharacter SET prominence = :p WHERE id = :id")
+    void updateCharacterProminence(int id, String p);
+
     /**
      * Atomically RENAME a surviving character in place, project-scoped:
      *  1) UPDATE the character row's name fromName -> toName,

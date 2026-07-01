@@ -132,6 +132,7 @@ public class SceneRepository {
                     scene.setSecondaryAtmosphere(secondary);
                     scene.setIntensityLevel(intensity);
                     scene.setDescription(draft.getDescription());
+                    scene.setSoundCuesJson(draft.getSoundCuesJson());
                     scene.setAnalysisSource(analysisSource);
 
                     // 3) Insert with empty uid, then stamp the id-derived uid and update.

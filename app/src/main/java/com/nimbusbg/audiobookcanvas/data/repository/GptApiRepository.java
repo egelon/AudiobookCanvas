@@ -10,9 +10,11 @@ import androidx.preference.PreferenceManager;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.analysis.SemanticVocabulary;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdateResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.CharacterLinesResponseSchema;
+import com.nimbusbg.audiobookcanvas.data.network.ChunkExtractionResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.network.GptResponseFormat;
@@ -150,9 +152,7 @@ public class GptApiRepository
     public void getCompletion(String text, String roster, String precedingContext, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = createCompletionRequestBody(text, roster, precedingContext);
-        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+        enqueueCompletion(requestBody, "tag: " + tag, responseListener);
     }
     
     // Dedicated scene-detection call (separate from NER so neither response is oversized).
@@ -201,9 +201,7 @@ public class GptApiRepository
         // Scenes-only output is far smaller than NER; 16K is ample headroom.
         requestBody.setMax_completion_tokens(16000);
 
-        Log.d("GptApiRepository", "tag: " + tag + " (scenes)\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+        enqueueCompletion(requestBody, "tag: " + tag + " (scenes)", responseListener);
     }
 
     public void getTextLanguage(String textSample, String tag, ApiResponseListener responseListener)
@@ -230,9 +228,7 @@ public class GptApiRepository
         requestBody.setReasoning_effort("low");
         requestBody.setMax_completion_tokens(4000);
 
-        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+        enqueueCompletion(requestBody, "tag: " + tag, responseListener);
     }
     
     // Incremental cast growth: given the PREVIOUS chunk (context only), the CURRENT chunk, and the
@@ -285,9 +281,82 @@ public class GptApiRepository
         requestBody.setReasoning_effort("low");
         requestBody.setMax_completion_tokens(8000);
 
-        Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
-        Gson gson = new Gson();
-        enqueueRequest(openaiCompletionsEndpoint, gson.toJson(requestBody), responseListener);
+        enqueueCompletion(requestBody, "tag: " + tag, responseListener);
+    }
+
+    // Unified per-chunk extraction: a single gpt-5.4 reasoning call that returns book_profile,
+    // cast, scene_breakdown (with sound_cues) and ner_block at once - replacing the separate
+    // profiling/cast/scene/NER round-trips. Given the PREVIOUS chunk (context only), the CURRENT
+    // chunk, the running roster and the carry-state (previous open scene + prior genre reasoning),
+    // it returns the full reconciled result for the current chunk (ChunkExtractionResponseSchema).
+    public void extractChunk(String previousChunk, String currentChunk, String rosterJson,
+                             String carryStateJson, String tag, ApiResponseListener listener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new ChunkExtractionResponseSchema().getSchema()));
+
+        String extractionPrompt =
+                "You are a book-processing extractor. A novel is read one chunk at a time, in order. " +
+                "For the CURRENT chunk you return a single well-formed JSON object with four sections: " +
+                "'book_profile', 'cast', 'scene_breakdown' and 'ner_block'.\n" +
+                "[book_profile] Refine the book's 'language' (ISO code, e.g. en_US, bg_BG), 'title', 'author' and 'genre'. " +
+                "Give a 'genre_confidence' in [0,1]. EXTEND the running 'genre_reasoning' carried over below - append your new " +
+                "observations to it rather than replacing it; you may be less sure of the genre early on, so keep refining it as more " +
+                "of the book is seen.\n" +
+                "[cast] Return the FULL reconciled cast as a list of distinct people. For each give 'canonical_name' (the fullest/most " +
+                "formal form seen so far), 'aliases' (every surface form/name that refers to this person), 'gender' (male, female or " +
+                "unknown), 'age' (child, young, adult, old or unknown), 'role' (protagonist, antagonist, deuteragonist, mentor, " +
+                "love_interest, ally, foil, comic_relief or other) and 'prominence' (major, secondary, minor or background). " +
+                "NEVER drop an existing roster name: every person already in the roster below must still appear (merged into an entry's " +
+                "'canonical_name' or 'aliases'). Merge names that denote the SAME individual; NEVER merge two DISTINCT people who merely " +
+                "share a surname or title. Never include the Narrator.\n" +
+                "[scene_breakdown] Split the CURRENT chunk into ordered, non-overlapping scenes that together cover every input line. " +
+                "Number the current-chunk lines starting at 0 for the FIRST current-chunk line (do NOT count the previous chunk). " +
+                "Each scene has 'start_line' and 'end_line' (0-based, INCLUSIVE, within the current chunk; a one-line scene has " +
+                "start_line == end_line), 'valence' (a number in [-1,1]), 'arousal' (a number in [0,1]), 'description' (a short " +
+                "setting/mood phrase), 'participants' (canonical character names present; may be empty), 'continues_open' (true ONLY on " +
+                "the FIRST scene and only when it directly continues the carried-over open scene; false otherwise), 'open_at_end' (true " +
+                "ONLY on the LAST scene and only when it clearly continues past the end of this chunk; false otherwise) and 'sound_cues'. " +
+                "Each sound cue has a 'key' (the sound to play), a 'role' (bed or oneshot), an 'intensity', a 'prominence', a " +
+                "'density_per_min' and a 'distance' (far, mid or near). Every sound cue 'key' MUST be chosen ONLY from the allowed " +
+                "vocabulary listed at the end of these instructions - never invent a key outside that list.\n" +
+                "[ner_block] Produce line-by-line speaker attribution for the CURRENT chunk, exactly one entry per current-chunk line, " +
+                "in order. Each entry has 'line' (the input line copied verbatim), 'character', 'surface_form', 'canonical_name', " +
+                "'is_new_entity' and 'confidence' (a number in [0,1]). Narration lines are spoken by 'Narrator'; dialogue lines are " +
+                "spoken by some other character - map each speaker to the cast/roster and do NOT invent new speakers beyond the cast you " +
+                "returned. When a dialogue speaker cannot be determined, use 'Unknown' (never the Narrator).\n" +
+                "Allowed sound_cues keys: " + SemanticVocabulary.KEYS_CSV;
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", extractionPrompt));
+
+        String userPrompt = "";
+        // Running roster (cast discovered so far); omitted entirely when blank.
+        if (rosterJson != null && !rosterJson.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Current roster]\n").concat(rosterJson).concat("\n\n");
+        }
+        // Carry-state: previous open scene + prior genre reasoning; omitted entirely when blank.
+        if (carryStateJson != null && !carryStateJson.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Carry state]\n").concat(carryStateJson).concat("\n\n");
+        }
+        // Read-only previous chunk for cross-boundary context; omitted entirely when blank.
+        if (previousChunk != null && !previousChunk.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Previous chunk]\n").concat(previousChunk).concat("\n\n");
+        }
+        userPrompt = userPrompt.concat("[Current chunk]\n").concat(currentChunk).concat("\n[Output]");
+        messages.add(new GptChatMessage("user", userPrompt));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        // Generous cap: the unified response carries four sections at once; capacity is cheap and
+        // this prevents truncated JSON (finish_reason=length).
+        requestBody.setMax_completion_tokens(32000);
+
+        enqueueCompletion(requestBody, "tag: " + tag + " (extract)", listener);
     }
 
     public void getSpeech(String input, String voice, String tag, ApiResponseListener responseListener)
@@ -298,6 +367,12 @@ public class GptApiRepository
         enqueueRequest(openaiSpeechEndpoint, gson.toJson(requestBody), responseListener);
     }
     
+    private void enqueueCompletion(GptChatRequest requestBody, String logLabel, ApiResponseListener listener)
+    {
+        Log.d("GptApiRepository", logLabel + "\nrequestBody:\n" + requestBody.toString());
+        enqueueRequest(openaiCompletionsEndpoint, new Gson().toJson(requestBody), listener);
+    }
+
     private void enqueueRequest(String endpoint, String jsonRequestBody, ApiResponseListener responseListener)
     {
         Request request = OkHttpSingleton.getInstance(appContext).createRequest(endpoint, jsonRequestBody, API_key);

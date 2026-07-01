@@ -24,6 +24,8 @@ public final class CastReconciler {
 
     private static final String UNKNOWN = "unknown";
     private static final String NARRATOR = "narrator";
+    private static final String OTHER = "other";
+    private static final String MINOR = "minor";
 
     private CastReconciler() {
     }
@@ -105,7 +107,8 @@ public final class CastReconciler {
 
             if (matched.isEmpty()) {
                 // Brand new character. Nothing consumed.
-                ops.add(CastOp.insert(canonical, normGender(entry.getGender()), normAge(entry.getAge())));
+                ops.add(CastOp.insert(canonical, normGender(entry.getGender()), normAge(entry.getAge()),
+                        normRole(entry.getRole()), normProminence(entry.getProminence())));
                 continue;
             }
 
@@ -143,8 +146,24 @@ public final class CastReconciler {
                 newAge = entryAge;
             }
 
-            if (newGender != null || newAge != null) {
-                ops.add(CastOp.setAttrs(survivor.getId(), newGender, newAge));
+            // Role: only adopt a SPECIFIC (non-"other") role that differs from the
+            // survivor's. Never overwrite a known specific role with "other".
+            String newRole = null;
+            String entryRole = normRole(entry.getRole());
+            if (!OTHER.equals(entryRole) && !entryRole.equals(survivor.getRole())) {
+                newRole = entryRole;
+            }
+
+            // Prominence legitimately evolves — adopt the latest assessment whenever
+            // it differs from the survivor's current tier.
+            String newProminence = null;
+            String entryProminence = normProminence(entry.getProminence());
+            if (!entryProminence.equals(survivor.getProminence())) {
+                newProminence = entryProminence;
+            }
+
+            if (newGender != null || newAge != null || newRole != null || newProminence != null) {
+                ops.add(CastOp.setAttrs(survivor.getId(), newGender, newAge, newRole, newProminence));
             }
         }
 
@@ -181,5 +200,34 @@ public final class CastReconciler {
             return a;
         }
         return UNKNOWN;
+    }
+
+    /**
+     * Normalizes a narrative role to one of {"protagonist","antagonist","deuteragonist",
+     * "mentor","love_interest","ally","foil","comic_relief","other"}, else "other".
+     */
+    static String normRole(String role) {
+        if (role == null) {
+            return OTHER;
+        }
+        String r = role.trim().toLowerCase(Locale.ROOT);
+        if (r.equals("protagonist") || r.equals("antagonist") || r.equals("deuteragonist")
+                || r.equals("mentor") || r.equals("love_interest") || r.equals("ally")
+                || r.equals("foil") || r.equals("comic_relief") || r.equals("other")) {
+            return r;
+        }
+        return OTHER;
+    }
+
+    /** Normalizes a prominence tier to one of {"major","secondary","minor","background"}, else "minor". */
+    static String normProminence(String p) {
+        if (p == null) {
+            return MINOR;
+        }
+        String v = p.trim().toLowerCase(Locale.ROOT);
+        if (v.equals("major") || v.equals("secondary") || v.equals("minor") || v.equals("background")) {
+            return v;
+        }
+        return MINOR;
     }
 }

@@ -72,6 +72,17 @@ public class AmbienceAsset implements Serializable {
     @ColumnInfo(name = "provenance")
     private String provenance;
 
+    // Owning bundle (logical FK to soundBundle.bundle_id; plain TEXT, no Room @ForeignKey,
+    // mirroring the merged_into_id precedent). Existing rows backfill to 'core'.
+    @NonNull
+    @ColumnInfo(name = "bundle_id", defaultValue = "core")
+    private String bundleId = "core";
+
+    // Genre-neutral semantic key the asset realizes (Phase 4 selection bridge). Nullable
+    // until normalized from effect_key.
+    @ColumnInfo(name = "semantic_key")
+    private String semanticKey;
+
     public AmbienceAsset(Integer projectId, @NonNull String effectKey, @NonNull String category,
                          int intensityLevel, @NonNull String filePath, double valence, double arousal,
                          @NonNull String source, String license, String provenance) {
@@ -177,5 +188,22 @@ public class AmbienceAsset implements Serializable {
 
     public void setProvenance(String provenance) {
         this.provenance = provenance;
+    }
+
+    @NonNull
+    public String getBundleId() {
+        return bundleId;
+    }
+
+    public void setBundleId(@NonNull String bundleId) {
+        this.bundleId = bundleId;
+    }
+
+    public String getSemanticKey() {
+        return semanticKey;
+    }
+
+    public void setSemanticKey(String semanticKey) {
+        this.semanticKey = semanticKey;
     }
 }

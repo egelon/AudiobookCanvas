@@ -124,6 +124,8 @@ public final class LlmSceneAnalyzer {
             long[] span = sceneByteSpan(chunkStartOffset, lines, startLine, endLine);
             SceneDraft draft = new SceneDraft(
                     span[0], span[1], s.valence, s.arousal, s.description, s.participants, null);
+            // Carry the raw genre-neutral cues verbatim (resolved to assets later).
+            draft.setSoundCuesJson(s.soundCues == null ? null : s.soundCues.toString());
             result.add(new ParsedScene(draft, s.continuesOpen, s.openAtEnd));
         }
         return result;
@@ -186,6 +188,8 @@ public final class LlmSceneAnalyzer {
                     incoming.startOffset, first.getEndOffset(),
                     mergedValence, mergedArousal, mergedDescription,
                     first.getParticipantNames(), first.getParticipantIds());
+            // Scene content/cues come from the current chunk's first scene; preserve them.
+            merged.setSoundCuesJson(first.getSoundCuesJson());
             toPersist.set(0, merged);
         }
         // If incoming != null but the first scene does NOT continue it, the open scene
@@ -278,6 +282,10 @@ public final class LlmSceneAnalyzer {
         String secondary;   // parsed but unused
         String description;
         List<String> participants;
+        // Captured RAW (not into a DTO) so we can re-serialize the genre-neutral
+        // semantic cues verbatim onto SceneDraft; resolved to assets in a later phase.
+        @SerializedName("sound_cues")
+        com.google.gson.JsonElement soundCues;
         @SerializedName("continues_open")
         boolean continuesOpen;
         @SerializedName("open_at_end")

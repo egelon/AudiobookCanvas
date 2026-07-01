@@ -18,6 +18,8 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.BookSourceDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SceneDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SceneLayerDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.SoundBundleDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectProcessingStateDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -31,6 +33,8 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SceneCharacterCrossRef;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
+import com.nimbusbg.audiobookcanvas.data.local.entities.SoundBundle;
+import com.nimbusbg.audiobookcanvas.data.local.entities.ProjectProcessingState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
@@ -54,8 +58,10 @@ import java.util.concurrent.Executors;
         Scene.class,
         SceneCharacterCrossRef.class,
         AmbienceAsset.class,
-        SceneLayer.class
-}, version = 8, exportSchema = true)
+        SceneLayer.class,
+        SoundBundle.class,
+        ProjectProcessingState.class
+}, version = 10, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -200,6 +206,53 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v8 -> v9: additive cast axes (storyCharacter.role/prominence) + ambienceAsset
+    // bundle_id/semantic_key, plus new soundBundle (genre-pack ownership) and
+    // projectProcessingState (persisted carry-forward: open scene + genre reasoning).
+    // Existing v8 projects MUST survive: explicit ALTER/CREATE, not the destructive fallback.
+    // Column names / types / NOT NULL / defaults mirror the entity @ColumnInfo exactly.
+    static final Migration MIGRATION_8_9 = new Migration(8, 9)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE storyCharacter ADD COLUMN role TEXT NOT NULL DEFAULT 'other'");
+            database.execSQL("ALTER TABLE storyCharacter ADD COLUMN prominence TEXT NOT NULL DEFAULT 'minor'");
+            database.execSQL("ALTER TABLE ambienceAsset ADD COLUMN bundle_id TEXT NOT NULL DEFAULT 'core'");
+            database.execSQL("ALTER TABLE ambienceAsset ADD COLUMN semantic_key TEXT");
+            database.execSQL("CREATE TABLE IF NOT EXISTS soundBundle ("
+                    + "bundle_id TEXT PRIMARY KEY NOT NULL, "
+                    + "display_name TEXT, "
+                    + "genre TEXT, "
+                    + "tier TEXT NOT NULL DEFAULT 'FREE_BUILTIN', "
+                    + "sku TEXT, "
+                    + "version INTEGER NOT NULL DEFAULT 1, "
+                    + "owned INTEGER NOT NULL DEFAULT 0, "
+                    + "installed INTEGER NOT NULL DEFAULT 0)");
+            database.execSQL("CREATE TABLE IF NOT EXISTS projectProcessingState ("
+                    + "project_id INTEGER PRIMARY KEY NOT NULL, "
+                    + "open_scene_json TEXT, "
+                    + "genre_label TEXT, "
+                    + "genre_confidence REAL NOT NULL DEFAULT 0, "
+                    + "genre_reasoning TEXT, "
+                    + "last_processed_chunk_index INTEGER NOT NULL DEFAULT -1, "
+                    + "updated_at INTEGER, "
+                    + "FOREIGN KEY(project_id) REFERENCES audiobookProject(id) ON DELETE CASCADE)");
+        }
+    };
+
+    // v9 -> v10: additive raw sound-cues storage on scene (the genre-neutral semantic cues
+    // the LLM emits per scene; resolved to assets in a later phase). Nullable TEXT, mirrors
+    // the entity @ColumnInfo (no NOT NULL, no default).
+    static final Migration MIGRATION_9_10 = new Migration(9, 10)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE scene ADD COLUMN sound_cues_json TEXT");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
@@ -208,6 +261,8 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
     public abstract SceneDao sceneDao();
     public abstract AmbienceAssetDao ambienceAssetDao();
     public abstract SceneLayerDao sceneLayerDao();
+    public abstract SoundBundleDao soundBundleDao();
+    public abstract ProjectProcessingStateDao projectProcessingStateDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
@@ -215,7 +270,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

@@ -56,6 +56,9 @@ public class Scene implements Serializable {
     @ColumnInfo(name = "description")
     private String description;
 
+    @ColumnInfo(name = "sound_cues_json")
+    private String soundCuesJson;
+
     @ColumnInfo(name = "primary_atmosphere")
     private String primaryAtmosphere;
 
@@ -139,6 +142,14 @@ public class Scene implements Serializable {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getSoundCuesJson() {
+        return soundCuesJson;
+    }
+
+    public void setSoundCuesJson(String soundCuesJson) {
+        this.soundCuesJson = soundCuesJson;
     }
 
     public String getPrimaryAtmosphere() {
