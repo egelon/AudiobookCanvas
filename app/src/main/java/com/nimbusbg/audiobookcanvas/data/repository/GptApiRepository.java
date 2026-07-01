@@ -301,9 +301,10 @@ public class GptApiRepository
                 "For the CURRENT chunk you return a single well-formed JSON object with four sections: " +
                 "'book_profile', 'cast', 'scene_breakdown' and 'ner_block'.\n" +
                 "[book_profile] Refine the book's 'language' (ISO code, e.g. en_US, bg_BG), 'title', 'author' and 'genre'. " +
-                "Give a 'genre_confidence' in [0,1]. EXTEND the running 'genre_reasoning' carried over below - append your new " +
-                "observations to it rather than replacing it; you may be less sure of the genre early on, so keep refining it as more " +
-                "of the book is seen.\n" +
+                "Give a 'genre_confidence' in [0,1]. Maintain a CONCISE running 'genre_reasoning' (carried over below) - a few " +
+                "sentences that you REFINE as you see more of the book, folding in new observations and dropping ones that no longer " +
+                "hold, rather than endlessly appending to an ever-growing text; you may be less sure of the genre early on, so keep " +
+                "refining it as more of the book is seen.\n" +
                 "[cast] Return the FULL reconciled cast as a list of distinct people. For each give 'canonical_name' (the fullest/most " +
                 "formal form seen so far), 'aliases' (every surface form/name that refers to this person), 'gender' (male, female or " +
                 "unknown), 'age' (child, young, adult, old or unknown), 'role' (protagonist, antagonist, deuteragonist, mentor, " +

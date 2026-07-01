@@ -243,9 +243,17 @@ public class AudiobookRepository
                     String age = c.getAge();
                     if (age == null || age.trim().isEmpty()) { age = "unknown"; }
 
+                    String role = c.getRole();
+                    if (role == null || role.trim().isEmpty()) { role = "unknown"; }
+
+                    String prominence = c.getProminence();
+                    if (prominence == null || prominence.trim().isEmpty()) { prominence = "unknown"; }
+
                     sb.append(c.getName())
                       .append(" | ").append(gender)
                       .append(" | ").append(age)
+                      .append(" | ").append(role)
+                      .append(" | ").append(prominence)
                       .append("\n");
                 }
                 listener.onRoster(sb.toString());
@@ -266,67 +274,92 @@ public class AudiobookRepository
                                  InsertedMultipleItemsListener onInsertListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            // Per-block cache: lowercased surface form -> resolved canonical name.
-            HashMap<String, String> resolved = new HashMap<>();
-
-            // Gender hints from the model's characters[] array (lowercased surface -> gender).
-            HashMap<String, String> genderHints = new HashMap<>();
-            if (completion.getCharacters() != null)
+            // Ids collected so far. Kept outside the try so that if a DAO op throws
+            // mid-persist we can still hand the caller whatever we have (see catch below).
+            List<Long> insertedLines = new ArrayList<>();
+            try
             {
-                for (GptCharacter c : completion.getCharacters())
+                // Per-block cache: lowercased surface form -> resolved canonical name.
+                HashMap<String, String> resolved = new HashMap<>();
+
+                // Gender hints from the model's characters[] array (lowercased surface -> gender).
+                HashMap<String, String> genderHints = new HashMap<>();
+                if (completion.getCharacters() != null)
                 {
-                    if (c == null || c.getCharacter() == null) { continue; }
-                    String g = (c.getGender() == null) ? "unknown" : c.getGender();
-                    genderHints.put(c.getCharacter().trim().toLowerCase(Locale.ROOT), g);
+                    for (GptCharacter c : completion.getCharacters())
+                    {
+                        if (c == null || c.getCharacter() == null) { continue; }
+                        String g = (c.getGender() == null) ? "unknown" : c.getGender();
+                        genderHints.put(c.getCharacter().trim().toLowerCase(Locale.ROOT), g);
+                    }
                 }
+
+                // Always ensure a canonical Narrator exists for the project.
+                // Narrator is a system speaker: it must always exist regardless of the
+                // per-line mint policy, otherwise narration lines reference a missing character.
+                resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, true);
+                // Ensure an "Unknown" speaker exists too. An unresolvable DIALOGUE line is
+                // attributed to Unknown (never the Narrator), so it must reference a real
+                // character that owns a voice — created here regardless of the mint policy.
+                resolveCanonical(projectId, "Unknown", "unknown", resolved, voiceProvider, true);
+
+                ArrayList<CharacterLine> lines = new ArrayList<>();
+                int index = 0;
+                if (completion.getCharacterLines() != null)
+                {
+                    for (GptCharacterLine gl : completion.getCharacterLines())
+                    {
+                        String surface = gl.getSurface_form();
+                        if (surface == null || surface.trim().isEmpty())
+                        {
+                            surface = gl.getCharacter(); // legacy fallback
+                        }
+                        if (surface == null || surface.trim().isEmpty())
+                        {
+                            surface = "Unknown";
+                        }
+                        // The model already mapped this speaker to the roster in 'canonical_name',
+                        // using full context (so "he"/"the man" -> the right named character). Trust
+                        // that mapping for KNOWN entities; only re-resolve the bare surface form when
+                        // the model flags a NEW entity or gives no canonical. This is why a properly
+                        // built roster should yield very few Unknowns.
+                        String modelCanonical = gl.getCanonical_name();
+                        String toResolve =
+                                (!gl.getIs_new_entity() && modelCanonical != null && !modelCanonical.trim().isEmpty())
+                                        ? modelCanonical.trim()
+                                        : surface;
+                        String genderHint = genderHints.get(toResolve.toLowerCase(Locale.ROOT));
+                        String canonicalName = resolveCanonical(projectId, toResolve, genderHint, resolved, voiceProvider, allowMint);
+                        lines.add(new CharacterLine(textBlockId, index, canonicalName, gl.getLine()));
+                        index++;
+                    }
+                }
+
+                // Idempotent persist: drop any prior lines for this block first so a retry/resume
+                // replaces them instead of appending duplicates (CharacterLine PK is autogen).
+                projectWithTextBlocksDao.deleteCharacterLinesForBlock(textBlockId);
+                insertedLines = projectWithTextBlocksDao.setCharacterLines(lines);
+            }
+            catch (Exception e)
+            {
+                // A DAO op (SQLite UNIQUE/constraint collision, disk error, ...) threw before we
+                // fired the listener. If the runnable simply died here the caller
+                // (ProcessTextFileViewModel) would wait forever in WAITING_RESPONSE and freeze the
+                // whole pipeline. So we log and still fire onInsert below with whatever ids we
+                // gathered (possibly empty) to ADVANCE the chunk instead of silently hanging.
+                // NOTE: advancing-on-error is only a hang-prevention stopgap — the proper fix is an
+                // onError callback on InsertedMultipleItemsListener that routes to failChunk/retry
+                // instead of pretending the persist succeeded. That is a follow-up.
+                android.util.Log.e("AudiobookRepository", "persistNerResult failed for textBlockId=" + textBlockId
+                        + "; advancing chunk with " + insertedLines.size() + " persisted line(s)", e);
             }
 
-            // Always ensure a canonical Narrator exists for the project.
-            // Narrator is a system speaker: it must always exist regardless of the
-            // per-line mint policy, otherwise narration lines reference a missing character.
-            resolveCanonical(projectId, "Narrator", "none", resolved, voiceProvider, true);
-            // Ensure an "Unknown" speaker exists too. An unresolvable DIALOGUE line is
-            // attributed to Unknown (never the Narrator), so it must reference a real
-            // character that owns a voice — created here regardless of the mint policy.
-            resolveCanonical(projectId, "Unknown", "unknown", resolved, voiceProvider, true);
-
-            ArrayList<CharacterLine> lines = new ArrayList<>();
-            int index = 0;
-            if (completion.getCharacterLines() != null)
+            // ALWAYS notify the caller — on both the normal and error paths — so the pipeline
+            // never stalls. Guarded for null to mirror the rest of the repository's listener use.
+            if (onInsertListener != null)
             {
-                for (GptCharacterLine gl : completion.getCharacterLines())
-                {
-                    String surface = gl.getSurface_form();
-                    if (surface == null || surface.trim().isEmpty())
-                    {
-                        surface = gl.getCharacter(); // legacy fallback
-                    }
-                    if (surface == null || surface.trim().isEmpty())
-                    {
-                        surface = "Unknown";
-                    }
-                    // The model already mapped this speaker to the roster in 'canonical_name',
-                    // using full context (so "he"/"the man" -> the right named character). Trust
-                    // that mapping for KNOWN entities; only re-resolve the bare surface form when
-                    // the model flags a NEW entity or gives no canonical. This is why a properly
-                    // built roster should yield very few Unknowns.
-                    String modelCanonical = gl.getCanonical_name();
-                    String toResolve =
-                            (!gl.getIs_new_entity() && modelCanonical != null && !modelCanonical.trim().isEmpty())
-                                    ? modelCanonical.trim()
-                                    : surface;
-                    String genderHint = genderHints.get(toResolve.toLowerCase(Locale.ROOT));
-                    String canonicalName = resolveCanonical(projectId, toResolve, genderHint, resolved, voiceProvider, allowMint);
-                    lines.add(new CharacterLine(textBlockId, index, canonicalName, gl.getLine()));
-                    index++;
-                }
+                onInsertListener.onInsert(insertedLines);
             }
-
-            // Idempotent persist: drop any prior lines for this block first so a retry/resume
-            // replaces them instead of appending duplicates (CharacterLine PK is autogen).
-            projectWithTextBlocksDao.deleteCharacterLinesForBlock(textBlockId);
-            List<Long> insertedLines = projectWithTextBlocksDao.setCharacterLines(lines);
-            onInsertListener.onInsert(insertedLines);
         });
     }
 
@@ -413,7 +446,7 @@ public class AudiobookRepository
         }
 
         projectWithTextBlocksDao.insertCharacter(
-                new StoryCharacter(canonicalName, gender, voiceProvider.nextVoiceName(), projectId));
+                new StoryCharacter(canonicalName, gender, voiceProvider.nextVoiceName(gender), projectId));
         StoryCharacter created = projectWithTextBlocksDao.getCharacterByNameAndProject(projectId, canonicalName);
         if (created != null)
         {
@@ -550,8 +583,10 @@ public class AudiobookRepository
                                 case INSERT:
                                 {
                                     StoryCharacter created = new StoryCharacter(
-                                            op.name, op.gender, voiceProvider.nextVoiceName(), projectId);
+                                            op.name, op.gender, voiceProvider.nextVoiceName(op.gender), projectId);
                                     created.setAge(op.age);
+                                    if (op.role != null) { created.setRole(op.role); }
+                                    if (op.prominence != null) { created.setProminence(op.prominence); }
                                     // Revive a previously-merged (tombstoned) same-name row instead of
                                     // inserting a duplicate that would trip the unique index.
                                     StoryCharacter existing =
@@ -568,6 +603,14 @@ public class AudiobookRepository
                                         if (op.age != null)
                                         {
                                             projectWithTextBlocksDao.updateCharacterAge(existing.getId(), op.age);
+                                        }
+                                        if (op.role != null)
+                                        {
+                                            projectWithTextBlocksDao.updateCharacterRole(existing.getId(), op.role);
+                                        }
+                                        if (op.prominence != null)
+                                        {
+                                            projectWithTextBlocksDao.updateCharacterProminence(existing.getId(), op.prominence);
                                         }
                                     }
                                     else
@@ -601,6 +644,14 @@ public class AudiobookRepository
                                     if (op.age != null)
                                     {
                                         projectWithTextBlocksDao.updateCharacterAge(op.characterId, op.age);
+                                    }
+                                    if (op.role != null)
+                                    {
+                                        projectWithTextBlocksDao.updateCharacterRole(op.characterId, op.role);
+                                    }
+                                    if (op.prominence != null)
+                                    {
+                                        projectWithTextBlocksDao.updateCharacterProminence(op.characterId, op.prominence);
                                     }
                                     if (op.gender != null)
                                     {

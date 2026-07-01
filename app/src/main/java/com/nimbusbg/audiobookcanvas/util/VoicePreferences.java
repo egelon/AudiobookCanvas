@@ -34,10 +34,27 @@ public final class VoicePreferences {
 
     /**
      * The voices supported by OpenAI's {@code gpt-4o-mini-tts} model, in canonical order.
-     * Unmodifiable.
+     * Unmodifiable. {@code marin} and {@code cedar} are OpenAI's newest, highest-quality voices.
      */
     public static final List<String> OPENAI_VOICES = Collections.unmodifiableList(Arrays.asList(
-            "alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"));
+            "alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin",
+            "nova", "onyx", "sage", "shimmer", "verse"));
+
+    /**
+     * OpenAI voices that read as masculine, in round-robin order. Unmodifiable.
+     * Used to auto-assign a gender-appropriate voice to a male character in OpenAI mode.
+     * {@code cedar} (OpenAI's recommended high-quality male voice) leads the pool.
+     */
+    public static final List<String> OPENAI_MALE_VOICES = Collections.unmodifiableList(Arrays.asList(
+            "cedar", "alloy", "ballad", "echo", "fable", "onyx", "verse"));
+
+    /**
+     * OpenAI voices that read as feminine, in round-robin order. Unmodifiable.
+     * Used to auto-assign a gender-appropriate voice to a female character in OpenAI mode.
+     * {@code marin} (OpenAI's recommended high-quality female voice) leads the pool.
+     */
+    public static final List<String> OPENAI_FEMALE_VOICES = Collections.unmodifiableList(Arrays.asList(
+            "marin", "shimmer", "coral", "nova", "sage"));
 
     private VoicePreferences() {
         // Utility class — not instantiable.
@@ -67,6 +84,32 @@ public final class VoicePreferences {
      */
     public static String defaultOpenAiVoice() {
         return "alloy";
+    }
+
+    /**
+     * Picks an OpenAI voice matching a character's gender, auto-applied when synthesis runs through
+     * OpenAI (a BYO API key). Male/female genders round-robin within their respective voice pools
+     * ({@link #OPENAI_MALE_VOICES} / {@link #OPENAI_FEMALE_VOICES}) so distinct same-gender
+     * characters get distinct voices; any other gender (e.g. {@code "unknown"}, {@code "none"} for
+     * the Narrator) round-robins over the full {@link #OPENAI_VOICES} pool.
+     *
+     * @param gender the character's gender (e.g. {@code "male"}, {@code "female"}; {@code null} ok)
+     * @param index  a monotonically increasing counter used to rotate within the pool
+     * @return a canonical OpenAI voice name (never {@code null})
+     */
+    public static String openAiVoiceForGender(String gender, int index)
+    {
+        String g = (gender == null) ? "" : gender.trim().toLowerCase(java.util.Locale.ROOT);
+        List<String> pool;
+        if (g.equals("male")) {
+            pool = OPENAI_MALE_VOICES;
+        } else if (g.equals("female")) {
+            pool = OPENAI_FEMALE_VOICES;
+        } else {
+            pool = OPENAI_VOICES;
+        }
+        // Math.floorMod keeps the index positive even if the counter ever wraps negative.
+        return pool.get(Math.floorMod(index, pool.size()));
     }
 
     /**

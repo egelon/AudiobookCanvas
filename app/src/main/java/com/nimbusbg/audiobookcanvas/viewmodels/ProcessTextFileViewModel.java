@@ -26,14 +26,15 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.data.analysis.LlmSceneAnalyzer;
-import com.nimbusbg.audiobookcanvas.data.analysis.OnDeviceSceneAnalyzer;
-import com.nimbusbg.audiobookcanvas.data.network.SceneDraft;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
+import com.nimbusbg.audiobookcanvas.data.analysis.ChunkExtractionParser;
+import com.nimbusbg.audiobookcanvas.data.local.entities.ProjectProcessingState;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.ProcessingStateRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
@@ -45,6 +46,8 @@ import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
 import com.nimbusbg.audiobookcanvas.util.SpanResolver;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -55,6 +58,7 @@ import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import okhttp3.Call;
 import okhttp3.Response;
@@ -62,9 +66,14 @@ import okhttp3.Response;
 
 /**
  * Drives per-project text processing as a STRICTLY SEQUENTIAL, one-chunk-at-a-time pipeline.
- * For each TextBlock in ascending-id order it (1) updates the project cast in a context-aware
- * pass ({@code updateCast} + {@code applyCastUpdate}) and then (2) attributes the block's lines
- * via NER with minting disabled ({@code getCompletion} + {@code persistNerResult(..., false)}).
+ * For each TextBlock in ascending-id order it makes ONE unified extraction call
+ * ({@code extractChunk}) that returns {@code book_profile}, {@code cast},
+ * {@code scene_breakdown} and {@code ner_block} together, then fans the parsed result out to
+ * persistence: apply the reconciled cast ({@code applyCastUpdate}), attribute the block's lines
+ * via NER with minting disabled ({@code persistNerResult(..., false)}), and persist scenes with
+ * open-scene carry-forward. Cast and scenes are best-effort; NER is essential. The genre reasoning
+ * and open scene are carried across chunks in-memory and written through to
+ * {@code ProjectProcessingState} on every successful chunk so a run can resume.
  *
  * <p>There is no parallelism and no sweep/reconciliation barrier any more.</p>
  */
@@ -76,6 +85,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final TtsRepository ttsRepository;
     private final BookSourceRepository bookSourceRepository;
     private final SceneRepository sceneRepository;
+    private final ProcessingStateRepository processingStateRepository;
 
     // --- Scene analysis (Task 10) state ---
     // BookSource id for this project's immutable source (resolved by ensureSourceThenProcess);
@@ -85,6 +95,17 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // scene spanning chunks becomes one Scene. Advanced ONLY when a chunk succeeds, so a chunk
     // retry re-uses the same carried-over open scene.
     private LlmSceneAnalyzer.OpenScene openScene = null;
+
+    // In-memory mirror of the persisted carry-forward genre state (source of truth during a
+    // run, written through to ProjectProcessingState on every successful chunk). Restored from
+    // the DB in ensureSourceThenProcess on resume; reset in startProcessing for a fresh run.
+    private String genreLabel = null;
+    private double genreConfidence = 0;
+    private String genreReasoning = "";
+    // Upper bound on the carried-forward genre_reasoning. The prompt tells the model to EXTEND
+    // the running reasoning each chunk, so it grows unboundedly across a long book; when it
+    // exceeds this we keep only the most-recent tail (see applyBookProfile).
+    private static final int MAX_GENRE_REASONING_CHARS = 4000;
 
     // Stable handler instance so the notification's Stop action can stop this driver
     // (registered with ProcessingController on start, cleared on teardown).
@@ -114,6 +135,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // Resolves a voice name for newly minted cast members / canonical characters.
     // Assigned in the constructor (after ttsRepository) to satisfy definite-assignment.
     private final VoiceNameProvider voiceNameProvider;
+    // Monotonic counter so gender-matched OpenAI voices round-robin across characters
+    // (distinct same-gender characters get distinct voices) instead of all picking the first.
+    private final AtomicInteger openAiVoiceSeq = new AtomicInteger(0);
 
     // --- New progress / ETA / feed / halt LiveData ---
     private final MutableLiveData<int[]> progress = new MutableLiveData<>();
@@ -179,7 +203,17 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         ttsRepository = new TtsRepository(application);
         bookSourceRepository = new BookSourceRepository(application);
         sceneRepository = new SceneRepository(application);
-        voiceNameProvider = () -> ttsRepository.getRandomVoiceName();
+        processingStateRepository = new ProcessingStateRepository(application);
+        // When synthesis runs through OpenAI (a BYO API key, HQ voices on), auto-assign a
+        // gender-appropriate OpenAI voice; otherwise fall back to a random on-device voice.
+        voiceNameProvider = (gender) ->
+        {
+            if (VoicePreferences.getVoiceMode(application) == VoiceMode.OPENAI)
+            {
+                return VoicePreferences.openAiVoiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            return ttsRepository.getRandomVoiceName();
+        };
         ttsInitStatus.postValue(false);
         currentProjectWithTextBlocks = databaseRepository.getProjectWithTextBlocksById(proj_id);
     }
@@ -308,8 +342,12 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         stopped = false;
         attemptsMade = 0;
-        // Scene carry-forward restarts with each fresh processing run.
+        // Scene + genre carry-forward restart with each fresh processing run. On resume,
+        // ensureSourceThenProcess overrides these from the persisted ProjectProcessingState.
         openScene = null;
+        genreLabel = null;
+        genreConfidence = 0;
+        genreReasoning = "";
         halted.postValue(null);
         etaMillis.postValue(null);
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
@@ -341,6 +379,22 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                 if (stopped) { return; }
                 // Remember the BookSource id so scene drafts can be persisted against it.
                 bookSourceId = sourceId;
+
+                // Restore carry-forward state (open scene + genre mirror) so a resumed run
+                // continues where it left off. Runs on the DB write executor, so the sync
+                // read is safe. A fresh run finds no persisted state and keeps the defaults
+                // reset in startProcessing.
+                ProjectProcessingState st = processingStateRepository.getByProjectIdSync(projectId);
+                if (st != null)
+                {
+                    genreLabel = st.getGenreLabel();
+                    genreConfidence = st.getGenreConfidence();
+                    genreReasoning = st.getGenreReasoning() == null ? "" : st.getGenreReasoning();
+                    openScene = (st.getOpenSceneJson() == null || st.getOpenSceneJson().isEmpty())
+                            ? null
+                            : new Gson().fromJson(st.getOpenSceneJson(), LlmSceneAnalyzer.OpenScene.class);
+                }
+
                 processChunk(blocks, startIndex);
             }
         });
@@ -406,7 +460,11 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         updateProcessingNotification(i, i + 1);
         setTextBlockStateById(block.getId(), BlockState.WAITING_RESPONSE);
 
-        // Step 1: current cast roster ("name | gender | age", Narrator excluded).
+        // The chunk's lines drive scene byte-offset mapping (0-based within the chunk).
+        final List<String> lines = Arrays.asList(blockText.split("\n", -1));
+
+        // Step 1: current cast roster ("name | gender | age", Narrator excluded) — the
+        // roster the unified extractor reconciles against.
         databaseRepository.buildCastUpdateRoster(projectId, new RosterListener()
         {
             @Override
@@ -414,8 +472,13 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             {
                 if (stopped) { return; }
 
-                // Step 2: context-aware cast update.
-                gptApiRepository.updateCast(prev, blockText, currentRoster, tag, new ApiResponseListener()
+                // Step 2: ONE unified extraction call returning book_profile + cast +
+                // scene_breakdown + ner_block at once. carryStateJson threads the open
+                // scene and running genre reasoning forward.
+                final String carryStateJson = buildCarryStateJson();
+                // Arg order (review note): prev, blockText, roster, carryState.
+                gptApiRepository.extractChunk(prev, blockText, currentRoster, carryStateJson, tag,
+                        new ApiResponseListener()
                 {
                     @Override
                     public void OnResponse(@NonNull Call call, @NonNull Response response)
@@ -425,117 +488,34 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                         String content = extractAssistantContent(response);
                         if (content == null)
                         {
-                            failChunk(blocks, i, "updateCast: empty/truncated response");
+                            failChunk(blocks, i, "extract: empty/truncated response");
                             return;
                         }
 
-                        CastUpdate castUpdate;
-                        try
+                        ChunkExtractionParser.Parsed parsed =
+                                ChunkExtractionParser.parse(content, block.getStartOffset(), lines);
+
+                        // NER is the essential section: without it the chunk has no
+                        // attributed lines, so treat a missing/unparseable ner_block as a
+                        // chunk failure (retryable).
+                        if (parsed.getNerContent() == null)
                         {
-                            castUpdate = new Gson().fromJson(content, CastUpdate.class);
-                        }
-                        catch (Exception ex)
-                        {
-                            castUpdate = null;
-                        }
-                        if (castUpdate == null)
-                        {
-                            failChunk(blocks, i, "updateCast: unparseable CastUpdate");
+                            failChunk(blocks, i,
+                                    "extract: missing/unparseable ner_block " + parsed.getFailedSections());
                             return;
                         }
 
-                        // Step 3: apply the cast update to the project.
-                        databaseRepository.applyCastUpdate(projectId, castUpdate, voiceNameProvider, new CastUpdateListener()
-                        {
-                            @Override
-                            public void onCastApplied(List<CastChangeEvent> events)
-                            {
-                                if (stopped) { return; }
-                                pushCastEvents(events);
-
-                                // Step 4: NER roster (existing format).
-                                databaseRepository.buildRosterForProject(projectId, new RosterListener()
-                                {
-                                    @Override
-                                    public void onRoster(String nerRoster)
-                                    {
-                                        if (stopped) { return; }
-
-                                        // Step 5: attribute lines (no minting downstream).
-                                        gptApiRepository.getCompletion(blockText, nerRoster, prev, tag, new ApiResponseListener()
-                                        {
-                                            @Override
-                                            public void OnResponse(@NonNull Call call, @NonNull Response response)
-                                            {
-                                                if (stopped) { return; }
-
-                                                String nerContent = extractAssistantContent(response);
-                                                if (nerContent == null)
-                                                {
-                                                    failChunk(blocks, i, "NER: empty/truncated response");
-                                                    return;
-                                                }
-
-                                                GptCompletion completion;
-                                                try
-                                                {
-                                                    completion = new Gson().fromJson(nerContent, GptCompletion.class);
-                                                }
-                                                catch (Exception ex)
-                                                {
-                                                    completion = null;
-                                                }
-                                                if (completion == null)
-                                                {
-                                                    failChunk(blocks, i, "NER: unparseable completion");
-                                                    return;
-                                                }
-
-                                                // Step 6: persist with allowMint=false.
-                                                databaseRepository.persistNerResult(
-                                                        projectId,
-                                                        block.getId(),
-                                                        completion,
-                                                        voiceNameProvider,
-                                                        false,
-                                                        new InsertedMultipleItemsListener()
-                                                        {
-                                                            @Override
-                                                            public void onInsert(List<Long> itemIds)
-                                                            {
-                                                                if (stopped) { return; }
-                                                                // Scene detection is its OWN step now (a separate call,
-                                                                // not folded into NER): with an OpenAI key it runs the
-                                                                // LLM scene call; otherwise the offline on-device
-                                                                // analyzer. It is best-effort and advances the chunk
-                                                                // regardless of scene success.
-                                                                runSceneDetection(blocks, i, block, blockText, prev, tag);
-                                                            }
-                                                        });
-                                            }
-
-                                            @Override
-                                            public void OnError(@NonNull Call call, @NonNull IOException e)
-                                            {
-                                                failChunk(blocks, i, "NER error: " + e.getMessage());
-                                            }
-                                        });
-                                    }
-                                });
-                            }
-
-                            @Override
-                            public void onError(String message)
-                            {
-                                failChunk(blocks, i, "applyCastUpdate error: " + message);
-                            }
-                        });
+                        // book_profile is folded into the genre mirror ONLY when the chunk
+                        // succeeds (in persistExtraction's onInsert), not here — otherwise a
+                        // retried chunk (NER failed once) would fold on every attempt and,
+                        // because the prompt EXTENDs the running reasoning, compound it.
+                        persistExtraction(blocks, i, block, parsed, tag);
                     }
 
                     @Override
                     public void OnError(@NonNull Call call, @NonNull IOException e)
                     {
-                        failChunk(blocks, i, "updateCast error: " + e.getMessage());
+                        failChunk(blocks, i, "extract error: " + e.getMessage());
                     }
                 });
             }
@@ -543,100 +523,170 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /**
-     * Scene detection as a DEDICATED step (separate from NER), chosen by API-key presence:
-     * with an OpenAI key it runs the LLM scene call ({@link GptApiRepository#detectScenes});
-     * otherwise it runs the offline {@link OnDeviceSceneAnalyzer}. Either way it is
-     * best-effort — a scene failure is swallowed and the chunk still advances. Runs after
-     * NER has persisted, before advancing to the next chunk, so the LLM carry-forward
-     * ({@link #openScene}) stays correctly ordered and survives chunk retries.
+     * Ordered persist fan-out for one unified-extraction result (parse-partial: cast and
+     * scenes are best-effort, NER is essential and was already validated by the caller).
+     * Sequence: apply cast (if present) &rarr; persist NER &rarr; persist scenes + advance
+     * the carried-over open scene &rarr; save carry-state &rarr; advance via
+     * {@link #onChunkPersisted}. A small {@code afterCast} continuation lets the "cast
+     * present" and "cast absent" paths converge on the same NER&rarr;scenes tail.
      */
-    private void runSceneDetection(final List<TextBlock> blocks, final int i, final TextBlock block,
-                                   final String blockText, final String prev, final String tag)
+    private void persistExtraction(final List<TextBlock> blocks, final int i, final TextBlock block,
+                                   final ChunkExtractionParser.Parsed parsed, final String tag)
     {
-        if (stopped) { return; }
-
-        if (gptApiRepository.hasApiKey())
+        // Continuation after cast is (or isn't) applied: persist NER, then scenes + carry
+        // state, then advance the chunk.
+        final Runnable afterCast = () ->
         {
-            String hint = (openScene != null && openScene.description != null) ? openScene.description : "";
-            gptApiRepository.detectScenes(blockText, prev, hint, tag, new ApiResponseListener()
+            if (stopped) { return; }
+
+            GptCompletion completion;
+            try
+            {
+                completion = new Gson().fromJson(parsed.getNerContent(), GptCompletion.class);
+            }
+            catch (Exception ex)
+            {
+                completion = null;
+            }
+            if (completion == null)
+            {
+                failChunk(blocks, i, "extract: ner_block did not deserialize");
+                return;
+            }
+
+            // Persist with allowMint=false (cast minting is the extractor's job now).
+            databaseRepository.persistNerResult(projectId, block.getId(), completion,
+                    voiceNameProvider, false, new InsertedMultipleItemsListener()
             {
                 @Override
-                public void OnResponse(@NonNull Call call, @NonNull Response response)
+                public void onInsert(List<Long> itemIds)
                 {
                     if (stopped) { return; }
-                    persistLlmScenes(block, blockText, extractAssistantContent(response));
-                    onChunkPersisted(blocks, i, block);
-                }
-
-                @Override
-                public void OnError(@NonNull Call call, @NonNull IOException e)
-                {
-                    if (stopped) { return; }
-                    Log.d("ProcessTextFileViewModel", "scene detection failed (skipped): " + e.getMessage());
+                    // Fold book_profile into the genre mirror only now that NER succeeded,
+                    // so the mirror advances exactly once per successful chunk (symmetric
+                    // with openScene, which also advances only on success).
+                    applyBookProfile(parsed.getBookProfile());
+                    persistScenesAndCarry(parsed, i);
                     onChunkPersisted(blocks, i, block);
                 }
             });
-        }
-        else
+        };
+
+        CastUpdate cast = parsed.getCast();
+        if (cast == null)
         {
-            persistOnDeviceScenes(block, blockText);
-            onChunkPersisted(blocks, i, block);
+            // No cast section this chunk — go straight to NER.
+            afterCast.run();
+            return;
+        }
+
+        databaseRepository.applyCastUpdate(projectId, cast, voiceNameProvider, new CastUpdateListener()
+        {
+            @Override
+            public void onCastApplied(List<CastChangeEvent> events)
+            {
+                if (stopped) { return; }
+                pushCastEvents(events);
+                afterCast.run();
+            }
+
+            @Override
+            public void onError(String message)
+            {
+                if (stopped) { return; }
+                // Cast apply is best-effort — a collision/failure must not sink the chunk;
+                // lines still attribute against the existing roster. Log and press on.
+                Log.d("ProcessTextFileViewModel", "applyCastUpdate skipped: " + message);
+                afterCast.run();
+            }
+        });
+    }
+
+    /**
+     * Fold a chunk's {@code book_profile} into the in-memory genre mirror so the running genre
+     * reasoning feeds forward to the next chunk. Called ONLY from the NER-success path (in
+     * {@link #persistExtraction}'s {@code onInsert}) so the mirror advances exactly once per
+     * successful chunk — never on a retried attempt, which would otherwise compound the
+     * "EXTEND the running genre_reasoning" prompt. Best-effort: a null {@code bp} is a no-op.
+     * The reasoning is capped at {@link #MAX_GENRE_REASONING_CHARS}, keeping only the most
+     * recent tail, to bound its unbounded growth across a long book.
+     */
+    private void applyBookProfile(ChunkExtractionParser.BookProfile bp)
+    {
+        if (bp == null) { return; }
+        if (bp.getGenre() != null) { genreLabel = bp.getGenre(); }
+        genreConfidence = bp.getGenreConfidence();
+        String r = bp.getGenreReasoning();
+        if (r != null && !r.isEmpty())
+        {
+            genreReasoning = r.length() > MAX_GENRE_REASONING_CHARS
+                    ? r.substring(r.length() - MAX_GENRE_REASONING_CHARS) : r;
         }
     }
 
     /**
-     * Parse the dedicated scene call's {@code scenes} array, map each scene's within-chunk
-     * line range to ABSOLUTE byte offsets, merge any scene carried open across the previous
-     * chunk boundary, and persist idempotently. {@link #openScene} advances ONLY here so a
-     * chunk retry re-uses the same carried-over open scene. Best-effort: any failure (incl.
-     * a null/truncated response) is swallowed.
+     * Persist the chunk's scenes and advance the carried-over open scene, then write the
+     * carry-forward state through to the DB. Adapts the deleted {@code persistLlmScenes}
+     * body: scene byte offsets were already mapped to absolute by
+     * {@link ChunkExtractionParser#parse}, so here we only run {@link LlmSceneAnalyzer#carryForward}
+     * to merge across the chunk boundary. Best-effort — a scene failure is swallowed and the
+     * chunk still advances. {@link #openScene} advances ONLY here (chunk succeeded), so a
+     * chunk retry re-uses the same carried-over open scene.
      */
-    private void persistLlmScenes(final TextBlock block, final String blockText, final String content)
+    private void persistScenesAndCarry(ChunkExtractionParser.Parsed parsed, int chunkIndex)
     {
-        if (content == null) { return; }
         try
         {
-            List<String> lines = Arrays.asList(blockText.split("\n", -1));
-            List<LlmSceneAnalyzer.ParsedScene> parsed =
-                    LlmSceneAnalyzer.parseChunkScenes(content, block.getStartOffset(), lines);
-            LlmSceneAnalyzer.CarryResult result = LlmSceneAnalyzer.carryForward(openScene, parsed);
-            if (bookSourceId >= 0 && !result.toPersist.isEmpty())
+            LlmSceneAnalyzer.CarryResult cr =
+                    LlmSceneAnalyzer.carryForward(openScene, parsed.getScenes());
+            if (bookSourceId >= 0 && cr.toPersist != null && !cr.toPersist.isEmpty())
             {
-                sceneRepository.persistScenes(projectId, bookSourceId, result.toPersist, "llm", null);
+                sceneRepository.persistScenes(projectId, bookSourceId, cr.toPersist, "llm", null);
             }
-            openScene = result.openScene;
+            openScene = cr.openScene; // advance carry-forward only on a successful chunk
         }
         catch (Exception e)
         {
-            Log.d("ProcessTextFileViewModel", "LLM scene parse skipped: " + e.getMessage());
+            Log.d("ProcessTextFileViewModel", "scene persist skipped: " + e.getMessage());
         }
+        saveCarryState(chunkIndex);
     }
 
     /**
-     * Free-tier scene detection: the offline {@link OnDeviceSceneAnalyzer} over this chunk's
-     * text. Its drafts are chunk-relative byte offsets, so they are shifted by the block's
-     * {@code start_offset} to absolute project offsets before persisting. Best-effort.
+     * Serialize the in-memory carry-forward state (open scene + running genre) into the
+     * {@code carry_state} JSON the unified extractor consumes on the next chunk.
      */
-    private void persistOnDeviceScenes(final TextBlock block, final String blockText)
+    private String buildCarryStateJson()
     {
-        try
-        {
-            List<SceneDraft> rel = OnDeviceSceneAnalyzer.analyzeText(
-                    blockText, OnDeviceSceneAnalyzer.defaultSettingDictionary());
-            if (bookSourceId < 0 || rel == null || rel.isEmpty()) { return; }
-            long base = block.getStartOffset();
-            List<SceneDraft> abs = new ArrayList<>(rel.size());
-            for (SceneDraft d : rel)
-            {
-                abs.add(new SceneDraft(base + d.getStartOffset(), base + d.getEndOffset(),
-                        d.getValence(), d.getArousal(), d.getDescription()));
-            }
-            sceneRepository.persistScenes(projectId, bookSourceId, abs, "on_device", null);
-        }
-        catch (Exception e)
-        {
-            Log.d("ProcessTextFileViewModel", "on-device scene analysis skipped: " + e.getMessage());
-        }
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.add("open_scene", openScene == null
+                ? com.google.gson.JsonNull.INSTANCE
+                : new Gson().toJsonTree(openScene));
+        o.addProperty("genre", genreLabel);
+        o.addProperty("genre_confidence", genreConfidence);
+        o.addProperty("genre_reasoning", genreReasoning);
+        return o.toString();
+    }
+
+    /**
+     * Full read-modify-write of the persisted carry-forward state from the in-memory mirror.
+     * Builds the WHOLE {@link ProjectProcessingState} every time (never a fresh object with a
+     * single field set) so the REPLACE-upsert in {@link ProcessingStateRepository#save} does
+     * not wipe the untouched columns. {@code chunkIndex} is the just-completed chunk, persisted
+     * as {@code last_processed_chunk_index} for informational/telemetry purposes only — nothing
+     * reads it back. Resume is driven by the {@link BlockState} scan in {@link #startProcessing}
+     * (first block not yet {@code NOT_REVIEWED}/{@code REVIEWED}), not by this cursor.
+     */
+    private void saveCarryState(int chunkIndex)
+    {
+        ProjectProcessingState st = new ProjectProcessingState(projectId);
+        st.setOpenSceneJson(openScene == null ? null : new Gson().toJson(openScene));
+        st.setGenreLabel(genreLabel);
+        st.setGenreConfidence(genreConfidence);
+        st.setGenreReasoning(genreReasoning);
+        st.setLastProcessedChunkIndex(chunkIndex);
+        st.setUpdatedAt(System.currentTimeMillis());
+        processingStateRepository.save(st);
     }
 
     private void onChunkPersisted(final List<TextBlock> blocks, final int i, final TextBlock block)
