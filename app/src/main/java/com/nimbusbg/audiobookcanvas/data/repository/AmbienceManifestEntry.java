@@ -28,6 +28,14 @@ public class AmbienceManifestEntry {
     @SerializedName("effect_key")
     private String effectKey;
 
+    /**
+     * {@code semantic_key} — the per-bundle {@code bundle.json} (Phase 4) selection key,
+     * the successor to {@code effect_key}. Optional in the constructor; populated by Gson
+     * from a bundle manifest and via {@link #setSemanticKey(String)}.
+     */
+    @SerializedName("semantic_key")
+    private String semanticKey;
+
     @SerializedName("category")
     private String category;
 
@@ -68,6 +76,20 @@ public class AmbienceManifestEntry {
 
     public String getEffectKey() {
         return effectKey;
+    }
+
+    /**
+     * @return the {@code semantic_key} from a per-bundle {@code bundle.json} (Phase 4),
+     *     or {@code null} for legacy {@code manifest.json} entries that use
+     *     {@link #getEffectKey() effect_key} instead.
+     */
+    public String getSemanticKey() {
+        return semanticKey;
+    }
+
+    /** Set the {@code semantic_key} (optional; not part of the 8-arg constructor). */
+    public void setSemanticKey(String semanticKey) {
+        this.semanticKey = semanticKey;
     }
 
     public String getCategory() {

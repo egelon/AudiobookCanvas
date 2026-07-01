@@ -24,6 +24,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
+import com.nimbusbg.audiobookcanvas.data.repository.AmbienceLibraryRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.AudioMixingRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
@@ -54,6 +55,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private final TtsRepository ttsRepository;
     private final MediaStorageRepository mediaStorageRepository;
     private final AudioMixingRepository audioMixingRepository;
+    private final AmbienceLibraryRepository ambienceLibraryRepository;
     private final AudiobookProjectDatabase database;
     private GptApiRepository gptApiRepository;
 
@@ -86,6 +88,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
         ttsRepository = new TtsRepository(application);
         mediaStorageRepository = new MediaStorageRepository(application);
         audioMixingRepository = new AudioMixingRepository(application);
+        ambienceLibraryRepository = new AmbienceLibraryRepository(application);
         database = AudiobookProjectDatabase.getInstance(application);
         gptApiRepository = new GptApiRepository(application);
         ttsInitStatus.postValue(false);
@@ -436,6 +439,11 @@ public class CharacterLinesViewModel extends AndroidViewModel
     {
         int projectId = block.getProjectId();
 
+        // The bundled CC0 catalog is seeded lazily on first bake — without this the
+        // ambienceAsset table is empty and no layers are ever selected. Synchronous +
+        // idempotent; we're already on the DB executor thread here.
+        ambienceLibraryRepository.ensureSeeded();
+
         List<Scene> scenes = database.sceneDao()
                 .getScenesOverlapping(projectId, block.getStartOffset(), block.getEndOffset());
 
@@ -472,12 +480,20 @@ public class CharacterLinesViewModel extends AndroidViewModel
                 {
                     continue;
                 }
+                // Bundled assets are shipped as assets/-relative paths; the mixer needs a
+                // real File, so extract/resolve to an absolute path here. Skip if it can't
+                // be resolved (e.g. a missing/un-curated asset).
+                File assetFile = ambienceLibraryRepository.resolveBundledFile(asset);
+                if (assetFile == null)
+                {
+                    continue;
+                }
                 int volume = isOneShot ? oneShotVolume : bedVolume;
                 // Deterministic per (block, scene, asset) so a re-bake is reproducible.
                 long seed = ((long) block.getId() * 1_000_003L)
                         + ((long) scene.getId() * 31L) + spec.getAssetId();
                 layers.add(new SoundscapeInputBuilder.LayerSpec(
-                        asset.getFilePath(), spec.getRole(), volume,
+                        assetFile.getAbsolutePath(), spec.getRole(), volume,
                         spec.getOneshotFrequencyPerMin(), seed));
             }
             sceneSpecs.add(new SoundscapeInputBuilder.SceneSpec(

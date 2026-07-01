@@ -11,6 +11,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The `## Architecture` summary below is a quick orientation only — defer to the docs for detail, and keep them in sync when the architecture changes.
 
+## Deferred / future work
+
+[`future-edits.md`](future-edits.md) (repo root) collects changes we've **deliberately deferred** — ideas considered worth doing later, each with why it's a good fit and why we chose the simpler current approach for now. Consult it before re-deciding one of those trade-offs (e.g. OpenAI background mode vs. the current synchronous-call-with-timeout), and add an entry there when you postpone a considered improvement rather than losing the reasoning.
+
 ## What this is
 
 Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns a plain-text book into a multi-voice audiobook. The pipeline: import a `.txt` file → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-5.4`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-block audiobook page → optionally mix in background music.

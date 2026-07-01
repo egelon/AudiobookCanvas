@@ -99,6 +99,61 @@ public final class AmbienceManifestParser {
     }
 
     /**
+     * Parse a per-bundle {@code bundle.json} (Phase 4) into its {@link BundleManifest}
+     * header + license-partitioned assets.
+     *
+     * <p>The bundle manifest wraps the same asset shape as the legacy
+     * {@code manifest.json} (each asset an {@link AmbienceManifestEntry}, now carrying a
+     * {@code semantic_key}) inside a header object:
+     * <pre>{@code
+     * { "bundle_id": "core", "display_name": "Core Atmospheres", "genre": "neutral",
+     *   "version": 1, "tier": "FREE_BUILTIN", "sku": null, "assets": [ ... ] }
+     * }</pre>
+     *
+     * <p>Assets are partitioned exactly like {@link #parseAndValidate}: CC0/PD entries are
+     * {@link BundleManifest#getShippable() shippable}; everything else (e.g. an
+     * {@code "ElevenLabs-Generated"} license) is {@link BundleManifest#getRejected()
+     * rejected} — the same licensing guardrail via {@link #isCc0OrPublicDomain(String)}.
+     *
+     * @throws AmbienceManifestException if the JSON is malformed or has no
+     *     {@code assets} array.
+     */
+    public static BundleManifest parseBundle(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            throw new AmbienceManifestException("Bundle manifest is empty/null");
+        }
+        BundleDto dto;
+        try {
+            dto = new Gson().fromJson(json, BundleDto.class);
+        } catch (JsonParseException ex) {
+            throw new AmbienceManifestException("Malformed ambience bundle manifest JSON", ex);
+        }
+        if (dto == null || dto.assets == null) {
+            throw new AmbienceManifestException(
+                    "Ambience bundle manifest has no 'assets' array");
+        }
+        List<AmbienceManifestEntry> shippable = new ArrayList<>();
+        List<AmbienceManifestEntry> rejected = new ArrayList<>();
+        for (AmbienceManifestEntry e : dto.assets) {
+            if (e == null) {
+                continue;
+            }
+            if (isCc0OrPublicDomain(e.getLicense())) {
+                shippable.add(e);
+            } else {
+                rejected.add(e);
+            }
+        }
+        return new BundleManifest(dto.bundleId, dto.displayName, dto.genre, dto.tier,
+                dto.sku, dto.version, shippable, rejected);
+    }
+
+    /** {@code InputStream} overload of {@link #parseBundle(String)}. */
+    public static BundleManifest parseBundle(InputStream in) {
+        return parseBundle(readAll(in));
+    }
+
+    /**
      * The single licensing guardrail: {@code true} iff {@code license} denotes CC0 or
      * public domain. Matching is case-insensitive and tolerant of common spellings
      * (e.g. {@code "CC0"}, {@code "CC0-1.0"}, {@code "CC0 1.0 Universal"},
@@ -150,6 +205,94 @@ public final class AmbienceManifestParser {
     private static final class Manifest {
         @SerializedName("assets")
         List<AmbienceManifestEntry> assets;
+    }
+
+    /** Gson DTO for the per-bundle {@code bundle.json} header + assets (Phase 4). */
+    private static final class BundleDto {
+        @SerializedName("bundle_id")
+        String bundleId;
+        @SerializedName("display_name")
+        String displayName;
+        @SerializedName("genre")
+        String genre;
+        @SerializedName("version")
+        int version;
+        @SerializedName("tier")
+        String tier;
+        @SerializedName("sku")
+        String sku;
+        @SerializedName("assets")
+        List<AmbienceManifestEntry> assets;
+    }
+
+    /**
+     * Outcome of {@link #parseBundle}: the {@code bundle.json} header fields plus its
+     * assets partitioned into {@link #getShippable() shippable} (CC0/PD) vs
+     * {@link #getRejected() rejected} — the licensing guardrail, identical to
+     * {@link Result}.
+     */
+    public static final class BundleManifest {
+        private final String bundleId;
+        private final String displayName;
+        private final String genre;
+        private final String tier;
+        private final String sku;
+        private final int version;
+        private final List<AmbienceManifestEntry> shippable;
+        private final List<AmbienceManifestEntry> rejected;
+
+        BundleManifest(String bundleId, String displayName, String genre, String tier,
+                       String sku, int version, List<AmbienceManifestEntry> shippable,
+                       List<AmbienceManifestEntry> rejected) {
+            this.bundleId = bundleId;
+            this.displayName = displayName;
+            this.genre = genre;
+            this.tier = tier;
+            this.sku = sku;
+            this.version = version;
+            this.shippable = Collections.unmodifiableList(shippable);
+            this.rejected = Collections.unmodifiableList(rejected);
+        }
+
+        /** {@code bundle_id} — stable identifier for the bundle (e.g. {@code "core"}). */
+        public String getBundleId() {
+            return bundleId;
+        }
+
+        /** {@code display_name} — human-facing bundle name (e.g. {@code "Core Atmospheres"}). */
+        public String getDisplayName() {
+            return displayName;
+        }
+
+        /** {@code genre} — bundle genre tag (e.g. {@code "neutral"}, {@code "fantasy"}). */
+        public String getGenre() {
+            return genre;
+        }
+
+        /** {@code tier} — entitlement tier (e.g. {@code "FREE_BUILTIN"}). */
+        public String getTier() {
+            return tier;
+        }
+
+        /** {@code sku} — store SKU for paid bundles, or {@code null} for built-in ones. */
+        public String getSku() {
+            return sku;
+        }
+
+        /** {@code version} — bundle schema/content version. */
+        public int getVersion() {
+            return version;
+        }
+
+        /** Assets safe to bundle as raw files (CC0/PD only). */
+        public List<AmbienceManifestEntry> getShippable() {
+            return shippable;
+        }
+
+        /** Assets dropped because their license is NOT CC0/PD. */
+        public List<AmbienceManifestEntry> getRejected() {
+            return rejected;
+        }
     }
 
     /** Outcome of {@link #parseAndValidate}: shippable (CC0/PD) vs rejected entries. */

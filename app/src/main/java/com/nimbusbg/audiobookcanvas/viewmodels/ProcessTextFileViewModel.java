@@ -36,6 +36,7 @@ import com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.ProcessingStateRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundscapeResolutionRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
 import com.nimbusbg.audiobookcanvas.services.ProcessingController;
@@ -86,6 +87,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final BookSourceRepository bookSourceRepository;
     private final SceneRepository sceneRepository;
     private final ProcessingStateRepository processingStateRepository;
+    // Phase 4 soundscape: once extraction of all chunks completes, bind each scene's stored
+    // sound_cues to owned-bundle assets (persisting SceneLayer rows). Seeding + the owned-catalog
+    // read happen inside the resolution repository.
+    private final SoundscapeResolutionRepository soundscapeResolutionRepository;
 
     // --- Scene analysis (Task 10) state ---
     // BookSource id for this project's immutable source (resolved by ensureSourceThenProcess);
@@ -204,6 +209,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         bookSourceRepository = new BookSourceRepository(application);
         sceneRepository = new SceneRepository(application);
         processingStateRepository = new ProcessingStateRepository(application);
+        soundscapeResolutionRepository = new SoundscapeResolutionRepository(application);
         // When synthesis runs through OpenAI (a BYO API key, HQ voices on), auto-assign a
         // gender-appropriate OpenAI voice; otherwise fall back to a random on-device voice.
         voiceNameProvider = (gender) ->
@@ -406,11 +412,14 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         if (i >= blocks.size())
         {
-            // All chunks done.
+            // All chunks done. Extraction is finished and every scene's sound_cues are
+            // persisted, so bind them to owned-bundle assets now (deferred soundscape
+            // resolution).
             progress.postValue(new int[]{totalChunks, totalChunks});
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
+            resolveProjectSoundscape();
             stopProcessingService();
             return;
         }
@@ -687,6 +696,18 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         st.setLastProcessedChunkIndex(chunkIndex);
         st.setUpdatedAt(System.currentTimeMillis());
         processingStateRepository.save(st);
+    }
+
+    /**
+     * Deferred soundscape resolution, kicked once all chunks are extracted: seed the owned sound
+     * bundles and bind every scene's stored genre-neutral {@code sound_cues} to owned-bundle
+     * assets, persisting the per-scene sceneLayer rows the bake will mix. The repository owns the
+     * executor dispatch + failure handling (seeding, catalog read and layer writes are all DB
+     * work); it is deterministic and free to re-run, so a single call at end-of-extraction suffices.
+     */
+    private void resolveProjectSoundscape()
+    {
+        soundscapeResolutionRepository.resolveProjectSoundscapeAsync(projectId);
     }
 
     private void onChunkPersisted(final List<TextBlock> blocks, final int i, final TextBlock block)

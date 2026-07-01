@@ -13,6 +13,15 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Raw source audio (huge; e.g. the 4.2 GB Sonniss GDC bundle). Curated/compressed
+# clips live under app/src/main/assets/ambience/ and ARE tracked.
+/sounds/
+# Local secrets — NEVER commit (e.g. ElevenLabs API key for soundscape generation).
+# See the leaked-key history: keep real keys out of the repo.
+.env
+tools/soundscape/.env
+# Python bytecode from the tools/ scripts.
+__pycache__/
 # BMAD (local only)
 .bmad-core/
 .claude/
