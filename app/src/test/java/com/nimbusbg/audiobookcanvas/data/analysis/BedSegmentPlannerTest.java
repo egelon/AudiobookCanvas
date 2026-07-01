@@ -24,13 +24,16 @@ import java.util.Random;
  * <p>No Robolectric / Android. The planner is a pure, deterministic function of
  * its inputs; every test also re-checks the envelope invariants (first point at
  * {@code t == 0}, last at {@code t == durationUs}, {@code t} non-decreasing,
- * gains in {@code [0, 1]}) and that segments never leave the page.</p>
+ * gains in {@code [0, 1]}, no gain step across less than 1&nbsp;ms) and that
+ * segments never leave the page.</p>
  */
 public class BedSegmentPlannerTest {
 
     private static final long PAGE = 60_000_000L;                                  // 60 s page
     private static final long HALF_XFADE = BedSegmentPlanner.CROSSFADE_US / 2;     // 750 ms
     private static final long RAMP_HALF = BedSegmentPlanner.VOLUME_RAMP_US / 2;    // 250 ms
+    /** Two points with meaningfully different gains closer than this are an audible click. */
+    private static final long MIN_GAIN_STEP_SPACING_US = 1_000L;                   // 1 ms
     private static final float DELTA = 1e-6f;
 
     private static BedWindow window(String file, int volume, long startUs, long endUs) {
@@ -40,6 +43,14 @@ public class BedSegmentPlannerTest {
     private static void assertPoint(GainPoint p, long expectedTUs, float expectedGain) {
         assertEquals(expectedTUs, p.getTUs());
         assertEquals(expectedGain, p.getGain(), DELTA);
+    }
+
+    private static void assertEnvelope(BedSegment seg, long[] expectedT, float[] expectedGain) {
+        List<GainPoint> env = seg.getEnvelope();
+        assertEquals("envelope size", expectedT.length, env.size());
+        for (int k = 0; k < expectedT.length; k++) {
+            assertPoint(env.get(k), expectedT[k], expectedGain[k]);
+        }
     }
 
     /** Envelope + page-bounds invariants that must hold for EVERY planned segment. */
@@ -60,6 +71,23 @@ public class BedSegmentPlannerTest {
                 assertTrue("gain >= 0", p.getGain() >= 0f);
                 assertTrue("gain <= 1", p.getGain() <= 1f);
                 prevT = p.getTUs();
+            }
+            assertNoAudibleGainStep(env);
+        }
+    }
+
+    /**
+     * Finding 3 (clicks): no two consecutive envelope points closer than 1 ms
+     * may carry a gain jump of 0.1 or more — a renderer interpolating between
+     * them would render an instantaneous step.
+     */
+    private static void assertNoAudibleGainStep(List<GainPoint> env) {
+        for (int k = 1; k < env.size(); k++) {
+            long dt = env.get(k).getTUs() - env.get(k - 1).getTUs();
+            float dg = Math.abs(env.get(k).getGain() - env.get(k - 1).getGain());
+            if (dt < MIN_GAIN_STEP_SPACING_US) {
+                assertTrue("audible gain step of " + dg + " across " + dt
+                        + "µs at t=" + env.get(k).getTUs(), dg < 0.1f);
             }
         }
     }
@@ -288,12 +316,19 @@ public class BedSegmentPlannerTest {
         assertPlanInvariants(plan, PAGE);
     }
 
+    /**
+     * Finding 4: only a same-file gap STRICTLY wider than CROSSFADE_US splits
+     * into two segments (formerly the threshold was MERGE_EPSILON_US, which let
+     * the two segments' ±CROSSFADE_US/2 extensions overlap — the same bed
+     * rendered twice at different loop phases). The split segments must not
+     * overlap in time.
+     */
     @Test
-    public void plan_sameFileGapBeyondEpsilon_yieldsTwoSegments() {
-        long secondStart = 10_000_000L + BedSegmentPlanner.MERGE_EPSILON_US + 1;
+    public void plan_sameFileGapBeyondCrossfade_yieldsTwoSegments() {
+        long secondStart = 10_000_000L + BedSegmentPlanner.CROSSFADE_US + 1;
         List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
                 window("/beds/rain.wav", 40, 5_000_000L, 10_000_000L),
-                window("/beds/rain.wav", 40, secondStart, 15_000_000L)), PAGE);
+                window("/beds/rain.wav", 40, secondStart, 16_500_001L)), PAGE);
 
         assertEquals(2, plan.size());
         assertEquals("/beds/rain.wav", plan.get(0).getSourceFilePath());
@@ -302,6 +337,65 @@ public class BedSegmentPlannerTest {
         assertEquals(secondStart - HALF_XFADE, plan.get(1).getStartUs());
         assertEquals(4, plan.get(0).getEnvelope().size());   // each with its own fade pair
         assertEquals(4, plan.get(1).getEnvelope().size());
+
+        // The two copies of the same bed must never play at the same time.
+        long firstEnd = plan.get(0).getStartUs() + plan.get(0).getDurationUs();
+        assertTrue("same-file segments must not overlap: first ends " + firstEnd
+                        + ", second starts " + plan.get(1).getStartUs(),
+                firstEnd <= plan.get(1).getStartUs());
+        assertPlanInvariants(plan, PAGE);
+    }
+
+    /**
+     * Finding 4: a same-file gap in (MERGE_EPSILON_US, CROSSFADE_US] is bridged
+     * into ONE segment — the bed holds its previous volume through the gap, no
+     * dip, no second faded copy overlapping the first.
+     */
+    @Test
+    public void plan_sameFileGapWithinCrossfade_bridgesIntoOneSegmentWithoutDip() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 40, 5_000_000L, 10_000_000L),
+                window("/beds/rain.wav", 40, 10_500_000L, 15_000_000L)), PAGE);   // 0.5 s gap
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        assertEquals(5_000_000L - HALF_XFADE, seg.getStartUs());
+        assertEquals(11_500_000L, seg.getDurationUs());     // [4.25s, 15.75s)
+
+        // Envelope is a single fade-in/plateau/fade-out: the gain HOLDS 0.4
+        // straight through the bridged gap [10s, 10.5s) — no dip, no re-trigger.
+        assertEnvelope(seg,
+                new long[]{0L, BedSegmentPlanner.CROSSFADE_US, 10_000_000L, 11_500_000L},
+                new float[]{0f, 0.4f, 0.4f, 0f});
+        assertPlanInvariants(plan, PAGE);
+    }
+
+    /**
+     * Finding 4: bridging a gap between different-volume windows holds the
+     * PRIOR volume through the gap, then ramps centered on the gap's end (where
+     * the next window actually starts).
+     */
+    @Test
+    public void plan_sameFileBridgedGapWithVolumeChange_holdsPriorGainThroughGap() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 60, 5_000_000L, 10_000_000L),
+                window("/beds/rain.wav", 30, 10_500_000L, 15_000_000L)), PAGE);   // 0.5 s gap
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        long segStart = 5_000_000L - HALF_XFADE;
+        assertEquals(segStart, seg.getStartUs());
+        assertEquals(11_500_000L, seg.getDurationUs());
+
+        // The bed stays at 0.6 until the ramp starts at 10.5s - RAMP_HALF
+        // (abs 10.25s — INSIDE the raw gap), i.e. the prior gain is held
+        // through the gap and the ramp is centered on the next window's start.
+        assertEnvelope(seg,
+                new long[]{0L, BedSegmentPlanner.CROSSFADE_US,
+                        10_500_000L - RAMP_HALF - segStart,     // 6_000_000
+                        10_500_000L + RAMP_HALF - segStart,     // 6_500_000
+                        10_000_000L, 11_500_000L},
+                new float[]{0f, 0.6f, 0.6f, 0.3f, 0.3f, 0f});
         assertPlanInvariants(plan, PAGE);
     }
 
@@ -385,5 +479,180 @@ public class BedSegmentPlannerTest {
         assertEquals(PAGE, c.getDurationUs());
         assertPoint(c.getEnvelope().get(0), 0L, 0f);                       // clamped window still fades
         assertPoint(c.getEnvelope().get(c.getEnvelope().size() - 1), PAGE, 0f);
+    }
+
+    // (j) Finding 1: runs shorter than the fade geometry ---------------------
+
+    /**
+     * Finding 1: a 0.4 s mid-page window is shorter than the fade geometry, so
+     * the fade-in and fade-out zones cross. The envelope must collapse to a
+     * single apex at the midpoint of the two zones and fall back to EXACTLY 0
+     * at durationUs — not squeeze the fade-out out of existence.
+     */
+    @Test
+    public void plan_shortMidPageWindow_risesToSingleApexThenFallsToZero() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 40, 30_000_000L, 30_400_000L)), PAGE);
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        assertEquals(30_000_000L - HALF_XFADE, seg.getStartUs());          // 29_250_000
+        assertEquals(1_900_000L, seg.getDurationUs());                     // 0.4s + 2 * 0.75s
+
+        // Raw fadeInEndT = 1_500_000 > raw fadeOutStartT = 400_000 -> both
+        // collapse to the midpoint m = 950_000: rise 0 -> 0.4 -> 0.
+        assertEnvelope(seg,
+                new long[]{0L, 950_000L, 1_900_000L},
+                new float[]{0f, 0.4f, 0f});
+
+        // Single apex strictly inside the segment; envelope actually reaches 0.
+        List<GainPoint> env = seg.getEnvelope();
+        assertTrue(env.get(1).getTUs() > 0 && env.get(1).getTUs() < seg.getDurationUs());
+        assertEquals(0f, env.get(env.size() - 1).getGain(), 0f);
+        assertPlanInvariants(plan, PAGE);
+    }
+
+    /**
+     * Finding 1 regression: a short window ENDING AT THE PAGE TAIL (without
+     * openAtEnd). The old collision bump collapsed the whole tail onto
+     * durationUs — a zero-width "fade-out" that never audibly fades. The fixed
+     * envelope keeps a real fade: apex strictly before durationUs, gain 0 at
+     * durationUs.
+     */
+    @Test
+    public void plan_shortWindowAtPageTail_stillFadesOutToZero() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 40, 59_700_000L, PAGE)), PAGE);   // 0.3 s at the tail
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        assertEquals(59_700_000L - HALF_XFADE, seg.getStartUs());          // 58_950_000
+        assertEquals(1_050_000L, seg.getDurationUs());                     // clamped at the page end
+
+        // Raw fadeInEndT = 1_050_000 (capped at durationUs) > raw
+        // fadeOutStartT = 300_000 -> midpoint apex m = 675_000.
+        assertEnvelope(seg,
+                new long[]{0L, 675_000L, 1_050_000L},
+                new float[]{0f, 0.4f, 0f});
+
+        // The bed audibly fades out: last point is (durationUs, 0) and the
+        // apex sits strictly BEFORE it (non-zero fade-out width).
+        List<GainPoint> env = seg.getEnvelope();
+        assertEquals(0f, env.get(env.size() - 1).getGain(), 0f);
+        assertTrue("fade-out must have real width",
+                env.get(env.size() - 2).getTUs() < seg.getDurationUs());
+        assertPlanInvariants(plan, PAGE);
+    }
+
+    // (k) Finding 2: only boundary windows decide the carry-over flags -------
+
+    /**
+     * Finding 2 regression: window A [50s, 60s) is openAtEnd and bounds the
+     * run's end; window B [52s, 58s) is fully CONTAINED and closed. The old
+     * code let B (last merged by iteration order) decide openAtEnd, wrongly
+     * re-triggering the tail fade. The flag must come from A: tail fade SKIPPED,
+     * the bed carries across the page boundary at full gain.
+     */
+    @Test
+    public void plan_containedWindowNeverDecidesOpenAtEnd_tailFadeSkipped() {
+        BedWindow a = new BedWindow("/beds/rain.wav", 40, 50_000_000L, PAGE, false, true);
+        BedWindow b = new BedWindow("/beds/rain.wav", 40, 52_000_000L, 58_000_000L, false, false);
+
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(a, b), PAGE);
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        assertEquals(50_000_000L - HALF_XFADE, seg.getStartUs());
+        assertEquals(PAGE, seg.getStartUs() + seg.getDurationUs());   // no tail extension
+
+        // Carried out across the page boundary: envelope ends at full gain.
+        assertEnvelope(seg,
+                new long[]{0L, BedSegmentPlanner.CROSSFADE_US, seg.getDurationUs()},
+                new float[]{0f, 0.4f, 0.4f});
+        assertPlanInvariants(plan, PAGE);
+
+        // Input-order independent: the contained window never decides the flag.
+        assertSamePlan(plan, BedSegmentPlanner.plan(Arrays.asList(b, a), PAGE));
+    }
+
+    // (l) Finding 3: fades absorb volume ramps -------------------------------
+
+    /**
+     * Finding 3 regression: a volume boundary INSIDE the fade-in zone used to
+     * clamp both ramp points onto fadeInEndT (+1µs bump) — an instantaneous
+     * 0.2 -> 0.8 click. Fixed: the boundary is folded into the fade-in, whose
+     * target becomes the gain of the sub-span active AT fadeInEndT (0.8), and
+     * no ramp points are emitted.
+     */
+    @Test
+    public void plan_volumeBoundaryInsideFadeIn_foldedIntoFadeWithoutClick() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 20, 10_000_000L, 10_500_000L),
+                window("/beds/rain.wav", 80, 10_500_000L, 20_000_000L)), PAGE);
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        long segStart = 10_000_000L - HALF_XFADE;
+        assertEquals(segStart, seg.getStartUs());
+        assertEquals(11_500_000L, seg.getDurationUs());
+
+        // Boundary at 10.5s (rel 1_250_000) < fadeInEndT (1_500_000): absorbed.
+        // Fade-in target = gain of the sub-span active at fadeInEndT
+        // (abs 10.75s lies in [10.5s, 20s) at volume 80) = 0.8.
+        assertEnvelope(seg,
+                new long[]{0L, BedSegmentPlanner.CROSSFADE_US, 10_000_000L, 11_500_000L},
+                new float[]{0f, 0.8f, 0.8f, 0f});
+        assertNoAudibleGainStep(seg.getEnvelope());   // the click regression
+        assertPlanInvariants(plan, PAGE);
+    }
+
+    /**
+     * Finding 3 (symmetric side): a volume boundary at/after fadeOutStartT is
+     * folded into the fade-out, which then falls from the gain of the sub-span
+     * active AT fadeOutStartT (the pre-boundary gain) — no clamped ramp click.
+     */
+    @Test
+    public void plan_volumeBoundaryInsideFadeOut_foldedIntoFadeWithoutClick() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 80, 10_000_000L, 19_600_000L),
+                window("/beds/rain.wav", 20, 19_600_000L, 20_000_000L)), PAGE);
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        assertEquals(11_500_000L, seg.getDurationUs());
+
+        // Boundary at 19.6s (rel 10_350_000) > fadeOutStartT (10_000_000):
+        // absorbed; the fade-out starts from the PRE-boundary gain 0.8.
+        assertEnvelope(seg,
+                new long[]{0L, BedSegmentPlanner.CROSSFADE_US, 10_000_000L, 11_500_000L},
+                new float[]{0f, 0.8f, 0.8f, 0f});
+        assertNoAudibleGainStep(seg.getEnvelope());
+        assertPlanInvariants(plan, PAGE);
+    }
+
+    /**
+     * Finding 3(c): a boundary NEAR (but outside) the fade-in edge shrinks its
+     * ramp symmetrically to fit between the fades instead of clamping one point
+     * onto the fade edge asymmetrically — and never emits a sub-1ms gain step.
+     */
+    @Test
+    public void plan_volumeBoundaryNearFadeIn_rampShrinksSymmetrically() {
+        List<BedSegment> plan = BedSegmentPlanner.plan(Arrays.asList(
+                window("/beds/rain.wav", 20, 10_000_000L, 10_850_000L),
+                window("/beds/rain.wav", 80, 10_850_000L, 20_000_000L)), PAGE);
+
+        assertEquals(1, plan.size());
+        BedSegment seg = plan.get(0);
+        assertEquals(11_500_000L, seg.getDurationUs());
+
+        // Boundary rel 1_600_000, only 100_000 past fadeInEndT (1_500_000):
+        // the ramp shrinks to ±100_000 around the boundary. The ramp start
+        // coincides with the fade-in end and is bumped +1µs (same gain — not
+        // a step).
+        assertEnvelope(seg,
+                new long[]{0L, 1_500_000L, 1_500_001L, 1_700_000L, 10_000_000L, 11_500_000L},
+                new float[]{0f, 0.2f, 0.2f, 0.8f, 0.8f, 0f});
+        assertNoAudibleGainStep(seg.getEnvelope());
+        assertPlanInvariants(plan, PAGE);
     }
 }

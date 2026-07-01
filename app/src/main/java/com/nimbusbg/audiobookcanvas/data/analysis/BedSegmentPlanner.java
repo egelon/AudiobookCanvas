@@ -77,15 +77,30 @@ public final class BedSegmentPlanner {
     /**
      * Total crossfade span at a scene cut (µs): a segment extends
      * {@code CROSSFADE_US/2} past its raw boundary and fades over the full span,
-     * so two different beds meeting at a cut overlap by exactly this long.
+     * so two different beds meeting at a cut overlap by exactly this long. Also
+     * the same-file merge threshold: a same-file gap of at most this bridges
+     * into one segment instead of producing two overlapping faded copies.
      */
     public static final long CROSSFADE_US = 1_500_000L;
 
     /** Ramp length for a volume change WITHIN a merged segment (µs). */
     public static final long VOLUME_RAMP_US = 500_000L;
 
-    /** Two windows of the same file merge when the gap between them is at most this (µs). */
+    /**
+     * Numeric-jitter tolerance (µs). NOT the merge threshold (that is
+     * {@link #CROSSFADE_US}): a same-file gap at most this wide is treated as
+     * the same boundary during sub-span clamping (no gap fill), and a run
+     * "touches" a page edge for carry-over fade skipping within this tolerance.
+     */
     static final long MERGE_EPSILON_US = 50_000L;
+
+    /**
+     * Two envelope points carrying DIFFERENT gains must be at least this far
+     * apart (µs) &mdash; anything tighter renders as an audible step (click).
+     * A volume ramp that cannot keep this spacing between the fade zones is
+     * folded into the nearest fade instead of being emitted.
+     */
+    private static final long MIN_GAIN_STEP_SPACING_US = 1_000L;
 
     private BedSegmentPlanner() {
         // pure static helper; no instances
@@ -102,23 +117,41 @@ public final class BedSegmentPlanner {
      *   <li><b>Group &amp; merge:</b> group by exact {@code filePath}; sort each
      *       group by {@code startUs} (ties: shorter first). Consecutive windows
      *       merge into one run while {@code next.startUs <= runEnd +}
-     *       {@link #MERGE_EPSILON_US}. A run keeps its ordered sub-spans
-     *       {@code (spanStart, spanEnd, volume)}, each sub-span's start clamped
-     *       to the previous sub-span's end so they never overlap; a window fully
-     *       swallowed by the previous span contributes no audible sub-span.</li>
+     *       {@link #CROSSFADE_US} &mdash; two separately faded copies of the
+     *       same file would otherwise overlap around a small gap at different
+     *       loop phases. A run keeps its ordered sub-spans {@code (spanStart,
+     *       spanEnd, volume)}: overlaps and jitter gaps (at most
+     *       {@link #MERGE_EPSILON_US}) clamp the next sub-span's start to the
+     *       previous end; a REAL gap is bridged by extending the previous
+     *       sub-span to the next window's start (the bed holds its previous
+     *       volume through the gap); a window fully swallowed by the run
+     *       contributes no audible sub-span. The run's carry-over flags come
+     *       from its boundary windows only: {@code openAtStart} from the
+     *       window(s) starting exactly at the run start (ORed on ties),
+     *       {@code openAtEnd} from the window(s) whose end IS the final run end
+     *       (replaced whenever a window extends the run, ORed on exact end
+     *       ties); swallowed windows never decide them.</li>
      *   <li><b>Place:</b> one segment per run, extended by
      *       {@link #CROSSFADE_US}{@code /2} at the head/tail unless the matching
-     *       fade is skipped by page-boundary carry-over (window
-     *       {@code openAtStart} at the page head / {@code openAtEnd} at the page
-     *       tail, within {@link #MERGE_EPSILON_US}), clamped to the page.</li>
+     *       fade is skipped by page-boundary carry-over (run {@code openAtStart}
+     *       at the page head / {@code openAtEnd} at the page tail, within
+     *       {@link #MERGE_EPSILON_US}), clamped to the page.</li>
      *   <li><b>Envelope:</b> head fade-in from silence (centered on the raw run
-     *       start), one {@link #VOLUME_RAMP_US}-long ramp centered on every
-     *       sub-span boundary whose volume changes (the boundary is the midpoint
-     *       of {@code [prevSpan.end, nextSpan.start]}; the two coincide for
-     *       adjacent windows), tail fade-out to silence (centered on the raw run
-     *       end). Ramp points are clamped between the fade-in end and the
-     *       fade-out start, and any clamp collision bumps a point just past the
-     *       previous one so {@code tUs} stays non-decreasing.</li>
+     *       start) rising to the gain ACTIVE AT the fade-in end; one
+     *       {@link #VOLUME_RAMP_US}-long ramp centered on every sub-span
+     *       boundary whose volume changes (the boundary is the midpoint of
+     *       {@code [prevSpan.end, nextSpan.start]}); tail fade-out to silence
+     *       (centered on the raw run end) falling from the gain ACTIVE AT the
+     *       fade-out start. Fades absorb ramps: a boundary inside a fade zone
+     *       &mdash; or too close to one for its two ramp points to stay at
+     *       least 1&nbsp;ms apart &mdash; emits no ramp and instead retargets
+     *       that fade; a boundary merely near a fade edge shrinks its ramp
+     *       symmetrically to fit between the fades. If the fade-in and fade-out
+     *       zones CROSS (a run shorter than the fade geometry), both collapse
+     *       onto their midpoint: the envelope rises to a single apex at the
+     *       first sub-span's gain and falls straight back to silence, dropping
+     *       all internal ramps &mdash; it still always reaches 0 at
+     *       {@code durationUs} unless the fade-out is skipped.</li>
      * </ol>
      *
      * @param windows        bed windows on the page timeline (null tolerated;
@@ -163,26 +196,57 @@ public final class BedSegmentPlanner {
             int i = 0;
             while (i < group.size()) {
                 BedWindow first = group.get(i);
-                BedWindow last = first;
                 List<Span> spans = new ArrayList<>();
                 spans.add(new Span(first.getStartUs(), first.getEndUs(), first.getVolume()));
+                long runStart = first.getStartUs();
                 long runEnd = first.getEndUs();
+                // Carry-over flags belong to the BOUNDARY windows of the run:
+                // openAtStart to the window(s) establishing the run start,
+                // openAtEnd to the window(s) whose end IS the current run end.
+                // A window fully contained in the run never decides them.
+                boolean openAtStart = first.isOpenAtStart();
+                boolean openAtEnd = first.isOpenAtEnd();
 
                 int j = i + 1;
+                // Same-file windows merge while the gap is at most CROSSFADE_US:
+                // splitting any closer would render two overlapping faded copies
+                // of the same bed at different loop phases (flange/echo).
                 while (j < group.size()
-                        && group.get(j).getStartUs() <= runEnd + MERGE_EPSILON_US) {
+                        && group.get(j).getStartUs() <= runEnd + CROSSFADE_US) {
                     BedWindow next = group.get(j);
-                    last = next;
-                    long spanStart = Math.max(next.getStartUs(), runEnd);
-                    if (next.getEndUs() > spanStart) {
-                        spans.add(new Span(spanStart, next.getEndUs(), next.getVolume()));
-                        runEnd = next.getEndUs();
+                    if (next.getStartUs() == runStart) {
+                        // Exact start tie: it co-establishes the run start.
+                        openAtStart |= next.isOpenAtStart();
                     }
-                    // else: fully swallowed by the previous span; nothing audible to add.
+                    if (next.getEndUs() > runEnd) {
+                        // Extends the run: this window now bounds the run end.
+                        if (next.getStartUs() > runEnd + MERGE_EPSILON_US) {
+                            // Real gap (beyond numeric jitter): bridge it by
+                            // holding the previous sub-span's volume through it,
+                            // then start the new sub-span at the next window.
+                            Span prev = spans.get(spans.size() - 1);
+                            spans.set(spans.size() - 1,
+                                    new Span(prev.startUs, next.getStartUs(), prev.volume));
+                            spans.add(new Span(next.getStartUs(), next.getEndUs(),
+                                    next.getVolume()));
+                        } else {
+                            // Overlap or jitter gap: clamp to the previous end.
+                            long spanStart = Math.max(next.getStartUs(), runEnd);
+                            spans.add(new Span(spanStart, next.getEndUs(), next.getVolume()));
+                        }
+                        openAtEnd = next.isOpenAtEnd();
+                        runEnd = next.getEndUs();
+                    } else if (next.getEndUs() == runEnd) {
+                        // Exact end tie: both windows bound the run end.
+                        openAtEnd |= next.isOpenAtEnd();
+                    }
+                    // else: fully swallowed by the run; nothing audible to add
+                    // and no say over the carry-over flags.
                     j++;
                 }
 
-                BedSegment segment = planRun(entry.getKey(), spans, first, last, pageDurationUs);
+                BedSegment segment = planRun(entry.getKey(), spans, openAtStart, openAtEnd,
+                        pageDurationUs);
                 if (segment != null) {
                     out.add(segment);
                 }
@@ -227,10 +291,12 @@ public final class BedSegmentPlanner {
 
     /**
      * Turn one merged run into a placed segment with its baked envelope; null
-     * when the run degenerates to nothing renderable.
+     * when the run degenerates to nothing renderable. {@code openAtStart} /
+     * {@code openAtEnd} are the run's boundary-window carry-over flags (see
+     * {@link #plan}).
      */
-    private static BedSegment planRun(String filePath, List<Span> spans, BedWindow first,
-                                      BedWindow last, long pageDurationUs) {
+    private static BedSegment planRun(String filePath, List<Span> spans, boolean openAtStart,
+                                      boolean openAtEnd, long pageDurationUs) {
         if (spans.isEmpty()) {
             return null; // defensive: the first window always contributes a span
         }
@@ -240,8 +306,8 @@ public final class BedSegmentPlanner {
         // Page-boundary carry-over: the owning scene extends past the block AND
         // the run touches the page edge -> the bed is conceptually continuous,
         // so do not re-trigger a fade at this edge.
-        boolean fadeInSkipped = first.isOpenAtStart() && s0 <= MERGE_EPSILON_US;
-        boolean fadeOutSkipped = last.isOpenAtEnd() && e0 >= pageDurationUs - MERGE_EPSILON_US;
+        boolean fadeInSkipped = openAtStart && s0 <= MERGE_EPSILON_US;
+        boolean fadeOutSkipped = openAtEnd && e0 >= pageDurationUs - MERGE_EPSILON_US;
 
         long half = CROSSFADE_US / 2;
         long segStart = fadeInSkipped ? s0 : Math.max(0L, s0 - half);
@@ -252,27 +318,44 @@ public final class BedSegmentPlanner {
         }
 
         float gFirst = gainOf(spans.get(0).volume);
-        float gLast = gainOf(spans.get(spans.size() - 1).volume);
 
         // Fade bounds, relative to segStart. When a fade is skipped, its bound
-        // collapses to the segment edge so ramp clamping degrades gracefully.
+        // collapses to the segment edge.
         long fadeInEndT = fadeInSkipped ? 0L : Math.min(durationUs, (s0 - segStart) + half);
         long fadeOutStartT = fadeOutSkipped ? durationUs : Math.max(0L, (e0 - segStart) - half);
 
         List<GainPoint> envelope = new ArrayList<>();
 
-        // Head: silence -> gFirst, centered on the raw run start s0 (full
-        // CROSSFADE_US when the whole head extension was available).
-        if (fadeInSkipped) {
-            envelope.add(new GainPoint(0L, gFirst));
-        } else {
-            envelope.add(new GainPoint(0L, 0f));
-            appendPoint(envelope, fadeInEndT, gFirst, durationUs);
+        // Degenerate short run: the fade-in and fade-out zones CROSS. Collapse
+        // both onto their midpoint so the envelope rises to ONE apex (at the
+        // first sub-span's gain) and falls straight back to silence; internal
+        // ramps are dropped — there is no plateau to put them on. Skip flags
+        // still apply: a skipped fade-in starts at the apex gain, a skipped
+        // fade-out carries it out; otherwise the envelope always reaches 0 at
+        // durationUs.
+        if (fadeInEndT > fadeOutStartT) {
+            long m = clamp((fadeInEndT + fadeOutStartT) / 2, 0L, durationUs);
+            envelope.add(new GainPoint(0L, fadeInSkipped ? gFirst : 0f));
+            if (!(fadeInSkipped && fadeOutSkipped)) {
+                appendPoint(envelope, m, gFirst, durationUs);
+            }
+            appendPoint(envelope, durationUs, fadeOutSkipped ? gFirst : 0f, durationUs);
+            return new BedSegment(filePath, segStart, durationUs, envelope);
         }
 
-        // Internal volume changes: a VOLUME_RAMP_US ramp centered on each
-        // sub-span boundary whose volume differs, clamped between the fades.
+        // Internal volume boundaries: fades absorb ramps. A boundary whose ramp
+        // cannot keep its two points MIN_GAIN_STEP_SPACING_US apart between the
+        // fade zones is folded into the nearest fade — the fade-in then rises
+        // directly to the post-boundary gain / the fade-out falls from the
+        // pre-boundary gain — instead of collapsing into an audible step. A
+        // boundary merely near a fade edge shrinks its ramp symmetrically to
+        // fit. Boundaries are strictly increasing, so fold-ins form a prefix
+        // and fold-outs a suffix of the volume-change boundaries.
         long rampHalf = VOLUME_RAMP_US / 2;
+        float gIn = gFirst;      // fade-in target: the gain active at fadeInEndT
+        float gRun = gFirst;     // running gain while walking the boundaries
+        Float gOut = null;       // fade-out start gain, once a boundary folds into it
+        List<GainPoint> ramps = new ArrayList<>();
         for (int k = 1; k < spans.size(); k++) {
             Span prev = spans.get(k - 1);
             Span cur = spans.get(k);
@@ -280,20 +363,47 @@ public final class BedSegmentPlanner {
                 continue;
             }
             // Midpoint of [prev.end, cur.start]; identical to the shared
-            // boundary for adjacent windows (gaps are <= MERGE_EPSILON_US).
-            long boundary = (prev.endUs + cur.startUs) / 2;
-            long t1 = clamp(boundary - rampHalf - segStart, fadeInEndT, fadeOutStartT);
-            long t2 = clamp(boundary + rampHalf - segStart, fadeInEndT, fadeOutStartT);
-            appendPoint(envelope, t1, gainOf(prev.volume), durationUs);
-            appendPoint(envelope, t2, gainOf(cur.volume), durationUs);
+            // boundary for adjacent windows (jitter gaps are <= MERGE_EPSILON_US;
+            // wider gaps were already filled at merge time).
+            long boundaryT = (prev.endUs + cur.startUs) / 2 - segStart;
+            float gTo = gainOf(cur.volume);
+            long dIn = boundaryT - fadeInEndT;
+            long dOut = fadeOutStartT - boundaryT;
+            long h = Math.min(rampHalf, Math.min(dIn, dOut));
+            if (2 * h < MIN_GAIN_STEP_SPACING_US) {
+                if (dIn <= dOut) {
+                    gIn = gTo;               // folded into the fade-in
+                } else if (gOut == null) {
+                    gOut = gRun;             // folded into the fade-out
+                }
+                gRun = gTo;
+            } else {
+                ramps.add(new GainPoint(boundaryT - h, gRun));
+                ramps.add(new GainPoint(boundaryT + h, gTo));
+                gRun = gTo;
+            }
+        }
+        float gFadeOut = gOut != null ? gOut : gRun;
+
+        // Head: silence -> gIn, centered on the raw run start s0 (full
+        // CROSSFADE_US when the whole head extension was available).
+        if (fadeInSkipped) {
+            envelope.add(new GainPoint(0L, gIn));
+        } else {
+            envelope.add(new GainPoint(0L, 0f));
+            appendPoint(envelope, fadeInEndT, gIn, durationUs);
         }
 
-        // Tail: gLast -> silence, centered on the raw run end e0; or carried out
-        // across the page boundary at full gain.
+        for (GainPoint ramp : ramps) {
+            appendPoint(envelope, ramp.getTUs(), ramp.getGain(), durationUs);
+        }
+
+        // Tail: gFadeOut -> silence, centered on the raw run end e0; or carried
+        // out across the page boundary at full gain.
         if (fadeOutSkipped) {
-            appendPoint(envelope, durationUs, gLast, durationUs);
+            appendPoint(envelope, durationUs, gFadeOut, durationUs);
         } else {
-            appendPoint(envelope, fadeOutStartT, gLast, durationUs);
+            appendPoint(envelope, fadeOutStartT, gFadeOut, durationUs);
             appendPoint(envelope, durationUs, 0f, durationUs);
         }
 
