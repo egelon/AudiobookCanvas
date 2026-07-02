@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.res.AssetManager;
 import android.util.Log;
 
-import com.nimbusbg.audiobookcanvas.BuildConfig;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
@@ -22,20 +21,19 @@ import java.util.List;
 
 /**
  * Seeds the bundled ambience library into the {@code ambienceAsset} /
- * {@code soundBundle} tables on first run (soundscape Phase 4) — CC0/PD entries only,
- * except for the debug-only test bypass below.
+ * {@code soundBundle} tables on first run (soundscape Phase 4).
  *
- * <p>Each shippable bundle lives under {@code assets/ambience/<bundle_id>/bundle.json}
- * and is parsed by the pure {@link AmbienceManifestParser#parseBundle(InputStream)}. Only
- * CC0 / public-domain entries are seeded as global bundled rows ({@code project_id == null},
- * {@code source = "BUNDLED"}); any non-CC0 entry is rejected by the parser and logged, never
- * inserted — only CC0/PD audio may ship as a raw file.
- *
- * <p><b>Debug-only test bypass:</b> {@link #SEED_NON_CC0_FOR_TESTING} (true only when
- * {@code BuildConfig.DEBUG}) also seeds the parser-REJECTED entries — carrying their TRUE
- * license string, never relabeled — so the pipeline is audible locally while the catalog is
- * still ElevenLabs-generated. Release seeding stays CC0/PD-only and self-heals: it treats
- * any present non-CC0 row as stale and force-purges it via a re-seed.
+ * <p>Each bundle lives under {@code assets/ambience/<bundle_id>/bundle.json} and is
+ * parsed by the pure {@link AmbienceManifestParser#parseBundle(InputStream)}, whose
+ * tier-aware licensing gate ({@link AmbienceManifestParser#isShippableForTier}) decides
+ * what seeds: CC0/PD in any tier; ElevenLabs-generated audio ONLY inside
+ * {@code FREE_BUILTIN} bundles (pre-baked and free — per ElevenLabs support, §9c only
+ * forbids SELLING the output as files, so IAP bundles must stay CC0/commissioned).
+ * Rejected entries are logged, never inserted. Seeded rows are global
+ * ({@code project_id == null}, {@code source = "BUNDLED"}) and always keep their TRUE
+ * license string — a license is never relabeled to pass the gate. Seeding self-heals:
+ * a present row whose license the gate no longer allows for its bundle's tier forces a
+ * purging re-seed (see {@link #isSeedCurrent}).
  *
  * <p>Async/IO follows the repository convention: work runs on
  * {@link AudiobookProjectDatabase#databaseWriteExecutor} and the inserted row ids come
@@ -48,16 +46,6 @@ public class AmbienceLibraryRepository {
     private static final String AMBIENCE_ROOT = "ambience";
     /** Process-wide monitor serializing bundle seeding across all repository instances. */
     private static final Object SEED_LOCK = new Object();
-    /**
-     * TEST-ONLY bypass of the CC0 seeding gate — true in DEBUG builds ONLY. When set,
-     * {@link #seedOneBundle} ALSO seeds the parser-rejected (non-CC0) entries, keeping
-     * their TRUE license (e.g. {@code "ElevenLabs-Generated"} — never relabeled), so the
-     * soundscape is audible for local testing. Release builds ({@code false}) seed CC0/PD
-     * only and force a purging re-seed whenever non-CC0 rows are present (self-heal after
-     * a debug install). MUST stay {@code = BuildConfig.DEBUG} — never widen it: non-CC0
-     * audio may not ship as raw files (ElevenLabs §9c; see tools/soundscape).
-     */
-    static final boolean SEED_NON_CC0_FOR_TESTING = BuildConfig.DEBUG;
 
     private final Context appContext;
     private final AmbienceAssetDao ambienceAssetDao;
@@ -72,8 +60,8 @@ public class AmbienceLibraryRepository {
 
     /**
      * If no bundled assets exist yet, walk the per-bundle tree and insert one
-     * {@link AmbienceAsset} per CC0/PD entry. Idempotent by bundle version. Reports the
-     * currently-present bundled asset ids via {@code listener}.
+     * {@link AmbienceAsset} per gate-allowed entry. Idempotent by bundle version. Reports
+     * the currently-present bundled asset ids via {@code listener}.
      */
     public void seedBundledAssetsIfEmpty(InsertedMultipleItemsListener listener) {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
@@ -158,10 +146,9 @@ public class AmbienceLibraryRepository {
 
         List<AmbienceAsset> presentRows =
                 ambienceAssetDao.getBundledForBundle(manifest.getBundleId());
-        if (isSeedCurrent(existing, manifest.getVersion(), presentRows,
-                !manifest.getRejected().isEmpty(), SEED_NON_CC0_FOR_TESTING)) {
-            // Already at/above this version with the rows this MODE would seed — do NOT
-            // downgrade or wipe.
+        if (isSeedCurrent(existing, manifest.getVersion(), presentRows, manifest.getTier())) {
+            // Already at/above this version with rows the tier's gate still allows — do
+            // NOT downgrade or wipe.
             return;
         }
 
@@ -184,7 +171,7 @@ public class AmbienceLibraryRepository {
 
         int seeded = 0;
         int seededNonCc0 = 0;
-        for (AmbienceManifestEntry entry : entriesToSeed(manifest, SEED_NON_CC0_FOR_TESTING)) {
+        for (AmbienceManifestEntry entry : manifest.getShippable()) {
             String key = entry.getSemanticKey();
             if (key == null || key.trim().isEmpty()) {
                 // Can't seed without a selection key — defensive skip.
@@ -214,60 +201,39 @@ public class AmbienceLibraryRepository {
 
         Log.i(TAG, "Seeded " + seeded + " ambience asset(s) for bundle '"
                 + manifest.getBundleId() + "' (v" + manifest.getVersion() + ")");
+        if (seededNonCc0 > 0) {
+            Log.i(TAG, "Bundle '" + manifest.getBundleId() + "': " + seededNonCc0
+                    + " ElevenLabs-generated asset(s) seeded — allowed pre-baked in tier '"
+                    + manifest.getTier() + "', true license kept");
+        }
         if (!manifest.getRejected().isEmpty()) {
-            if (SEED_NON_CC0_FOR_TESTING) {
-                Log.w(TAG, "DEBUG-ONLY TEST SEEDING: bundle '" + manifest.getBundleId()
-                        + "': " + seededNonCc0 + " non-CC0 asset(s) seeded with their true"
-                        + " license — NEVER shippable; a release build purges them");
-            } else {
-                // Licensing guardrail: never bundle non-CC0 raw files.
-                Log.w(TAG, "Bundle '" + manifest.getBundleId() + "': skipped "
-                        + manifest.getRejected().size()
-                        + " non-CC0 entrie(s) — not shippable as raw files");
-            }
+            // Licensing guardrail: license not shippable raw for this bundle's tier.
+            Log.w(TAG, "Bundle '" + manifest.getBundleId() + "': skipped "
+                    + manifest.getRejected().size() + " entrie(s) whose license may not"
+                    + " ship as raw files in tier '" + manifest.getTier() + "'");
         }
     }
 
     /**
-     * The entries {@link #seedOneBundle} inserts: always the CC0/PD shippable set, plus —
-     * ONLY when {@code seedNonCc0ForTesting} (DEBUG builds) — the parser-rejected entries,
-     * licenses untouched. Pure; package-visible for JVM tests.
-     */
-    static List<AmbienceManifestEntry> entriesToSeed(
-            AmbienceManifestParser.BundleManifest manifest, boolean seedNonCc0ForTesting) {
-        List<AmbienceManifestEntry> entries = new ArrayList<>(manifest.getShippable());
-        if (seedNonCc0ForTesting) {
-            entries.addAll(manifest.getRejected());
-        }
-        return entries;
-    }
-
-    /**
-     * Whether a bundle's seeded rows already match what the CURRENT mode would seed, so
-     * {@link #seedOneBundle} may skip. Beyond the version/any-rows-present check this
-     * enforces mode agreement so build flips self-heal: strict (release) treats any
-     * present non-CC0 row — left by a DEBUG test seed — as stale, forcing a purging
-     * re-seed; test mode treats MISSING non-CC0 rows as stale while the manifest has
-     * rejected entries to seed. Pure; package-visible for JVM tests.
+     * Whether a bundle's seeded rows already match what the CURRENT gate would seed, so
+     * {@link #seedOneBundle} may skip. Beyond the version/any-rows-present check, any
+     * present row whose license the tier-aware gate no longer allows — e.g. an
+     * ElevenLabs-generated row inside an IAP bundle, or rows left behind by an older,
+     * different seeding policy — is stale and forces a purging re-seed. Pure;
+     * package-visible for JVM tests.
      */
     static boolean isSeedCurrent(SoundBundle existing, int manifestVersion,
-                                 List<AmbienceAsset> presentRows, boolean manifestHasRejected,
-                                 boolean seedNonCc0ForTesting) {
+                                 List<AmbienceAsset> presentRows, String tier) {
         if (existing == null || existing.getVersion() < manifestVersion
                 || presentRows == null || presentRows.isEmpty()) {
             return false;
         }
-        boolean nonCc0Present = false;
         for (AmbienceAsset row : presentRows) {
-            if (!AmbienceManifestParser.isCc0OrPublicDomain(row.getLicense())) {
-                nonCc0Present = true;
-                break;
+            if (!AmbienceManifestParser.isShippableForTier(row.getLicense(), tier)) {
+                return false;
             }
         }
-        if (seedNonCc0ForTesting) {
-            return nonCc0Present || !manifestHasRejected;
-        }
-        return !nonCc0Present;
+        return true;
     }
 
     /**

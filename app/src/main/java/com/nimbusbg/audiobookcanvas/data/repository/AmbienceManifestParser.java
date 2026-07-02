@@ -22,11 +22,14 @@ import java.util.Locale;
  * {@code InputStream}, no Android dependency) so it can be unit-tested headlessly; the
  * DB seeding ({@link AmbienceLibraryRepository}) is thin glue on top.
  *
- * <p><b>Licensing is load-bearing.</b> Only CC0 / public-domain audio may ship as
- * bundled raw files. {@link #parseAndValidate(String)} partitions entries into
- * {@link Result#getShippable() shippable} (CC0/PD) and {@link Result#getRejected()
- * rejected} (everything else) so the loader can NEVER bundle a non-CC0 file (e.g. a
- * Pixabay/Uppbeat clip, which is only legal baked into output, not shipped).
+ * <p><b>Licensing is load-bearing.</b> The legacy {@link #parseAndValidate(String)}
+ * partitions entries into {@link Result#getShippable() shippable} (CC0/PD only) and
+ * {@link Result#getRejected() rejected}. The per-bundle {@link #parseBundle(String)}
+ * applies the tier-aware gate {@link #isShippableForTier(String, String)}: CC0/PD ships
+ * in any tier; ElevenLabs-generated audio ships ONLY pre-baked in {@code FREE_BUILTIN}
+ * bundles (ElevenLabs support confirmed free, non-IAP-gated distribution is fine — §9c
+ * forbids SELLING the output as files, so IAP bundles reject it); everything else
+ * (a Pixabay/Uppbeat/CC-BY clip, …) never ships as a raw file.
  *
  * <p>Malformed JSON, or a manifest missing its {@code assets} array, raises a clear
  * {@link AmbienceManifestException} rather than silently returning an empty list.
@@ -110,10 +113,11 @@ public final class AmbienceManifestParser {
      *   "version": 1, "tier": "FREE_BUILTIN", "sku": null, "assets": [ ... ] }
      * }</pre>
      *
-     * <p>Assets are partitioned exactly like {@link #parseAndValidate}: CC0/PD entries are
-     * {@link BundleManifest#getShippable() shippable}; everything else (e.g. an
-     * {@code "ElevenLabs-Generated"} license) is {@link BundleManifest#getRejected()
-     * rejected} — the same licensing guardrail via {@link #isCc0OrPublicDomain(String)}.
+     * <p>Assets are partitioned by the tier-aware gate
+     * {@link #isShippableForTier(String, String)}: CC0/PD entries are always
+     * {@link BundleManifest#getShippable() shippable}; {@code "ElevenLabs-Generated"}
+     * entries are shippable iff the bundle's tier is {@code "FREE_BUILTIN"} (pre-baked,
+     * not IAP-gated); anything else is {@link BundleManifest#getRejected() rejected}.
      *
      * @throws AmbienceManifestException if the JSON is malformed or has no
      *     {@code assets} array.
@@ -138,7 +142,7 @@ public final class AmbienceManifestParser {
             if (e == null) {
                 continue;
             }
-            if (isCc0OrPublicDomain(e.getLicense())) {
+            if (isShippableForTier(e.getLicense(), dto.tier)) {
                 shippable.add(e);
             } else {
                 rejected.add(e);
@@ -177,6 +181,37 @@ public final class AmbienceManifestParser {
                 || l.contains("creative commons zero")
                 || l.contains("public domain")
                 || l.contains("publicdomain");
+    }
+
+    /**
+     * True iff {@code license} marks ElevenLabs-generated audio (e.g.
+     * {@code "ElevenLabs-Generated"}); case-insensitive prefix match.
+     */
+    public static boolean isElevenLabsGenerated(String license) {
+        return license != null
+                && license.trim().toLowerCase(Locale.ROOT).startsWith("elevenlabs");
+    }
+
+    /**
+     * The per-bundle shipping gate (used by {@link #parseBundle}): may audio under
+     * {@code license} ship as a raw bundled file inside a bundle of {@code tier}?
+     * <ul>
+     *   <li><b>CC0 / public domain</b> — shippable in ANY tier
+     *       ({@link #isCc0OrPublicDomain});</li>
+     *   <li><b>ElevenLabs-generated</b> — shippable ONLY in {@code "FREE_BUILTIN"}
+     *       bundles: ElevenLabs support confirmed that pre-baked, non-IAP-gated
+     *       distribution is fine, while §9(c) still forbids SELLING the output as
+     *       standalone files — so IAP tiers (and an absent/unknown tier, conservatively)
+     *       reject it;</li>
+     *   <li><b>everything else</b> (CC-BY, Pixabay, Uppbeat, …) — never shippable
+     *       raw, in any tier.</li>
+     * </ul>
+     */
+    public static boolean isShippableForTier(String license, String tier) {
+        if (isCc0OrPublicDomain(license)) {
+            return true;
+        }
+        return "FREE_BUILTIN".equals(tier) && isElevenLabsGenerated(license);
     }
 
     // ------------------------------------------------------------------
@@ -227,9 +262,9 @@ public final class AmbienceManifestParser {
 
     /**
      * Outcome of {@link #parseBundle}: the {@code bundle.json} header fields plus its
-     * assets partitioned into {@link #getShippable() shippable} (CC0/PD) vs
-     * {@link #getRejected() rejected} — the licensing guardrail, identical to
-     * {@link Result}.
+     * assets partitioned into {@link #getShippable() shippable} vs
+     * {@link #getRejected() rejected} by the tier-aware licensing guardrail
+     * {@link #isShippableForTier(String, String)}.
      */
     public static final class BundleManifest {
         private final String bundleId;
@@ -284,12 +319,12 @@ public final class AmbienceManifestParser {
             return version;
         }
 
-        /** Assets safe to bundle as raw files (CC0/PD only). */
+        /** Assets the tier-aware gate allows as raw bundled files. */
         public List<AmbienceManifestEntry> getShippable() {
             return shippable;
         }
 
-        /** Assets dropped because their license is NOT CC0/PD. */
+        /** Assets dropped — license not shippable for this bundle's tier. */
         public List<AmbienceManifestEntry> getRejected() {
             return rejected;
         }

@@ -8,8 +8,8 @@ Local DOX contract. Rail: root [CLAUDE.md](../../CLAUDE.md). **Not part of the A
 
 ## Local Contracts
 
-- **ElevenLabs §9(c), binding:** generated SFX may never ship as standalone/bundled pack files — even for free built-in bundles. Manifests label clips `"ElevenLabs-Generated"` (not CC0) and the app's `AmbienceManifestParser` rejects them by design. **Never flip a license to `CC0-1.0`** — false attestation.
-- Compliant paths only: BYO-key generation baked into a user's unique render, or local prototyping later replaced with CC0/commissioned audio.
+- **ElevenLabs licensing, binding (per ElevenLabs support, 2026-07):** generated SFX may ship **pre-baked in `FREE_BUILTIN` bundles** (free, not IAP-gated) but may **never be sold** — §9(c) forbids distributing the output as paid/standalone pack files, so **IAP bundles must be CC0/commissioned**. Manifests label clips `"ElevenLabs-Generated"` (not CC0); the app's tier-aware gate `AmbienceManifestParser.isShippableForTier` enforces the rule. **Never flip a license to `CC0-1.0`** — false attestation.
+- Other compliant path: BYO-key generation baked into a user's unique render (never shipped as a reusable file).
 - `.env` (`ELEVENLABS_API_KEY`) is gitignored — never commit it; a paid ElevenLabs plan is required for commercial rights.
 
 ## Verification

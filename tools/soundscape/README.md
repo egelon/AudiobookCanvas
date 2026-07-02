@@ -8,22 +8,24 @@ generator calls the ElevenLabs Sound Effects API and writes the clips + manifest
 > ## ⚠️ LICENSING — read before you ship anything
 > ElevenLabs' **Prohibited Use Policy §9(c)** forbids selling/distributing Sound Effects output
 > *"on a standalone basis … as isolated files, audio samples, music or sound libraries, or other
-> collections of sounds."* **Shipping these generated clips as bundled pack assets inside the app is
-> exactly that prohibited pattern — even for the free built-in bundles**, because the app is a
-> commercial product.
+> collections of sounds."* Per **ElevenLabs support** (project owner's inquiry, 2026-07): clips
+> **pre-baked into the app and NOT gated by an IAP are fine to ship** — the prohibited pattern is
+> selling the output as packs/files. So:
 >
-> Because of that, the manifests label these clips honestly as `"license": "ElevenLabs-Generated"`
-> (NOT CC0). The app's `AmbienceManifestParser` gate accepts **CC0/public-domain only**, so it will
-> **reject these clips by design** — the licensing constraint enforced in code.
+> - **`FREE_BUILTIN` bundles** may ship these generated clips pre-baked in the APK.
+> - **IAP (sold) bundles** may NOT contain them — those must be CC0 / commissioned-with-IP audio.
 >
-> **Compliant uses of this tooling:**
+> The manifests still label these clips honestly as `"license": "ElevenLabs-Generated"` (NOT CC0).
+> The app enforces the rule in code via the tier-aware gate
+> `AmbienceManifestParser.isShippableForTier`: CC0/PD ships in any tier; `ElevenLabs-Generated`
+> ships only in `FREE_BUILTIN`; everything else is rejected.
+>
+> **Other compliant uses of this tooling:**
 > - Drive the **BYO-key generation tier**, where SFX is generated with the *end user's* key and
 >   **baked into their unique rendered audiobook** (never shipped as a reusable file). The prompts in
 >   `specs/*.json` are the reusable design for that path.
-> - Prototype/preview locally to design the bundles, then **replace with CC0 or commissioned-with-IP
->   audio** for anything actually shipped.
 >
-> Do not flip the license to `CC0-1.0` to get past the parser — that would be a false attestation.
+> Do not flip the license to `CC0-1.0` to get past the gate — that would be a false attestation.
 
 ## Prerequisites
 - Python 3.8+ (standard library only — no pip installs; uses `urllib`).

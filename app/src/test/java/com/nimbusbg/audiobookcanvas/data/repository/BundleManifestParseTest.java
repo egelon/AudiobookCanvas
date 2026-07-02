@@ -20,51 +20,55 @@ import java.nio.charset.StandardCharsets;
  * Pure-JVM unit tests for {@link AmbienceManifestParser#parseBundle} — the per-bundle
  * {@code bundle.json} format (Phase 4).
  *
- * <p>Mirrors the guardrail contract of {@link AmbienceManifestParserTest}: the bundle
- * header must parse, {@code semantic_key} must populate on each asset, and the CC0
- * licensing gate must still route non-CC0 assets to {@link BundleManifest#getRejected()
- * rejected} (never {@link BundleManifest#getShippable() shippable}). Malformed / absent
+ * <p>Pins the TIER-AWARE licensing guardrail
+ * ({@link AmbienceManifestParser#isShippableForTier}): CC0/PD ships in any tier;
+ * ElevenLabs-generated audio ships ONLY pre-baked in {@code FREE_BUILTIN} bundles
+ * (per ElevenLabs support — §9c forbids selling it, so IAP bundles reject it); other
+ * licenses never ship raw. Licenses are never relabeled. Malformed / absent
  * {@code assets} must fail loudly with {@link AmbienceManifestException}.
  */
 public class BundleManifestParseTest {
 
-    // A well-formed bundle.json header + two assets: one non-CC0 (ElevenLabs, must be
-    // rejected) BED, one CC0 (must be shippable) ONESHOT — both carrying semantic_key.
-    private static final String VALID_BUNDLE_JSON =
-            "{\n"
-            + "  \"bundle_id\": \"core\",\n"
-            + "  \"display_name\": \"Core Atmospheres\",\n"
-            + "  \"genre\": \"neutral\",\n"
-            + "  \"version\": 1,\n"
-            + "  \"tier\": \"FREE_BUILTIN\",\n"
-            + "  \"sku\": null,\n"
-            + "  \"assets\": [\n"
-            + "    {\n"
-            + "      \"semantic_key\": \"rain\",\n"
-            + "      \"category\": \"BED\",\n"
-            + "      \"intensity_level\": 1,\n"
-            + "      \"file\": \"bed/rain_light.mp3\",\n"
-            + "      \"valence\": -0.05,\n"
-            + "      \"arousal\": 0.25,\n"
-            + "      \"license\": \"ElevenLabs-Generated\",\n"
-            + "      \"provenance\": \"ElevenLabs eleven_text_to_sound_v2 | prompt: gentle rain\"\n"
-            + "    },\n"
-            + "    {\n"
-            + "      \"semantic_key\": \"thunder\",\n"
-            + "      \"category\": \"ONESHOT\",\n"
-            + "      \"intensity_level\": 4,\n"
-            + "      \"file\": \"oneshot/thunder_close.mp3\",\n"
-            + "      \"valence\": -0.4,\n"
-            + "      \"arousal\": 0.85,\n"
-            + "      \"license\": \"CC0-1.0\",\n"
-            + "      \"provenance\": \"https://opengameart.org/thunder-cc0\"\n"
-            + "    }\n"
-            + "  ]\n"
-            + "}";
+    // Two assets — one ElevenLabs-generated BED, one CC0 ONESHOT — under a given tier.
+    private static String bundleJson(String tier, String sku) {
+        return "{\n"
+                + "  \"bundle_id\": \"core\",\n"
+                + "  \"display_name\": \"Core Atmospheres\",\n"
+                + "  \"genre\": \"neutral\",\n"
+                + "  \"version\": 1,\n"
+                + "  \"tier\": \"" + tier + "\",\n"
+                + "  \"sku\": " + (sku == null ? "null" : "\"" + sku + "\"") + ",\n"
+                + "  \"assets\": [\n"
+                + "    {\n"
+                + "      \"semantic_key\": \"rain\",\n"
+                + "      \"category\": \"BED\",\n"
+                + "      \"intensity_level\": 1,\n"
+                + "      \"file\": \"bed/rain_light.mp3\",\n"
+                + "      \"valence\": -0.05,\n"
+                + "      \"arousal\": 0.25,\n"
+                + "      \"license\": \"ElevenLabs-Generated\",\n"
+                + "      \"provenance\": \"ElevenLabs eleven_text_to_sound_v2 | prompt: gentle rain\"\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"semantic_key\": \"thunder\",\n"
+                + "      \"category\": \"ONESHOT\",\n"
+                + "      \"intensity_level\": 4,\n"
+                + "      \"file\": \"oneshot/thunder_close.mp3\",\n"
+                + "      \"valence\": -0.4,\n"
+                + "      \"arousal\": 0.85,\n"
+                + "      \"license\": \"CC0-1.0\",\n"
+                + "      \"provenance\": \"https://opengameart.org/thunder-cc0\"\n"
+                + "    }\n"
+                + "  ]\n"
+                + "}";
+    }
+
+    private static final String FREE_BUILTIN_JSON = bundleJson("FREE_BUILTIN", null);
+    private static final String IAP_JSON = bundleJson("IAP", "bundle_core_iap");
 
     @Test
     public void parseBundle_validBundle_parsesHeaderAndAssetsWithSemanticKey() {
-        BundleManifest bundle = AmbienceManifestParser.parseBundle(VALID_BUNDLE_JSON);
+        BundleManifest bundle = AmbienceManifestParser.parseBundle(FREE_BUILTIN_JSON);
 
         // Header fields.
         assertNotNull(bundle);
@@ -75,60 +79,92 @@ public class BundleManifestParseTest {
         assertNull("sku is JSON null for a built-in bundle", bundle.getSku());
         assertEquals(1, bundle.getVersion());
 
-        // Two assets total, partitioned 1 shippable (CC0) + 1 rejected (ElevenLabs).
-        assertEquals(1, bundle.getShippable().size());
-        assertEquals(1, bundle.getRejected().size());
+        // FREE_BUILTIN: BOTH assets shippable (CC0 always; ElevenLabs pre-baked free).
+        assertEquals(2, bundle.getShippable().size());
+        assertEquals(0, bundle.getRejected().size());
 
-        // semantic_key populated on both partitions.
-        AmbienceManifestEntry rejected = bundle.getRejected().get(0);
-        assertEquals("rain", rejected.getSemanticKey());
-        assertEquals("BED", rejected.getCategory());
-        assertEquals(1, rejected.getIntensityLevel());
-        assertEquals("bed/rain_light.mp3", rejected.getFile());
-        assertEquals(-0.05, rejected.getValence(), 1e-9);
-        assertEquals(0.25, rejected.getArousal(), 1e-9);
+        // semantic_key + fields populated, manifest order preserved.
+        AmbienceManifestEntry rain = bundle.getShippable().get(0);
+        assertEquals("rain", rain.getSemanticKey());
+        assertEquals("BED", rain.getCategory());
+        assertEquals(1, rain.getIntensityLevel());
+        assertEquals("bed/rain_light.mp3", rain.getFile());
+        assertEquals(-0.05, rain.getValence(), 1e-9);
+        assertEquals(0.25, rain.getArousal(), 1e-9);
 
-        AmbienceManifestEntry shippable = bundle.getShippable().get(0);
-        assertEquals("thunder", shippable.getSemanticKey());
-        assertEquals("ONESHOT", shippable.getCategory());
+        AmbienceManifestEntry thunder = bundle.getShippable().get(1);
+        assertEquals("thunder", thunder.getSemanticKey());
+        assertEquals("ONESHOT", thunder.getCategory());
     }
 
     @Test
-    public void parseBundle_nonCc0LicenseIsRejected_cc0IsShippable() {
-        BundleManifest bundle = AmbienceManifestParser.parseBundle(VALID_BUNDLE_JSON);
+    public void parseBundle_freeBuiltinTier_elevenLabsShippable_trueLicenseKept() {
+        BundleManifest bundle = AmbienceManifestParser.parseBundle(FREE_BUILTIN_JSON);
 
-        // The CC0 asset is the only shippable one.
+        assertEquals(2, bundle.getShippable().size());
+        AmbienceManifestEntry rain = bundle.getShippable().get(0);
+        // Shippable via the tier allowance — but the license is NEVER relabeled.
+        assertEquals("ElevenLabs-Generated", rain.getLicense());
+        assertFalse(rain.isCc0());
+    }
+
+    @Test
+    public void parseBundle_iapTier_elevenLabsRejected_cc0StillShippable() {
+        BundleManifest bundle = AmbienceManifestParser.parseBundle(IAP_JSON);
+
+        assertEquals("IAP", bundle.getTier());
+        assertEquals("bundle_core_iap", bundle.getSku());
+
+        // Sold bundles must stay CC0/commissioned (§9c: no selling ElevenLabs output
+        // as standalone files).
         assertEquals(1, bundle.getShippable().size());
-        AmbienceManifestEntry shippable = bundle.getShippable().get(0);
-        assertEquals("thunder", shippable.getSemanticKey());
-        assertEquals("CC0-1.0", shippable.getLicense());
-        assertTrue(shippable.isCc0());
+        assertEquals("thunder", bundle.getShippable().get(0).getSemanticKey());
+        assertTrue(bundle.getShippable().get(0).isCc0());
 
-        // The ElevenLabs-Generated asset lands in rejected and must NOT be shippable.
         assertEquals(1, bundle.getRejected().size());
         AmbienceManifestEntry rejected = bundle.getRejected().get(0);
         assertEquals("rain", rejected.getSemanticKey());
         assertEquals("ElevenLabs-Generated", rejected.getLicense());
-        assertFalse(rejected.isCc0());
 
-        // Guardrail: nothing generated by ElevenLabs may ever be shippable.
         for (AmbienceManifestEntry e : bundle.getShippable()) {
-            assertTrue("Shippable asset must be CC0/PD: " + e.getFile(), e.isCc0());
-            assertFalse("ElevenLabs asset must never be shippable: " + e.getFile(),
-                    "ElevenLabs-Generated".equals(e.getLicense()));
+            assertTrue("IAP shippable asset must be CC0/PD: " + e.getFile(), e.isCc0());
         }
+    }
+
+    @Test
+    public void isShippableForTier_gateMatrix() {
+        // CC0/PD: any tier.
+        assertTrue(AmbienceManifestParser.isShippableForTier("CC0-1.0", "FREE_BUILTIN"));
+        assertTrue(AmbienceManifestParser.isShippableForTier("Public Domain", "IAP"));
+        assertTrue(AmbienceManifestParser.isShippableForTier("CC0", null));
+
+        // ElevenLabs-generated: FREE_BUILTIN only; unknown/absent tier is conservative.
+        assertTrue(AmbienceManifestParser.isShippableForTier(
+                "ElevenLabs-Generated", "FREE_BUILTIN"));
+        assertFalse(AmbienceManifestParser.isShippableForTier(
+                "ElevenLabs-Generated", "IAP"));
+        assertFalse(AmbienceManifestParser.isShippableForTier(
+                "ElevenLabs-Generated", null));
+        assertFalse(AmbienceManifestParser.isShippableForTier(
+                "ElevenLabs-Generated", "SOMETHING_ELSE"));
+
+        // Attribution/usage-restricted licenses: never raw, in any tier.
+        assertFalse(AmbienceManifestParser.isShippableForTier(
+                "Pixabay Content License", "FREE_BUILTIN"));
+        assertFalse(AmbienceManifestParser.isShippableForTier("CC-BY 4.0", "FREE_BUILTIN"));
+        assertFalse(AmbienceManifestParser.isShippableForTier(null, "FREE_BUILTIN"));
     }
 
     @Test
     public void parseBundle_inputStreamOverload_matchesStringOverload() {
         InputStream in = new ByteArrayInputStream(
-                VALID_BUNDLE_JSON.getBytes(StandardCharsets.UTF_8));
+                FREE_BUILTIN_JSON.getBytes(StandardCharsets.UTF_8));
         BundleManifest bundle = AmbienceManifestParser.parseBundle(in);
 
         assertEquals("core", bundle.getBundleId());
-        assertEquals(1, bundle.getShippable().size());
-        assertEquals(1, bundle.getRejected().size());
-        assertEquals("thunder", bundle.getShippable().get(0).getSemanticKey());
+        assertEquals(2, bundle.getShippable().size());
+        assertEquals(0, bundle.getRejected().size());
+        assertEquals("rain", bundle.getShippable().get(0).getSemanticKey());
     }
 
     @Test

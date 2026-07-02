@@ -4,12 +4,18 @@ Human-readable mirror of `app/src/main/assets/ambience/manifest.json` (soundscap
 task 12). It is the audit trail proving every **bundled raw audio file** is CC0 /
 public domain.
 
-> **Licensing rule (load-bearing).** Only **CC0 / public-domain** audio may ship as a
-> raw file inside the APK. The pure parser
-> (`data/repository/AmbienceManifestParser`) enforces this: any entry whose `license`
-> is not CC0/PD is **rejected** and never seeded into the `ambienceAsset` table. Other
+> **Licensing rule (load-bearing — updated 2026-07, tier-aware).** The pure parser
+> (`data/repository/AmbienceManifestParser.isShippableForTier`) gates what seeds into
+> the `ambienceAsset` table per bundle tier: **CC0 / public-domain** ships in any tier;
+> **`ElevenLabs-Generated`** ships ONLY pre-baked in **`FREE_BUILTIN`** bundles
+> (ElevenLabs support confirmed free, non-IAP-gated distribution is fine — §9c forbids
+> *selling* the output as files, so **IAP bundles must be CC0/commissioned**). Other
 > licenses (Pixabay, Uppbeat, CC-BY, …) are only legal when **baked into rendered
-> output**, never shipped as source assets — so they must NOT be added here.
+> output**, never shipped as source assets — so they must NOT be added here. Never
+> relabel a license to pass the gate.
+>
+> *(This document otherwise describes the legacy single `manifest.json`; the live format
+> is per-bundle `assets/ambience/<bundle_id>/bundle.json` — reconcile pending, Phase 6.)*
 
 > **STATUS — real audio, license UNVERIFIED.** The files below are **real, committed**
 > clips. Two batches:
