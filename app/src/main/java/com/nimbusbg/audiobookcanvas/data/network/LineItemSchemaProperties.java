@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.data.network;
 
+import java.util.Arrays;
 import java.util.List;
 
 public class LineItemSchemaProperties
@@ -8,11 +9,13 @@ public class LineItemSchemaProperties
     private LineProperties properties;
     private List<String> required;
     private boolean additionalProperties;
-    
+
     public LineItemSchemaProperties() {
         this.type = "object";
         this.properties = new LineProperties();
-        this.required = List.of(new String[]{"line", "character"});
+        // Arrays.asList, not List.of — java.util.List.of is Android API 30+ and
+        // minSdk is 29 with no core-library desugaring (NoSuchMethodError on Android 10).
+        this.required = Arrays.asList("line", "character");
         this.additionalProperties = false;
     }
 }
