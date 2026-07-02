@@ -21,7 +21,7 @@ The app has **no RxJava and no Kotlin coroutines**. All asynchrony is built from
 | `RetryBackoff` | Pure exponential-backoff math | `util/RetryBackoff.java` |
 | `OkHttpSingleton` | Shared client + `Dispatcher` | `data/singletons/OkHttpSingleton.java` |
 | `TtsSingleton` | Shared `TextToSpeech` engine | `data/singletons/TtsSingleton.java` |
-| Listener interfaces | Result callbacks (15 total) | `data/listeners/*.java` |
+| Listener interfaces | Result callbacks (18 total) | `data/listeners/*.java` |
 
 ## How it works / data flow
 
@@ -68,8 +68,11 @@ A ViewModel method takes a listener, calls a repository, and the repository subm
 | `RosterListener` | parsed roster string | building the cast roster for a prompt |
 | `AliasesLoadedListener` | aliases loaded | reading `CharacterAlias` rows |
 | `VoiceNameProvider` | `voiceFor(gender)` (strategy) | assigning a voice to a new character |
+| `BillingPricesListener` | `onPrices(Map sku→price)`, `onBillingError` | Play Billing price query |
+| `BillingSyncListener` | `onEntitlementsSynced(Set skus)`, `onBillingError` | Play Billing entitlement sync |
+| `BillingLaunchListener` | `onFlowLaunched()`, `onBillingError` | purchase‑sheet launch (the purchase *result* arrives as a Room ownership flip, not here) |
 
-`CastUpdateListener`, `MergeAppliedListener`, `RosterListener`, `AliasesLoadedListener`, and the `VoiceNameProvider` strategy are the newer additions supporting **cast reconciliation** (canonical names, aliases, soft‑merges) across NER chunks — see [Repository Layer](repository-layer.md). `DocumentExtractionListener` supports **multi‑format ingestion**.
+`CastUpdateListener`, `MergeAppliedListener`, `RosterListener`, `AliasesLoadedListener`, and the `VoiceNameProvider` strategy are the newer additions supporting **cast reconciliation** (canonical names, aliases, soft‑merges) across NER chunks — see [Repository Layer](repository-layer.md). `DocumentExtractionListener` supports **multi‑format ingestion**. The `Billing*` trio supports the sound‑pack store: Play Billing does not guarantee which thread delivers its callbacks (main **or** a billing worker), so ViewModels publish their results with `postValue`.
 
 ### Singletons
 

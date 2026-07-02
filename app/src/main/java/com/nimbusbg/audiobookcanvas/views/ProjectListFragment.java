@@ -90,6 +90,9 @@ public class ProjectListFragment extends Fragment
                 NavHostFragment.findNavController(this).navigate(R.id.AboutFragment);
                 //((MainActivity)this.getActivity()).getNavController().navigate(R.id.AboutFragment);
                 return true;
+            case R.id.action_sound_packs:
+                NavHostFragment.findNavController(this).navigate(R.id.SoundBundlesFragment);
+                return true;
             default:
                 return super.onOptionsItemSelected(item);
         }

@@ -37,6 +37,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
+import com.nimbusbg.audiobookcanvas.data.repository.BillingRepository;
 import com.nimbusbg.audiobookcanvas.databinding.ActivityMainBinding;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
@@ -84,6 +85,13 @@ public class MainActivity extends AppCompatActivity {
                 onBackPressed();
             }
         });
+
+        // Silent, grant-only entitlement sync on every app start. This is what
+        // ACKNOWLEDGES purchases that completed while the app was closed (a slow/PENDING
+        // payment method) — Play auto-refunds unacknowledged purchases after 3 days, so
+        // waiting until the user happens to open the store screen would lose sales.
+        // Grant-only (non-authoritative): never revoke against a possibly stale cache.
+        new BillingRepository(getApplication()).refreshEntitlements(null, false);
     }
 
     @Override

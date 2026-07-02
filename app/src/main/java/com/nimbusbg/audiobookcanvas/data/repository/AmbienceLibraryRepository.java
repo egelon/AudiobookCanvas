@@ -48,12 +48,13 @@ public class AmbienceLibraryRepository {
     private static final Object SEED_LOCK = new Object();
 
     private final Context appContext;
+    private final AudiobookProjectDatabase database;
     private final AmbienceAssetDao ambienceAssetDao;
     private final SoundBundleDao soundBundleDao;
 
     public AmbienceLibraryRepository(Application application) {
         this.appContext = application.getApplicationContext();
-        AudiobookProjectDatabase database = AudiobookProjectDatabase.getInstance(application);
+        this.database = AudiobookProjectDatabase.getInstance(application);
         this.ambienceAssetDao = database.ambienceAssetDao();
         this.soundBundleDao = database.soundBundleDao();
     }
@@ -122,7 +123,11 @@ public class AmbienceLibraryRepository {
             try (InputStream in = assets.open(path)) {
                 AmbienceManifestParser.BundleManifest manifest =
                         AmbienceManifestParser.parseBundle(in);
-                seedOneBundle(manifest);
+                // In a Room transaction: the read-then-REPLACE upsert must be atomic
+                // against concurrent ownership writers (billing's targeted setOwned runs
+                // on the same multi-thread pool) — otherwise a just-granted purchase read
+                // stale here would be silently reverted by the REPLACE.
+                database.runInTransaction(() -> seedOneBundle(manifest));
             } catch (IOException ex) {
                 // Not a bundle directory (no bundle.json) — skip quietly.
             } catch (RuntimeException ex) {

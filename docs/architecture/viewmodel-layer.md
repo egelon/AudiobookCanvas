@@ -20,6 +20,7 @@ Each non‑trivial screen has an `AndroidViewModel` that owns the repositories i
 | `CharacterLinesViewModel` | `CharacterLinesFragment` | fragment | `CharacterLinesViewModelFactory` | `textblockId`, `projectId` |
 | `CharacterSettingsViewModel` | `CharacterSettingsFragment` | nav‑graph | `CharacterSettingsViewModelFactory` | `projectId` |
 | `CharactersViewModel` | `CharactersFragment` | nav‑graph | `CharactersViewModelFactory` | `projectId` |
+| `SoundBundlesViewModel` | `SoundBundlesFragment` | fragment | none | `Application` only |
 
 Factories live in `viewmodelfactories/`. `CharacterLinesViewState` (`ui_state/`) is a legacy state holder — see *Gotchas*.
 
@@ -36,6 +37,7 @@ flowchart TD
         PS[ProjectSetupFragment]
         CS[CharacterSettingsFragment]
         CH[CharactersFragment]
+        SB[SoundBundlesFragment]
     end
     PWM[ProjectWithMetadataViewModel]
     TCV[TextChunkingViewModel]
@@ -43,6 +45,7 @@ flowchart TD
     CLV[CharacterLinesViewModel]
     CSV[CharacterSettingsViewModel]
     CHV[CharactersViewModel]
+    SBV[SoundBundlesViewModel]
 
     PL --> PWM
     NP --> PWM
@@ -52,6 +55,7 @@ flowchart TD
     CL --> CLV
     CS --> CSV
     CH --> CHV
+    SB --> SBV
 
     PWM --> AudiobookRepository
     TCV --> DocumentImportRepository & TextFileRepository & GptApiRepository & BookSourceRepository & AudiobookRepository
@@ -59,11 +63,12 @@ flowchart TD
     CLV --> GptApiRepository & TtsRepository & AudioMixingRepository & AmbienceLibraryRepository & MediaStorageRepository & AudiobookRepository
     CSV --> TtsRepository & GptApiRepository & MediaStorageRepository & AudiobookRepository
     CHV --> AudiobookRepository
+    SBV --> BillingRepository & BundleRepository & AmbienceLibraryRepository
 ```
 
 ### Why factories exist
 
-`ViewModelProvider` can only instantiate a ViewModel with an empty (or `Application`‑only) constructor. The five ViewModels that take extra arguments each need a `ViewModelProvider.Factory` whose `create()` returns `new XxxViewModel(application, …args)`. `ProjectWithMetadataViewModel` takes only `Application`, so it is created without a custom factory.
+`ViewModelProvider` can only instantiate a ViewModel with an empty (or `Application`‑only) constructor. The five ViewModels that take extra arguments each need a `ViewModelProvider.Factory` whose `create()` returns `new XxxViewModel(application, …args)`. `ProjectWithMetadataViewModel` and `SoundBundlesViewModel` take only `Application` (the store is global, not per‑project — nothing beyond `Application` to inject), so they are created without a custom factory.
 
 ### `ProjectWithMetadataViewModel` — project CRUD
 
@@ -112,6 +117,15 @@ Exposes `MetadataWithCharacters` (active characters + language), plays voice sam
 ### `CharactersViewModel` — roster & merges
 
 Backs the new `CharactersFragment`. Builds `CharacterRow`s by merging the active roster with their `CharacterAlias` rows (a `MediatorLiveData` that rebuilds when either source changes), and applies user‑selected character merges (`mergeSelectedCharacters` → `applyMergeTransaction`, reversible).
+
+### `SoundBundlesViewModel` — the sound‑pack store
+
+Backs `SoundBundlesFragment` over `BundleRepository`, `BillingRepository`, and `AmbienceLibraryRepository`.
+
+- **Ctor‑time catalog seeding:** the constructor submits `ambienceLibraryRepository::ensureSeeded` to `databaseWriteExecutor`. The store can be opened before any bake ever ran, and seeding otherwise only happens deep in the bake pipeline — without this a fresh install would show an empty catalog. Idempotent, so re‑construction is harmless.
+- **LiveData:** `bundles` comes straight from Room (`BundleRepository.getAllBundlesLive()` — billing's ownership flips re‑emit here, which is how purchase results reach the screen); `pricesBySku` is posted from `queryPrices`; `billingMessage` is a **one‑shot** user‑facing message — the fragment shows it, then calls `consumeBillingMessage()` (resets to `null`) so it doesn't re‑fire on rotation.
+- **`refreshEntitlements(notifyUser)`:** `notifyUser` doubles as the `authoritative` flag handed to `BillingRepository`. The explicit "Restore purchases" (`true`) gets a confirmation/error message **and** may revoke refunded bundles; the silent screen‑open sync (`false`) is grant‑only and **logs** errors instead of surfacing them — a device without Play services would otherwise toast an unrequested billing error on every screen open and rotation.
+- **`loadPrices(bundleList)`** queries only purchasable bundles (`IAP` tier with a non‑null sku); **`buy(activity, bundle)`** no‑ops for sku‑less or already‑owned bundles and does nothing in `onFlowLaunched` — Play's UI takes over and the result lands as a Room flip.
 
 ## Conventions & patterns
 

@@ -1,6 +1,6 @@
 # Repository Layer
 
-The `data/repository/` package holds the real work of the app. Repositories are the only thing ViewModels talk to for data; they wrap Room, OpenAI/ElevenLabs, document extraction, on‑device TTS, audio mixing, and file storage behind a uniform **non‑blocking, listener‑based** API. The package has grown well beyond the original six: it now also covers the **immutable source‑of‑truth store**, **scene persistence**, the **soundscape engine**, and **multi‑format document ingestion**. This document explains the shared pattern, documents the load‑bearing repositories in depth, and catalogs the rest (several have their own deep dives).
+The `data/repository/` package holds the real work of the app. Repositories are the only thing ViewModels talk to for data; they wrap Room, OpenAI/ElevenLabs, document extraction, on‑device TTS, audio mixing, and file storage behind a uniform **non‑blocking, listener‑based** API. The package has grown well beyond the original six: it now also covers the **immutable source‑of‑truth store**, **scene persistence**, the **soundscape engine**, **multi‑format document ingestion**, and the **Play Billing entitlements** behind the sound‑pack store. This document explains the shared pattern, documents the load‑bearing repositories in depth, and catalogs the rest (several have their own deep dives).
 
 ## Responsibilities
 
@@ -18,6 +18,8 @@ The `data/repository/` package holds the real work of the app. Repositories are 
 | `BookSourceRepository` | Immutable per‑project source file + byte‑range reads | *this doc* |
 | `SceneRepository` | Idempotent scene persistence + mood derivation | *this doc* |
 | `AmbienceLibraryRepository` / `AmbienceGenerationRepository` / `AmbienceManifestParser` | Soundscape asset catalog (bundled + generated) | *this doc* / [Network](network-layer.md) / [Audio](audio-pipeline.md) |
+| `BundleRepository` | Sound‑bundle ownership reads/writes (Room) | *this doc* |
+| `BillingRepository` | Play Billing: prices, purchase launch, entitlement sync | *this doc* |
 | `DocumentImportRepository` (+ `BaseDocumentRepository`, `Txt/Epub/Pdf/Docx` extractors) | Multi‑format text extraction | *this doc* |
 | `GptApiRepository` | OpenAI HTTP (NER, scene, cast, language, TTS) | [Network Layer](network-layer.md) |
 | `TtsRepository` | Android on‑device `TextToSpeech` | [Audio Pipeline](audio-pipeline.md) |
@@ -86,10 +88,25 @@ Persists analyzer‑produced `SceneDraft`s (byte spans + raw valence/arousal) as
 
 ### The soundscape engine repositories
 
-- **`AmbienceLibraryRepository`** — seeds the bundled **CC0** ambience catalog from `assets/ambience/manifest.json` on first run (`seedBundledAssetsIfEmpty`/`ensureSeeded`), inserting only CC0/public‑domain entries as global rows (`AmbienceAsset.project_id = null`), and resolves a bundled asset to a playable cached `File` (`resolveBundledFile`). The CC0 gate is enforced by `AmbienceManifestParser`.
+- **`AmbienceLibraryRepository`** — seeds the bundled ambience catalog from the per‑bundle manifests `assets/ambience/<bundle_id>/bundle.json` (`ensureSeeded`/`ensureBundlesSeeded`, serialized on a process‑wide `SEED_LOCK`): per bundle it upserts a `SoundBundle` row (prior ownership preserved; `FREE_BUILTIN` owned by default) and inserts the gate‑allowed entries as global rows (`AmbienceAsset.project_id = null`), idempotent by bundle version with a self‑healing purge when a present row's license no longer passes the gate (`isSeedCurrent`, JVM‑tested). **Each bundle seeds inside `database.runInTransaction`** — the read‑then‑REPLACE upsert must be atomic against concurrent ownership writers (billing's `setOwned` runs on the same 8‑thread pool), or a just‑granted purchase read stale would be silently reverted. The tier‑aware licensing gate is `AmbienceManifestParser.isShippableForTier` (CC0/PD in any tier; ElevenLabs‑generated only pre‑baked in `FREE_BUILTIN`). `resolveBundledFile` resolves an asset to a playable cached `File`.
 - **`AmbienceManifestParser`** (+ `AmbienceManifestEntry`) — pure, `Context`‑free JSON parser that partitions manifest entries into *shippable* (CC0/PD) vs *rejected*, and never silently returns empty (throws on malformed/missing manifest).
 - **`AmbienceGenerationRepository`** — BYO‑key ElevenLabs ambience generation (see [Network Layer](network-layer.md)): pure `buildPrompt(...)`/`shouldGenerate(...)` (dedup by `(effect_key, intensity_level)`), and an async `generateForAtmosphere(...)` that caches results as `GENERATED` `AmbienceAsset` rows.
 - **`SoundscapeInput`** — the immutable "placed input" record (`file`, `role`, `volume`, `[startUs,endUs]`, `looping`, `oneShotTimesUs`) that `AudioMixingRepository.mixSoundscape` consumes. See [Audio Pipeline](audio-pipeline.md).
+
+### `BillingRepository` + `BundleRepository` — sound‑pack entitlements (Play Billing)
+
+Sound bundles are one‑time **INAPP** products ("buy forever", no subscriptions). **No backend by design** (accepted plan decision): there is no server‑side receipt validation — entitlements are established client‑side by querying Google Play, and `SoundBundle.owned` in Room **is** the entitlement. Ownership state reaches the UI only as Room LiveData (`BundleRepository.getAllBundlesLive()` → `SoundBundleDao.getAllLive()`), never through billing callbacks: `BillingLaunchListener.onFlowLaunched` only means the Play purchase sheet opened, while the purchase *result* arrives via the static `PURCHASES_UPDATED` listener and lands as a Room ownership flip.
+
+- **Process‑wide client.** Google allows at most one `BillingClient` per process, so the client, connection flags, and pending‑action queue are `static`, guarded by `CLIENT_LOCK` (the `SEED_LOCK` precedent), and lazily built with the application context captured by the first constructed instance.
+- **Connect‑then‑run.** Every query funnels through `ensureConnected`: run immediately if connected, otherwise queue a `PendingAction` (action + error callback) and start one connection — never blocked or busy‑waited. `onBillingSetupFinished(OK)` drains the queue **re‑posted to the main thread** via the **lazy `mainHandler()`** — lazy on purpose: an eager static `new Handler(Looper.getMainLooper())` would crash plain‑JVM unit tests that load the class for `ownershipChanges` (android.jar's `Looper` is a stub off‑device). Failed setup **and** a mid‑connect `onBillingServiceDisconnected` both fail every queued action through its error callback — terminal, so the UI never waits forever on a stranded call.
+- **`refreshEntitlements(listener, authoritative)`** — the full `queryPurchasesAsync(INAPP)` sync: grant + acknowledge always, **revoke only when `authoritative`**. Automatic syncs (app start, store‑screen open) pass `false` — grant‑only — because Play's local purchase cache can momentarily lag a just‑completed purchase, and an authoritative reconcile against that stale snapshot would flip a bundle the user just paid for back to unowned. Only the user's explicit "Restore purchases" passes `true` (additionally revokes refunded skus). A failed query never touches ownership.
+- **`queryPrices(skus, listener)`** — sku → formatted localized price, caching each `ProductDetails` for a later `launchPurchase`; null/blank/duplicate skus are skipped and skus without one‑time offer details are simply absent from the map.
+- **`launchPurchase(activity, sku, listener)`** — **main‑thread‑only and never queued**: queueing would capture the `Activity` in a process‑lifetime static list (leak) and could pop the purchase sheet long after the user left the screen. If disconnected it fails fast with `SERVICE_DISCONNECTED` **and warms a reconnect** (`startConnectionIfNeeded`) so an immediate retry succeeds; without a prior `queryPrices` covering the sku it fails with `DEVELOPER_ERROR`. The `Activity` is used only for the synchronous launch call — never stored.
+- **`PURCHASES_UPDATED` (static)** — incremental results may only **grant**, never revoke; `PENDING` purchases are ignored (they return through this listener when they complete); `ITEM_ALREADY_OWNED` triggers a grant‑only heal re‑sync so the Buy button doesn't dead‑end when the local table lags Play. Acknowledgement is fire‑and‑forget bookkeeping (Play auto‑refunds unacknowledged purchases after 3 days), not an entitlement gate.
+- **`ownershipChanges(bundles, purchasedSkus, revokeMissing)`** — the pure, package‑visible, JVM‑tested diff: only rows with `tier == "IAP"` **and** a non‑empty `sku` participate — **`FREE_BUILTIN` rows are never billing‑touched in either direction** (their ownership belongs to seeding); without `revokeMissing` only grants are emitted.
+- **Ownership writes** run on `databaseWriteExecutor` via `SoundBundleDao.setOwned(bundleId, owned)` — a **targeted single‑column UPDATE**: a whole‑row `update(row)` on the 8‑thread pool would clobber columns a concurrent writer (seeding, another sync) changed since the `getAll()` snapshot.
+- **`BundleRepository`** — the thin ownership repository: `getAllBundlesLive()` (the store catalog + live ownership), `getOwnedBundlesSync()`/`getOwnedCatalogSync()` (background‑thread‑only reads for the soundscape resolver), and `setBundleOwned(bundleId, owned)` (the generic ownership hook — now the same targeted UPDATE; billing's own syncs live in `BillingRepository`).
+- The listener trio **`BillingPricesListener`/`BillingSyncListener`/`BillingLaunchListener`** (`data/listeners/`) may fire on the main thread **or** a billing worker thread — publish with `postValue`. Purchase tokens are never logged (product/bundle ids only).
 
 ### Multi‑format document ingestion
 
@@ -121,6 +138,7 @@ Persists analyzer‑produced `SceneDraft`s (byte spans + raw valence/arousal) as
 - `AudiobookRepository`/`BookSourceRepository`/`SceneRepository` → [Data Persistence](data-persistence.md).
 - `DocumentImportRepository` → `TextFileRepository` → `BookSourceRepository` + `AudiobookRepository` form the ingestion chain (driven by `TextChunkingViewModel`).
 - `GptApiRepository`/`AmbienceGenerationRepository` → [Network Layer](network-layer.md); `TtsRepository`/`AudioMixingRepository`/`AmbienceLibraryRepository`/`MediaStorageRepository` → [Audio Pipeline](audio-pipeline.md).
+- `BillingRepository`/`BundleRepository` → Google Play Billing + the `soundBundle` table ([Data Persistence](data-persistence.md)); the store screen lives in [Presentation Layer](presentation-layer.md), its ViewModel in [ViewModel Layer](viewmodel-layer.md).
 - All listeners live in `data/listeners/` — see [Concurrency & Async Model](concurrency-and-async.md).
 
 ## Gotchas & tech debt
@@ -130,6 +148,7 @@ Persists analyzer‑produced `SceneDraft`s (byte spans + raw valence/arousal) as
 - **Dead/experimental chunking code**: `chunkFileData`, `sanitiseChunk`, `sanitiseFileContents` are retained but superseded by `processText` + token‑budgeted `GetSanitisedChunks`.
 - **`AmbienceGenerationRepository` endpoints/pricing are a mid‑2026 snapshot** carrying a "re‑verify before shipping" note; bundled‑asset licenses are asserted, not independently verified.
 - **Soundscape mixing is "v1"** — mixer‑wide looping only, no per‑input crossfade/ducking/end‑time; see [Audio Pipeline](audio-pipeline.md).
+- **Billing invariants (violating any of these loses or corrupts purchases):** automatic entitlement syncs are **grant‑only** — only the user's explicit "Restore purchases" may revoke; ownership writes must stay the targeted `setOwned` UPDATE (a whole‑row `update(row)` clobbers concurrent writers); `launchPurchase` is main‑thread‑only and must never be queued; the main‑thread `Handler` must stay lazy so plain‑JVM tests can load `BillingRepository`; bundle seeding must stay inside `runInTransaction`.
 - `GptApiRepository`'s constructor still has leftover empty‑key scaffolding; `StopChunking()` flips a flag checked at run boundaries (an in‑flight read isn't interrupted).
 
 ## Related docs

@@ -1,5 +1,12 @@
 # Layered Soundscape — Multi-Source Scene Graph, Genre Bundles & Seamless Transitions
 
+> **SUPERSEDED (2026-07-02).** This proposal was consolidated — with all decisions
+> resolved and several mechanisms revised (single-track ambience bus, tier-aware
+> licensing gate) — into
+> [`2026-07-02-unified-extraction-and-layered-soundscape-final.md`](2026-07-02-unified-extraction-and-layered-soundscape-final.md),
+> which is what the `music` branch actually implements. Read that first; this document
+> remains as historical design rationale only.
+
 **Status:** design proposal / plan (basis for product-owner discussion — NOT yet approved to build)
 **Branch:** `music` · **DB:** currently `version = 8`
 **Date:** 2026-06-30

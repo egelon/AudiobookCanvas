@@ -53,6 +53,11 @@
         android:label="@string/menu_item_about"
         tools:layout="@layout/about_fragment" />
     <fragment
+        android:id="@+id/SoundBundlesFragment"
+        android:name="com.nimbusbg.audiobookcanvas.views.SoundBundlesFragment"
+        android:label="@string/sound_bundles_fragment_label"
+        tools:layout="@layout/sound_bundles_fragment" />
+    <fragment
         android:id="@+id/NewProjectFragment"
         android:name="com.nimbusbg.audiobookcanvas.views.NewProjectFragment"
         android:label="@string/new_project_fragment_label"

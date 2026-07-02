@@ -2,6 +2,8 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 
+import androidx.lifecycle.LiveData;
+
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SoundBundleDao;
@@ -22,8 +24,9 @@ import java.util.List;
  * because the only callers (e.g. {@link SoundscapeResolutionRepository}) are already on a
  * background thread.
  *
- * <p>{@link #setBundleOwned(String, boolean)} is the ownership hook Play Billing will call
- * in a later phase to flip a bundle owned/unowned on purchase or entitlement refresh.
+ * <p>Ownership WRITES from Play Billing live in {@code BillingRepository} (entitlement
+ * syncs + purchase grants); {@link #setBundleOwned(String, boolean)} remains the generic
+ * ownership hook for non-billing callers.
  */
 public class BundleRepository {
 
@@ -54,18 +57,24 @@ public class BundleRepository {
     }
 
     /**
-     * Flip a bundle's ownership flag on the DB write executor. Reads the {@link SoundBundle}
-     * keyed on {@code bundleId} and, if it exists, sets {@code owned = owned} and updates the
-     * row; a missing bundle id is a no-op. This is the hook Play Billing will call in a later
-     * phase (on purchase or entitlement refresh).
+     * Every {@link SoundBundle} row as observable {@link LiveData} — the store screen's
+     * catalog plus live ownership state (rows re-emit whenever billing flips {@code owned}).
+     * Room LiveData queries are main-thread-safe: Room runs them on its own query executor
+     * and posts results, so this is async by construction.
+     */
+    public LiveData<List<SoundBundle>> getAllBundlesLive() {
+        return soundBundleDao.getAllLive();
+    }
+
+    /**
+     * Flip a bundle's ownership flag on the DB write executor via the targeted
+     * single-column UPDATE (never a whole-row write — see {@link SoundBundleDao#setOwned},
+     * which documents the multi-thread-pool clobber this avoids); a missing bundle id is a
+     * no-op. Billing's own entitlement syncs live in {@code BillingRepository}; this
+     * remains the generic ownership hook.
      */
     public void setBundleOwned(String bundleId, boolean owned) {
-        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            SoundBundle row = soundBundleDao.getByBundleId(bundleId);
-            if (row != null) {
-                row.setOwned(owned);
-                soundBundleDao.update(row);
-            }
-        });
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(
+                () -> soundBundleDao.setOwned(bundleId, owned));
     }
 }

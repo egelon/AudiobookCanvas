@@ -129,3 +129,21 @@ consumes resolved `SceneLayer` rows), so this is **unblocked**: make `effect_key
 additive Room migration (schema churn) for a purely internal modeling win; fold it into the next
 schema-touching change (note `AmbienceAssetDao.findByEffectAndLevel` still queries `effect_key`
 for the per-project GENERATED-asset path).
+
+### Play Billing hardening (Phase-6 deferrals)
+The Phase-6 store ships the plan-accepted minimum: client-side entitlements, no backend.
+Deliberately deferred:
+- **Server-side purchase verification / Play Developer API:** the plan explicitly chose
+  "no backend," so entitlements come from `BillingClient.queryPurchasesAsync` on-device.
+  Good enough for sound packs; revisit only if a backend appears for other reasons (then
+  verify tokens server-side and set `obfuscatedAccountId` on the flow params).
+- **Purchase-flow result surfacing:** a user-canceled or failed purchase is only logged;
+  the store UI shows state via Room ownership flips (a cancel simply leaves the bundle
+  unowned). If support tickets ever ask "I paid but nothing happened," surface
+  `PurchasesUpdated` error codes as a user-visible message instead.
+- **Price/locale refresh:** `ProductDetails` are cached per-process; a locale/currency
+  change mid-session shows the old formatted price until the store screen re-queries.
+- **Play Console prerequisite (user-side):** IAP bundles only light up once real one-time
+  products exist in Play Console and their product ids are stamped into the bundle's
+  `bundle.json` `sku` field (and the release is signed/uploaded to a testing track —
+  billing does not work on debug sideloads without a license-tester account).

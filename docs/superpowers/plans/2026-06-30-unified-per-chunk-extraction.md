@@ -1,5 +1,10 @@
 # Unified per-chunk extraction (one call: book metadata + cast + scenes + NER)
 
+> **SUPERSEDED (2026-07-02).** Consolidated — decisions resolved — into
+> [`2026-07-02-unified-extraction-and-layered-soundscape-final.md`](2026-07-02-unified-extraction-and-layered-soundscape-final.md)
+> and implemented on the `music` branch (commits `447a476`, `0ee71d5`). This document
+> remains as historical design rationale only.
+
 **Branch:** `music`
 **Status:** Proposed (not yet implemented)
 **Relates to:** `2026-06-30-layered-soundscape-scene-graph.md` (consumes the scenes this

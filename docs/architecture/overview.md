@@ -109,23 +109,23 @@ flowchart LR
     TP -->|actionProcessedTextBlockSelected| CL["CharacterLinesFragment"]
 ```
 
-`SettingsFragment` and `AboutFragment` are reachable via the options menu. Details in [Presentation Layer](presentation-layer.md).
+`SoundBundlesFragment` (the sound‑pack store), `SettingsFragment`, and `AboutFragment` are reachable via the options menu. Details in [Presentation Layer](presentation-layer.md).
 
 ### Package map (`app/src/main/java/com/nimbusbg/audiobookcanvas/`)
 
 | Package | Contents | Deep dive |
 |---------|----------|-----------|
 | *(root)* | `MyAudiobookCanvasApplication` (empty `Application`) | [Build & Tooling](build-and-tooling.md) |
-| `views/` | `MainActivity`, all Fragments, `ProjectAdapter`, `TextBlockAdapter`, `CharactersAdapter`, `ConfirmationDialogFragment` | [Presentation Layer](presentation-layer.md) |
+| `views/` | `MainActivity`, all Fragments, `ProjectAdapter`, `TextBlockAdapter`, `CharactersAdapter`, `SoundBundlesAdapter`, `ConfirmationDialogFragment` | [Presentation Layer](presentation-layer.md) |
 | `services/` | `ProcessingService` (foreground) + `ProcessingController` (stop bridge) | [Presentation Layer](presentation-layer.md) / [Concurrency](concurrency-and-async.md) |
 | `ui_state/` | `CharacterLinesViewState` (legacy holder, unused) | [Presentation Layer](presentation-layer.md) |
 | `feature_project/` | empty — reserved for a future feature module | — |
-| `viewmodels/` | 6 `AndroidViewModel`s | [ViewModel Layer](viewmodel-layer.md) |
+| `viewmodels/` | 7 `AndroidViewModel`s | [ViewModel Layer](viewmodel-layer.md) |
 | `viewmodelfactories/` | 5 `ViewModelProvider.Factory`s | [ViewModel Layer](viewmodel-layer.md) |
-| `data/repository/` | DB façade, chunking, document import + extractors, source store, scene/soundscape repos, OpenAI/TTS/mixing/storage, `Converters` | [Repository Layer](repository-layer.md) |
+| `data/repository/` | DB façade, chunking, document import + extractors, source store, scene/soundscape repos, billing/bundle entitlements, OpenAI/TTS/mixing/storage, `Converters` | [Repository Layer](repository-layer.md) |
 | `data/local/` | Room DB (v8), `entities/` (14), `relations/`, `dao/` | [Data Persistence](data-persistence.md) |
 | `data/network/` | Gson POJOs for OpenAI/ElevenLabs requests/responses + strict JSON‑Schema response formats | [Network Layer](network-layer.md) |
-| `data/listeners/` | 15 callback interfaces bridging executors/OkHttp to ViewModels | [Concurrency & Async Model](concurrency-and-async.md) |
+| `data/listeners/` | 18 callback interfaces bridging executors/OkHttp/billing to ViewModels | [Concurrency & Async Model](concurrency-and-async.md) |
 | `data/singletons/` | `OkHttpSingleton`, `TtsSingleton` | [Concurrency & Async Model](concurrency-and-async.md) |
 | `util/` | Pure helpers: byte offsets, mood vocab, cast reconciler, alias matcher, backoff, preference readers | [Repository Layer](repository-layer.md) |
 
