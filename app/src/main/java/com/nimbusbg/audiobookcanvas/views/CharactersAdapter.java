@@ -71,7 +71,29 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
         Context context = holder.itemView.getContext();
 
         holder.name.setText(character.getName());
-        holder.gender.setText(character.getGender());
+
+        // gender · age · role · prominence, skipping the schema's "nothing known"
+        // placeholder values so the line only says things the LLM actually concluded.
+        List<String> details = new ArrayList<>();
+        addDetail(details, character.getGender(), "unknown");
+        addDetail(details, character.getAge(), "unknown");
+        addDetail(details, character.getRole(), "other");
+        addDetail(details, character.getProminence(), null);
+        holder.details.setText(android.text.TextUtils.join(" · ", details));
+        holder.details.setVisibility(details.isEmpty() ? View.GONE : View.VISIBLE);
+
+        holder.stats.setText(context.getString(R.string.character_stats_format,
+                row.sceneCount, row.lineCount));
+
+        if (row.povSceneCount > 0)
+        {
+            holder.pov.setText(context.getString(R.string.character_pov_badge, row.povSceneCount));
+            holder.pov.setVisibility(View.VISIBLE);
+        }
+        else
+        {
+            holder.pov.setVisibility(View.GONE);
+        }
 
         if (row.aliases.isEmpty())
         {
@@ -101,6 +123,21 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
                 card.setStrokeWidth(Math.round(density));
             }
         }
+    }
+
+    /** Append a trimmed value unless it is empty or the field's "nothing known" placeholder. */
+    private static void addDetail(List<String> details, String value, String placeholder)
+    {
+        if (value == null)
+        {
+            return;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty() || trimmed.equalsIgnoreCase(placeholder))
+        {
+            return;
+        }
+        details.add(trimmed);
     }
 
     @Override
@@ -161,7 +198,9 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
     class CharacterHolder extends RecyclerView.ViewHolder
     {
         private final TextView name;
-        private final TextView gender;
+        private final TextView details;
+        private final TextView stats;
+        private final TextView pov;
         private final TextView aliases;
         private final ImageView check;
 
@@ -169,7 +208,9 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
         {
             super(itemView);
             name = itemView.findViewById(R.id.character_item_name);
-            gender = itemView.findViewById(R.id.character_item_gender);
+            details = itemView.findViewById(R.id.character_item_details);
+            stats = itemView.findViewById(R.id.character_item_stats);
+            pov = itemView.findViewById(R.id.character_item_pov);
             aliases = itemView.findViewById(R.id.character_item_aliases);
             check = itemView.findViewById(R.id.character_item_check);
 

@@ -41,7 +41,12 @@ public interface ProjectWithMetadataDao
     @Transaction
     @Query("Select * FROM audiobookProject WHERE id = :id")
     LiveData<ProjectWithMetadata> getProjectWithMetadataById(int id);
-    
+
+    /** Synchronous variant for callers already on a background executor (scene audio jobs). */
+    @Transaction
+    @Query("Select * FROM audiobookProject WHERE id = :id")
+    ProjectWithMetadata getProjectWithMetadataByIdSync(int id);
+
     @Transaction
     @Query("Select * FROM audiobookProject ORDER BY id DESC")
     LiveData<List<ProjectWithMetadata>> getAllProjectWithMetadata();
@@ -65,6 +70,9 @@ public interface ProjectWithMetadataDao
     
     @Query("UPDATE audiobookData SET book_language = :languageISOCode WHERE project_id =:project_id")
     void updateProjectLanguageById(int project_id, String languageISOCode);
+
+    @Query("UPDATE audiobookData SET narration_pov = :pov WHERE project_id =:project_id")
+    void updateNarrationPovByProjectId(int project_id, String pov);
     
     
     @Transaction

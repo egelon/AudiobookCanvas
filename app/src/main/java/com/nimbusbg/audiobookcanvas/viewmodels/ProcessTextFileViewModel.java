@@ -26,16 +26,20 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.data.analysis.LlmSceneAnalyzer;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.GptCompletion;
+import com.nimbusbg.audiobookcanvas.data.network.SceneDraft;
 import com.nimbusbg.audiobookcanvas.data.analysis.ChunkExtractionParser;
 import com.nimbusbg.audiobookcanvas.data.local.entities.ProjectProcessingState;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.BookSourceRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.ProcessingStateRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
+import com.nimbusbg.audiobookcanvas.util.GenerationPreferences;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundscapeResolutionRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
@@ -54,7 +58,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -112,6 +115,12 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // exceeds this we keep only the most-recent tail (see applyBookProfile).
     private static final int MAX_GENRE_REASONING_CHARS = 4000;
 
+    // In-memory mirror of the book-level narration POV (first_person/third_person/mixed).
+    // Deliberately NOT part of ProjectProcessingState: AudiobookData.narration_pov is its
+    // durable home, and after a process death the mirror simply refills from the next
+    // chunk's book_profile. Folded in applyBookProfile; written through only on change.
+    private String narrationPov = null;
+
     // Stable handler instance so the notification's Stop action can stop this driver
     // (registered with ProcessingController on start, cleared on teardown).
     private final Runnable stopHandler = this::stopCharacterRequests;
@@ -144,14 +153,13 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // (distinct same-gender characters get distinct voices) instead of all picking the first.
     private final AtomicInteger openAiVoiceSeq = new AtomicInteger(0);
 
-    // --- New progress / ETA / feed / halt LiveData ---
+    // --- New progress / ETA / halt LiveData ---
     private final MutableLiveData<int[]> progress = new MutableLiveData<>();
     private final MutableLiveData<Long> etaMillis = new MutableLiveData<>();
-    private final MutableLiveData<List<CastChangeEvent>> castFeed = new MutableLiveData<>();
     private final MutableLiveData<Integer> halted = new MutableLiveData<>();
     private final MutableLiveData<Integer> currentlyProcessing = new MutableLiveData<>();
-    // Internal newest-first ring (capped at 20); a copy is posted on every change.
-    private final LinkedList<CastChangeEvent> castFeedBuffer = new LinkedList<>();
+    // Scene list for the review UI (Phase 3 scene flip); lazily bound to the DAO LiveData.
+    private LiveData<List<Scene>> scenes;
 
     public TextToSpeech tts;
 
@@ -289,10 +297,27 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         return etaMillis;
     }
 
-    /** Newest-first cast-change feed, capped at 20 entries. */
-    public LiveData<List<CastChangeEvent>> getCastFeed()
+    /**
+     * The project's scenes ordered by {@code start_offset} — the rows of the Phase-3 review
+     * list. Readiness is NOT part of this stream; the fragment derives it by combining this
+     * with {@link #getTextBlocksWithData()} via {@code SceneReadiness.readySceneIds}.
+     */
+    public LiveData<List<Scene>> getScenes()
     {
-        return castFeed;
+        if (scenes == null)
+        {
+            scenes = sceneRepository.getScenesLive(projectId);
+        }
+        return scenes;
+    }
+
+    /**
+     * Per-scene 0..1 progress of jobs actively running on the shared audio chain —
+     * drives the per-row determinate progress bar in the scene list.
+     */
+    public LiveData<java.util.Map<Integer, Double>> getGeneratingSceneProgress()
+    {
+        return SceneAudioOrchestrator.getInstance(getApplication()).getSceneProgress();
     }
 
     /** Index of the chunk that halted after exhausting retries, else null. */
@@ -354,6 +379,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         genreLabel = null;
         genreConfidence = 0;
         genreReasoning = "";
+        narrationPov = null;
         halted.postValue(null);
         etaMillis.postValue(null);
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
@@ -412,14 +438,18 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         if (i >= blocks.size())
         {
-            // All chunks done. Extraction is finished and every scene's sound_cues are
-            // persisted, so bind them to owned-bundle assets now (deferred soundscape
-            // resolution).
+            // All chunks done. Run the FINAL scene-tiling pass over the whole book,
+            // [0, byte_length) — mid-run passes only tiled up to the processed frontier —
+            // and only then bind every scene's persisted sound_cues to owned-bundle assets
+            // (deferred soundscape resolution). The resolution is chained AFTER the tiling
+            // on the write executor so layers bind to the final tiled scene set. Safe here:
+            // the last chunk's scene persist completed before this path runs (chunk
+            // advancement is driven from persistScenesAndCarry's completion).
             progress.postValue(new int[]{totalChunks, totalChunks});
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
-            resolveProjectSoundscape();
+            sceneRepository.tileProjectToSourceLength(projectId, this::resolveProjectSoundscape);
             stopProcessingService();
             return;
         }
@@ -518,7 +548,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                         // succeeds (in persistExtraction's onInsert), not here — otherwise a
                         // retried chunk (NER failed once) would fold on every attempt and,
                         // because the prompt EXTENDs the running reasoning, compound it.
-                        persistExtraction(blocks, i, block, parsed, tag);
+                        persistExtraction(blocks, i, block, blockText, parsed, tag);
                     }
 
                     @Override
@@ -534,13 +564,16 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     /**
      * Ordered persist fan-out for one unified-extraction result (parse-partial: cast and
      * scenes are best-effort, NER is essential and was already validated by the caller).
-     * Sequence: apply cast (if present) &rarr; persist NER &rarr; persist scenes + advance
-     * the carried-over open scene &rarr; save carry-state &rarr; advance via
-     * {@link #onChunkPersisted}. A small {@code afterCast} continuation lets the "cast
-     * present" and "cast absent" paths converge on the same NER&rarr;scenes tail.
+     * Sequence: apply cast (if present) &rarr; persist NER (span-anchored against
+     * {@code blockText}) &rarr; persist scenes + tile + advance the carried-over open scene
+     * &rarr; save carry-state &rarr; advance via {@link #onChunkPersisted} (run as
+     * {@link #persistScenesAndCarry}'s continuation so the next chunk never races the scene
+     * writes). A small {@code afterCast} continuation lets the "cast present" and "cast
+     * absent" paths converge on the same NER&rarr;scenes tail.
      */
     private void persistExtraction(final List<TextBlock> blocks, final int i, final TextBlock block,
-                                   final ChunkExtractionParser.Parsed parsed, final String tag)
+                                   final String blockText, final ChunkExtractionParser.Parsed parsed,
+                                   final String tag)
     {
         // Continuation after cast is (or isn't) applied: persist NER, then scenes + carry
         // state, then advance the chunk.
@@ -564,19 +597,21 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             }
 
             // Persist with allowMint=false (cast minting is the extractor's job now).
-            databaseRepository.persistNerResult(projectId, block.getId(), completion,
+            // blockStartOffset + blockText let the persist span-anchor every line to the
+            // BookSource via LineSpanMapper (blockText IS the exact text the model saw).
+            databaseRepository.persistNerResult(projectId, block.getId(),
+                    block.getStartOffset(), blockText, completion,
                     voiceNameProvider, false, new InsertedMultipleItemsListener()
             {
                 @Override
                 public void onInsert(List<Long> itemIds)
                 {
                     if (stopped) { return; }
-                    // Fold book_profile into the genre mirror only now that NER succeeded,
-                    // so the mirror advances exactly once per successful chunk (symmetric
-                    // with openScene, which also advances only on success).
+                    // Fold book_profile into the genre/POV mirrors only now that NER
+                    // succeeded, so they advance exactly once per successful chunk
+                    // (symmetric with openScene, which also advances only on success).
                     applyBookProfile(parsed.getBookProfile());
-                    persistScenesAndCarry(parsed, i);
-                    onChunkPersisted(blocks, i, block);
+                    persistScenesAndCarry(parsed, i, () -> onChunkPersisted(blocks, i, block));
                 }
             });
         };
@@ -595,7 +630,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             public void onCastApplied(List<CastChangeEvent> events)
             {
                 if (stopped) { return; }
-                pushCastEvents(events);
+                // The cast-change feed UI was removed (Phase 3); the events remain the
+                // listener's contract but nothing displays them anymore.
                 afterCast.run();
             }
 
@@ -631,34 +667,88 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             genreReasoning = r.length() > MAX_GENRE_REASONING_CHARS
                     ? r.substring(r.length() - MAX_GENRE_REASONING_CHARS) : r;
         }
+        // Narration POV mirrors the genre pattern: overwrite only when the model gave a
+        // value, and write through to its durable home (AudiobookData.narration_pov) only
+        // when the folded value actually CHANGES — not on every chunk.
+        String pov = bp.getNarrationPov();
+        if (pov != null)
+        {
+            if (!pov.equals(narrationPov))
+            {
+                databaseRepository.storeNarrationPovByProjectId(projectId, pov);
+            }
+            narrationPov = pov;
+        }
     }
 
     /**
-     * Persist the chunk's scenes and advance the carried-over open scene, then write the
-     * carry-forward state through to the DB. Adapts the deleted {@code persistLlmScenes}
-     * body: scene byte offsets were already mapped to absolute by
-     * {@link ChunkExtractionParser#parse}, so here we only run {@link LlmSceneAnalyzer#carryForward}
-     * to merge across the chunk boundary. Best-effort — a scene failure is swallowed and the
-     * chunk still advances. {@link #openScene} advances ONLY here (chunk succeeded), so a
-     * chunk retry re-uses the same carried-over open scene.
+     * Persist the chunk's scenes, tile them up to the processed frontier, and advance the
+     * carried-over open scene, then write the carry-forward state through to the DB and run
+     * {@code done}. Adapts the deleted {@code persistLlmScenes} body: scene byte offsets were
+     * already mapped to absolute by {@link ChunkExtractionParser#parse}, so here we only run
+     * {@link LlmSceneAnalyzer#carryForward} to merge across the chunk boundary. Best-effort —
+     * a scene failure is swallowed and the chunk still advances. {@link #openScene} advances
+     * ONLY here (chunk succeeded), so a chunk retry re-uses the same carried-over open scene.
+     *
+     * <p><b>Threading.</b> When scenes are persisted, the mid-run tiling pass runs inside
+     * {@code persistScenes}' listener — i.e. on the SAME databaseWriteExecutor task as the
+     * insert (the executor is a multi-thread pool, so a separately submitted task COULD race
+     * the insert; the listener cannot). {@code done} (chunk advancement) also runs there, so
+     * the next chunk — and the end-of-extraction tiling — is strictly ordered after this
+     * chunk's scene writes. Without scenes to persist, everything runs inline.
      */
-    private void persistScenesAndCarry(ChunkExtractionParser.Parsed parsed, int chunkIndex)
+    private void persistScenesAndCarry(ChunkExtractionParser.Parsed parsed, int chunkIndex,
+                                       Runnable done)
     {
+        boolean persisting = false;
         try
         {
             LlmSceneAnalyzer.CarryResult cr =
                     LlmSceneAnalyzer.carryForward(openScene, parsed.getScenes());
+            openScene = cr.openScene; // advance carry-forward only on a successful chunk
             if (bookSourceId >= 0 && cr.toPersist != null && !cr.toPersist.isEmpty())
             {
-                sceneRepository.persistScenes(projectId, bookSourceId, cr.toPersist, "llm", null);
+                // Tiling frontier: the furthest byte any just-persisted draft reaches. Chunks
+                // are processed sequentially, so this is >= every previously persisted scene
+                // end — satisfying tileScenesSync's frontier precondition. The still-open
+                // carried scene is NOT persisted yet, so it never caps the frontier.
+                long frontier = 0;
+                for (SceneDraft d : cr.toPersist)
+                {
+                    if (d.getEndOffset() > frontier) { frontier = d.getEndOffset(); }
+                }
+                final long frontierEnd = frontier;
+                sceneRepository.persistScenes(projectId, bookSourceId, cr.toPersist, "llm",
+                        insertedIds ->
+                {
+                    try
+                    {
+                        sceneRepository.tileScenesSync(projectId, frontierEnd);
+                    }
+                    catch (Exception e)
+                    {
+                        Log.d("ProcessTextFileViewModel", "scene tiling skipped: " + e.getMessage());
+                    }
+                    autoEnqueueSceneAudio();
+                    saveCarryState(chunkIndex);
+                    if (done != null) { done.run(); }
+                });
+                // Set only AFTER the enqueue succeeded: if persistScenes threw, the catch
+                // below falls through to the inline advance instead of stalling the chunk.
+                persisting = true;
             }
-            openScene = cr.openScene; // advance carry-forward only on a successful chunk
         }
         catch (Exception e)
         {
             Log.d("ProcessTextFileViewModel", "scene persist skipped: " + e.getMessage());
         }
-        saveCarryState(chunkIndex);
+        if (!persisting)
+        {
+            // No drafts persisted this chunk — skip the tiling call (nothing new to tile)
+            // and advance inline.
+            saveCarryState(chunkIndex);
+            if (done != null) { done.run(); }
+        }
     }
 
     /**
@@ -674,6 +764,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         o.addProperty("genre", genreLabel);
         o.addProperty("genre_confidence", genreConfidence);
         o.addProperty("genre_reasoning", genreReasoning);
+        // Carried so the model sees its own prior POV determination and keeps per-scene
+        // pov_character attributions consistent across chunks (context only — never
+        // drives voice directly).
+        o.addProperty("narration_pov", narrationPov);
         return o.toString();
     }
 
@@ -708,6 +802,26 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private void resolveProjectSoundscape()
     {
         soundscapeResolutionRepository.resolveProjectSoundscapeAsync(projectId);
+        // With everything tiled and (asynchronously) resolved, sweep the whole book
+        // for scenes still missing a page — catches any that raced mid-run enqueues.
+        autoEnqueueSceneAudio();
+    }
+
+    /**
+     * Auto-generate audio (Phase 4): when the setting is ON, queue every READY scene
+     * on the shared per-scene job chain ({@code force=false} — already-baked pages are
+     * skipped, duplicate enqueues dropped). Called on the write executor after each
+     * chunk's scene persist + tiling, and once more at end-of-extraction. Scenes baked
+     * mid-run may resolve their ambience via the orchestrator's self-heal pass before
+     * the end-of-extraction resolution has run.
+     */
+    private void autoEnqueueSceneAudio()
+    {
+        if (!GenerationPreferences.isAutoGenerateAudio(getApplication()))
+        {
+            return;
+        }
+        SceneAudioOrchestrator.getInstance(getApplication()).enqueueReadyScenes(projectId);
     }
 
     private void onChunkPersisted(final List<TextBlock> blocks, final int i, final TextBlock block)
@@ -764,24 +878,6 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         else
         {
             etaMillis.postValue(null);
-        }
-    }
-
-    private void pushCastEvents(List<CastChangeEvent> events)
-    {
-        if (events == null || events.isEmpty()) { return; }
-        synchronized (castFeedBuffer)
-        {
-            for (CastChangeEvent e : events)
-            {
-                if (e == null) { continue; }
-                castFeedBuffer.addFirst(e); // newest-first
-                while (castFeedBuffer.size() > 20)
-                {
-                    castFeedBuffer.removeLast();
-                }
-            }
-            castFeed.postValue(new ArrayList<>(castFeedBuffer));
         }
     }
 

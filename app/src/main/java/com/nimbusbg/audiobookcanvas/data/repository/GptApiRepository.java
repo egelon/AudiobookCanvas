@@ -20,7 +20,9 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.network.GptResponseFormat;
 import com.nimbusbg.audiobookcanvas.data.network.GptTextToSpeechRequest;
 import com.nimbusbg.audiobookcanvas.data.network.SceneDetectionResponseSchema;
+import com.nimbusbg.audiobookcanvas.data.network.SceneTranslationResponseSchema;
 import com.nimbusbg.audiobookcanvas.data.network.TextLanguageResponseSchema;
+import com.nimbusbg.audiobookcanvas.data.network.TranslationLine;
 import com.nimbusbg.audiobookcanvas.data.singletons.OkHttpSingleton;
 
 import java.io.IOException;
@@ -304,7 +306,9 @@ public class GptApiRepository
                 "Give a 'genre_confidence' in [0,1]. Maintain a CONCISE running 'genre_reasoning' (carried over below) - a few " +
                 "sentences that you REFINE as you see more of the book, folding in new observations and dropping ones that no longer " +
                 "hold, rather than endlessly appending to an ever-growing text; you may be less sure of the genre early on, so keep " +
-                "refining it as more of the book is seen.\n" +
+                "refining it as more of the book is seen. Also give 'narration_pov': 'first_person' when the book is narrated by a " +
+                "character inside the story, 'third_person' when an outside narrator tells it, or 'mixed' when the book alternates " +
+                "point of view; refine it across chunks like the genre.\n" +
                 "[cast] Return the FULL reconciled cast as a list of distinct people. For each give 'canonical_name' (the fullest/most " +
                 "formal form seen so far), 'aliases' (every surface form/name that refers to this person), 'gender' (male, female or " +
                 "unknown), 'age' (child, young, adult, old or unknown), 'role' (protagonist, antagonist, deuteragonist, mentor, " +
@@ -313,20 +317,33 @@ public class GptApiRepository
                 "'canonical_name' or 'aliases'). Merge names that denote the SAME individual; NEVER merge two DISTINCT people who merely " +
                 "share a surname or title. Never include the Narrator.\n" +
                 "[scene_breakdown] Split the CURRENT chunk into ordered, non-overlapping scenes that together cover every input line. " +
+                "Segment FINELY: cut wherever the location, time, participants, activity or emotional beat shifts - even within one " +
+                "conversation when its mood turns (e.g. banter souring into a threat). A scene is a single sustained atmosphere, not a " +
+                "whole chapter; when unsure whether a shift is big enough, prefer to split. A chunk should normally yield several " +
+                "scenes - return a single scene only when the chunk is genuinely uniform in setting and mood from start to end. " +
                 "Number the current-chunk lines starting at 0 for the FIRST current-chunk line (do NOT count the previous chunk). " +
                 "Each scene has 'start_line' and 'end_line' (0-based, INCLUSIVE, within the current chunk; a one-line scene has " +
                 "start_line == end_line), 'valence' (a number in [-1,1]), 'arousal' (a number in [0,1]), 'description' (a short " +
                 "setting/mood phrase), 'participants' (canonical character names present; may be empty), 'continues_open' (true ONLY on " +
                 "the FIRST scene and only when it directly continues the carried-over open scene; false otherwise), 'open_at_end' (true " +
-                "ONLY on the LAST scene and only when it clearly continues past the end of this chunk; false otherwise) and 'sound_cues'. " +
+                "ONLY on the LAST scene and only when it clearly continues past the end of this chunk; false otherwise), " +
+                "'pov_character' (the canonical cast name whose first-person perspective narrates this scene - internal monologue " +
+                "counts; it MUST be a name from the cast list; use an empty string for a scene narrated in third person; dual-POV " +
+                "books typically alternate the POV character per scene or chapter) and 'sound_cues'. " +
                 "Each sound cue has a 'key' (the sound to play), a 'role' (bed or oneshot), an 'intensity', a 'prominence', a " +
                 "'density_per_min' and a 'distance' (far, mid or near). Every sound cue 'key' MUST be chosen ONLY from the allowed " +
                 "vocabulary listed at the end of these instructions - never invent a key outside that list.\n" +
                 "[ner_block] Produce line-by-line speaker attribution for the CURRENT chunk, exactly one entry per current-chunk line, " +
                 "in order. Each entry has 'line' (the input line copied verbatim), 'character', 'surface_form', 'canonical_name', " +
-                "'is_new_entity' and 'confidence' (a number in [0,1]). Narration lines are spoken by 'Narrator'; dialogue lines are " +
+                "'is_new_entity', 'confidence' (a number in [0,1]) and 'emotion'. Narration lines are spoken by 'Narrator'; dialogue lines are " +
                 "spoken by some other character - map each speaker to the cast/roster and do NOT invent new speakers beyond the cast you " +
-                "returned. When a dialogue speaker cannot be determined, use 'Unknown' (never the Narrator).\n" +
+                "returned. When a dialogue speaker cannot be determined, use 'Unknown' (never the Narrator). " +
+                "'emotion' is a voice-acting direction for how the line should be PERFORMED: for a DIALOGUE line, give a short phrase " +
+                "(at most ~10 words) describing the speaker's emotional state and delivery in that moment of the scene - emotion, pacing, " +
+                "tone, volume (e.g. 'restrained sadness, slower pace, fragile tone', 'barely contained fury, clipped and loud', " +
+                "'playful teasing, light and quick', 'whispered urgency'). Derive it from the scene context and the surrounding narration, " +
+                "not just the line's own words. For NARRATION lines 'emotion' MUST be an empty string - the Narrator's delivery is never " +
+                "directed. Use an empty string too for dialogue that is genuinely neutral.\n" +
                 "Allowed sound_cues keys: " + SemanticVocabulary.KEYS_CSV;
 
         List<GptChatMessage> messages = new ArrayList<>();
@@ -360,9 +377,87 @@ public class GptApiRepository
         enqueueCompletion(requestBody, "tag: " + tag + " (extract)", listener);
     }
 
+    // Per-scene translation (Phase 6, Amendment D): ONE gpt-5.4 call translates ONE scene's lines
+    // into the target language, with a per-project glossary carried scene-to-scene for name/term
+    // consistency. Input = ordered {id, speaker, text} lines + book context + scene description +
+    // current glossary; strict output = SceneTranslationResponseSchema ({translations:[{id,text}],
+    // glossary_additions:[{source,rendering}]}). The caller (SceneTranslationParser upstream)
+    // enforces the all-or-nothing per-scene contract: response ids must exactly match input ids.
+    public void translateScene(String targetLangIso, String bookContext, String sceneDescription,
+                               String glossaryJson, List<TranslationLine> lines, ApiResponseListener listener)
+    {
+        GptChatRequest requestBody = new GptChatRequest();
+        requestBody.setModel("gpt-5.4");
+        requestBody.setResponse_format(new GptResponseFormat(new SceneTranslationResponseSchema().getSchema()));
+
+        String translationPrompt =
+                "You are a literary translator. You translate ONE scene of a novel, line by line, into the " +
+                "target language given below as an ISO code (e.g. bg_BG is Bulgarian, fr_FR is French). " +
+                "Produce a high-quality LITERARY translation suitable to be read aloud: natural, expressive " +
+                "prose in the target language, not a word-for-word gloss. " +
+                "The input lines are a JSON array of {id, speaker, text} objects, in story order. " +
+                "PRESERVE the line boundaries: return EXACTLY one translation per input id - never merge, " +
+                "split, drop or add lines, and never invent ids. " +
+                "Translate ONLY each line's 'text'; do NOT translate the 'speaker' labels - they are " +
+                "metadata, not part of the prose. " +
+                "Keep character names and recurring terms CONSISTENT using the [Glossary] below: each entry " +
+                "maps a source-language name/term to its established rendering in the target language - " +
+                "always reuse the established rendering. When you FIRST encounter a name or recurring term " +
+                "that is not in the glossary, transliterate/render it naturally for the target language and " +
+                "REPORT that new source-to-rendering pair in 'glossary_additions' so later scenes reuse it; " +
+                "leave 'glossary_additions' empty when you introduce none. " +
+                "Dialogue punctuation must follow the target language's conventions. " +
+                "Your response is a single well-formed JSON object with a 'translations' array (one " +
+                "{id, text} object per input id, where 'id' echoes the input line's id and 'text' is its " +
+                "translation) and a 'glossary_additions' array (of {source, rendering} objects).";
+
+        List<GptChatMessage> messages = new ArrayList<>();
+        messages.add(new GptChatMessage("system", translationPrompt));
+
+        String userPrompt = "[Target language]\n" + targetLangIso + "\n\n";
+        // Book context (title/author/genre one-liner); omitted entirely when blank.
+        if (bookContext != null && !bookContext.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Book context]\n").concat(bookContext).concat("\n\n");
+        }
+        // Scene description; omitted entirely when blank.
+        if (sceneDescription != null && !sceneDescription.trim().isEmpty())
+        {
+            userPrompt = userPrompt.concat("[Scene description]\n").concat(sceneDescription).concat("\n\n");
+        }
+        userPrompt = userPrompt.concat("[Glossary]\n")
+                .concat((glossaryJson == null || glossaryJson.trim().isEmpty()) ? "(none yet)" : glossaryJson)
+                .concat("\n\n");
+        userPrompt = userPrompt.concat("[Lines]\n").concat(new Gson().toJson(lines)).concat("\n[Output]");
+        messages.add(new GptChatMessage("user", userPrompt));
+
+        requestBody.setMessages(messages);
+        requestBody.setReasoning_effort("low");
+        // Generous cap: translated prose runs about the size of the input scene; capacity is cheap
+        // and this prevents truncated JSON (finish_reason=length) on long scenes.
+        requestBody.setMax_completion_tokens(32000);
+
+        enqueueCompletion(requestBody, "tag: translate scene -> " + targetLangIso, listener);
+    }
+
     public void getSpeech(String input, String voice, String tag, ApiResponseListener responseListener)
     {
+        getSpeech(input, voice, null, tag, responseListener);
+    }
+
+    /**
+     * Speech synthesis with an optional performance direction. {@code instructions} carries a
+     * short voice-acting direction (emotion, pacing, tone — the per-line 'emotion' the NER pass
+     * emits for dialogue); blank/null means no direction and the field is omitted from the
+     * request. Requires gpt-4o-mini-tts (tts-1/tts-1-hd reject 'instructions').
+     */
+    public void getSpeech(String input, String voice, String instructions, String tag, ApiResponseListener responseListener)
+    {
         GptTextToSpeechRequest requestBody = new GptTextToSpeechRequest("gpt-4o-mini-tts", input, voice, "mp3");
+        if (instructions != null && !instructions.trim().isEmpty())
+        {
+            requestBody.setInstructions(instructions.trim());
+        }
         Log.d("GptApiRepository", "tag: " + tag + "\nrequestBody:\n" + requestBody.toString());
         Gson gson = new Gson();
         enqueueRequest(openaiSpeechEndpoint, gson.toJson(requestBody), responseListener);

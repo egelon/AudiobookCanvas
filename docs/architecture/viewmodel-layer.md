@@ -6,7 +6,7 @@ Each non‑trivial screen has an `AndroidViewModel` that owns the repositories i
 
 - Hold and coordinate repositories; expose screen state as `LiveData`/`MutableLiveData`.
 - Parse OpenAI responses (Gson) into entities and persist them.
-- Sequence multi‑step flows (extract → language → chunk → write source; cast → NER → scene per block; record → stitch → soundscape → publish).
+- Sequence multi‑step flows (extract → language → chunk → write source; cast → NER → scene per block; record → render ambience → bake → publish).
 - Bridge repository listener callbacks into observable state via `postValue`.
 - Drive (and survive) the long processing pass via the foreground `ProcessingService`.
 
@@ -17,10 +17,11 @@ Each non‑trivial screen has an `AndroidViewModel` that owns the repositories i
 | `ProjectWithMetadataViewModel` | `ProjectListFragment`, `ProjectSetupFragment` (nav‑graph) **and** `NewProjectFragment` (fragment) | mixed | none | `Application` only |
 | `TextChunkingViewModel` | `TextChunkingFragment` | fragment | `TextChunkingViewModelFactory` | `projId`, `textFileUri` |
 | `ProcessTextFileViewModel` | `TextPreparationFragment` | nav‑graph | `ProcessTextFileViewModelFactory` | `projId` |
-| `CharacterLinesViewModel` | `CharacterLinesFragment` | fragment | `CharacterLinesViewModelFactory` | `textblockId`, `projectId` |
+| `CharacterLinesViewModel` | `CharacterLinesFragment` | fragment | `CharacterLinesViewModelFactory` | `sceneId`, `projectId` (scene‑keyed: scene via `SceneDao.getSceneById`, lines via `switchMap` → `CharacterLineDao.getLinesInRange`; `generateSceneAudio` drives the shared `SceneAudioOrchestrator` job chain and surfaces `sceneAudioProgress`; `setSceneReviewed` stores the review decision on `scene.state`; the old block‑keyed record/bake machinery was deleted in Phase 5) |
 | `CharacterSettingsViewModel` | `CharacterSettingsFragment` | nav‑graph | `CharacterSettingsViewModelFactory` | `projectId` |
 | `CharactersViewModel` | `CharactersFragment` | nav‑graph | `CharactersViewModelFactory` | `projectId` |
 | `SoundBundlesViewModel` | `SoundBundlesFragment` | fragment | none | `Application` only |
+| `PlayerViewModel` | `PlayerFragment` | fragment | `PlayerViewModelFactory` | `projectId` |
 
 Factories live in `viewmodelfactories/`. `CharacterLinesViewState` (`ui_state/`) is a legacy state holder — see *Gotchas*.
 
@@ -38,6 +39,7 @@ flowchart TD
         CS[CharacterSettingsFragment]
         CH[CharactersFragment]
         SB[SoundBundlesFragment]
+        PLY[PlayerFragment]
     end
     PWM[ProjectWithMetadataViewModel]
     TCV[TextChunkingViewModel]
@@ -46,6 +48,7 @@ flowchart TD
     CSV[CharacterSettingsViewModel]
     CHV[CharactersViewModel]
     SBV[SoundBundlesViewModel]
+    PLV[PlayerViewModel]
 
     PL --> PWM
     NP --> PWM
@@ -56,19 +59,21 @@ flowchart TD
     CS --> CSV
     CH --> CHV
     SB --> SBV
+    PLY --> PLV
 
     PWM --> AudiobookRepository
     TCV --> DocumentImportRepository & TextFileRepository & GptApiRepository & BookSourceRepository & AudiobookRepository
     PTV --> GptApiRepository & BookSourceRepository & SceneRepository & TtsRepository & AudiobookRepository
-    CLV --> GptApiRepository & TtsRepository & AudioMixingRepository & AmbienceLibraryRepository & MediaStorageRepository & AudiobookRepository
+    CLV --> GptApiRepository & TtsRepository & PageBakeRepository & AmbienceLibraryRepository & MediaStorageRepository & AudiobookRepository
     CSV --> TtsRepository & GptApiRepository & MediaStorageRepository & AudiobookRepository
     CHV --> AudiobookRepository
     SBV --> BillingRepository & BundleRepository & AmbienceLibraryRepository
+    PLV --> AudiobookRepository & MediaStorageRepository
 ```
 
 ### Why factories exist
 
-`ViewModelProvider` can only instantiate a ViewModel with an empty (or `Application`‑only) constructor. The five ViewModels that take extra arguments each need a `ViewModelProvider.Factory` whose `create()` returns `new XxxViewModel(application, …args)`. `ProjectWithMetadataViewModel` and `SoundBundlesViewModel` take only `Application` (the store is global, not per‑project — nothing beyond `Application` to inject), so they are created without a custom factory.
+`ViewModelProvider` can only instantiate a ViewModel with an empty (or `Application`‑only) constructor. The six ViewModels that take extra arguments each need a `ViewModelProvider.Factory` whose `create()` returns `new XxxViewModel(application, …args)`. `ProjectWithMetadataViewModel` and `SoundBundlesViewModel` take only `Application` (the store is global, not per‑project — nothing beyond `Application` to inject), so they are created without a custom factory.
 
 ### `ProjectWithMetadataViewModel` — project CRUD
 
@@ -104,11 +109,10 @@ Key behaviours:
 
 ### `CharacterLinesViewModel` — the audio/soundscape pipeline heart
 
-Coordinates `GptApiRepository` (TTS), `AudioMixingRepository`, `AmbienceLibraryRepository`, `MediaStorageRepository`, and `TtsRepository`:
+Coordinates `GptApiRepository` (TTS), `PageBakeRepository`, `AmbienceRenderRepository`, `AmbienceLibraryRepository`, `MediaStorageRepository`, and `TtsRepository`:
 
 - **Voice‑mode routing:** `recordAllCharacterLines` branches on the configured provider — **ON_DEVICE** (`recordCharacterLine` → `TtsRepository.speakCharacterLine`) or **OPENAI** (`recordOpenAiVoiceCharacterLine` → `GptApiRepository.getSpeech`). Both resolve the per‑character voice via `getVoiceByCharacterName` and increment an `AtomicInteger` published as `processedUtterances`.
-- **Stitch:** `combineVoices` (guarded against rotation re‑entry) globs the block's per‑line files and calls `AudioMixingRepository.stitchAudioFiles`, posting `wavFilesStitched`.
-- **Soundscape baking:** `addBackgroundMusic` is gated on `SoundscapePreferences.isEnabled()`. When on, `buildSoundscapeInputs` loads the scenes overlapping the block (`SceneDao.getScenesOverlapping`), selects layers (`SoundscapeSelector`), resolves bundled asset files (`AmbienceLibraryRepository`), and computes deterministic placements before calling `AudioMixingRepository.mixSoundscape`. When off, the stitched narration is exported as‑is. The result is published to the Music directory. Full detail in [Audio Pipeline](audio-pipeline.md).
+- **Single‑pass bake:** `bakePageAudio` (guarded against rotation re‑entry) globs the block's per‑line files, captures their real durations, renders the ambience bus when `SoundscapePreferences.isEnabled()` (`renderAmbienceForBlock`: `SceneDao.getScenesOverlapping` → resolved `SceneLayer`s → bundled asset files → deterministic placements → ONE page‑length WAV), then calls `PageBakeRepository.bakePage` (decode each clip once, mix the streamed ambience, encode once) and publishes to the preview file + Music directory. Full detail in [Audio Pipeline](audio-pipeline.md).
 
 ### `CharacterSettingsViewModel` — voice assignment
 
@@ -126,6 +130,10 @@ Backs `SoundBundlesFragment` over `BundleRepository`, `BillingRepository`, and `
 - **LiveData:** `bundles` comes straight from Room (`BundleRepository.getAllBundlesLive()` — billing's ownership flips re‑emit here, which is how purchase results reach the screen); `pricesBySku` is posted from `queryPrices`; `billingMessage` is a **one‑shot** user‑facing message — the fragment shows it, then calls `consumeBillingMessage()` (resets to `null`) so it doesn't re‑fire on rotation.
 - **`refreshEntitlements(notifyUser)`:** `notifyUser` doubles as the `authoritative` flag handed to `BillingRepository`. The explicit "Restore purchases" (`true`) gets a confirmation/error message **and** may revoke refunded bundles; the silent screen‑open sync (`false`) is grant‑only and **logs** errors instead of surfacing them — a device without Play services would otherwise toast an unrequested billing error on every screen open and rotation.
 - **`loadPrices(bundleList)`** queries only purchasable bundles (`IAP` tier with a non‑null sku); **`buy(activity, bundle)`** no‑ops for sku‑less or already‑owned bundles and does nothing in `onFlowLaunched` — Play's UI takes over and the result lands as a Room flip.
+
+### `PlayerViewModel` — the playback queue
+
+Backs `PlayerFragment`. Observes the project (`getProjectWithMetadataById` — book title/author + `output_audiobook_path`) and its `TextBlock`s, and resolves them into the ordered playable queue on a ViewModel‑owned single‑thread executor (the file‑existence probes are disk I/O): `PlaybackQueue.buildPlayableBlocks(blocks, folder)` — ascending block id, keeping only pages whose baked file exists non‑empty (pure, JVM‑tested in `PlaybackQueueTest`). No Media3 types here — the fragment turns `PlayableBlock`s into `MediaItem`s for `PlaybackService` (see [Audio Pipeline](audio-pipeline.md)).
 
 ## Conventions & patterns
 
@@ -145,7 +153,7 @@ Backs `SoundBundlesFragment` over `BundleRepository`, `BillingRepository`, and `
 
 - **Inconsistent scoping of `ProjectWithMetadataViewModel`**: `ProjectListFragment`/`ProjectSetupFragment` resolve it at **nav‑graph** scope, but `NewProjectFragment` uses fragment scope — a *different* instance, so the in‑progress new project isn't the shared one.
 - **Response parsing lives in ViewModels** (`OnCompletionResponse`, cast/scene parsing, `OnLanguageResponse`), coupling them to the OpenAI JSON contract.
-- **Synchronous `LiveData.getValue()`** is used in `CharacterLinesViewModel` (`waitForTTS`, `recordAllCharacterLines`, `combineVoices`) assuming data is already loaded → possible `NullPointerException`.
+- **Synchronous `LiveData.getValue()`** is used in `CharacterLinesViewModel` (`waitForTTS`, `recordAllCharacterLines`, `bakePageAudio`) assuming data is already loaded → possible `NullPointerException`.
 - **Blocking file I/O in `processChunk`** (`readSpan`) means it must never run on the main thread — every entry routes through a background callback or `backoffExecutor`.
 - **Unchecked casts** in every factory's `create()` (`return (T) new …`).
 - `CharacterLinesViewState` (`ui_state/`) is defined but **not used** by `CharacterLinesFragment`.

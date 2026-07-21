@@ -1,0 +1,200 @@
+{
+  "bundle_id": "grimdark_war",
+  "display_name": "Grimdark War",
+  "genre": "sci-fi",
+  "version": 1,
+  "tier": "FREE_BUILTIN",
+  "sku": null,
+  "assets": [
+    {
+      "semantic_key": "reactor",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/plasma_reactor.mp3",
+      "valence": -0.1,
+      "arousal": 0.45,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A vast plasma reactor core, a deep pulsing energy hum with a low throbbing power drone and faint crackling arcs, ominous and continuous loop."
+    },
+    {
+      "semantic_key": "machine_hum",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/void_ship_engine.mp3",
+      "valence": -0.05,
+      "arousal": 0.4,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: The engine hall of an immense warship, a colossal droning industrial engine rumble with distant clanking machinery, continuous loop."
+    },
+    {
+      "semantic_key": "temple",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/gothic_cathedral.mp3",
+      "valence": -0.15,
+      "arousal": 0.3,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A vast gothic war-cathedral, grim reverent monks chanting a low monotone dirge with a heavy echoing reverb, solemn and foreboding, continuous loop."
+    },
+    {
+      "semantic_key": "encampment",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/trench_camp.mp3",
+      "valence": -0.2,
+      "arousal": 0.5,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A muddy trench war camp under a grey sky, distant thudding artillery, murmuring weary soldiers, crackling fires and rattling gear, continuous loop."
+    },
+    {
+      "semantic_key": "siege",
+      "category": "BED",
+      "intensity_level": 3,
+      "file": "bed/artillery_barrage.mp3",
+      "valence": -0.35,
+      "arousal": 0.72,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A relentless artillery barrage on a hive city, booming distant shellfire, rumbling detonations and crumbling rockcrete, continuous grim loop."
+    },
+    {
+      "semantic_key": "battle_distant",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/gunfire_front.mp3",
+      "valence": -0.3,
+      "arousal": 0.6,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A distant war front, layered rattling heavy gunfire, far-off explosions and faint massed war cries, continuous loop."
+    },
+    {
+      "semantic_key": "dread",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/grimdark_dread.mp3",
+      "valence": -0.45,
+      "arousal": 0.4,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: An oppressive grimdark dread, a heavy low droning tension with distant industrial groans and a faint tolling, dark and hopeless, continuous atmospheric loop."
+    },
+    {
+      "semantic_key": "radio_static",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/vox_static.mp3",
+      "valence": -0.1,
+      "arousal": 0.35,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=22 pi=0.4 | prompt: A crackling comms channel, hissing radio static with faint garbled clipped voice transmissions drifting in and out, continuous loop."
+    },
+    {
+      "semantic_key": "forge",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/manufactorum.mp3",
+      "valence": -0.05,
+      "arousal": 0.55,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=22 pi=0.4 | prompt: A vast industrial forge-factory, pounding mechanical hammers, hissing steam presses and grinding gears, relentless and continuous loop."
+    },
+    {
+      "semantic_key": "explosion",
+      "category": "ONESHOT",
+      "intensity_level": 4,
+      "file": "oneshot/heavy_shell.mp3",
+      "valence": -0.35,
+      "arousal": 0.88,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=3 pi=0.65 | prompt: A heavy artillery shell detonating, a sharp concussive blast with a deep rolling rumble of debris, high-quality cinematic sound effect."
+    },
+    {
+      "semantic_key": "cannon_fire",
+      "category": "ONESHOT",
+      "intensity_level": 4,
+      "file": "oneshot/autocannon.mp3",
+      "valence": -0.3,
+      "arousal": 0.85,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=3 pi=0.6 | prompt: A heavy automatic cannon firing a burst, deep booming rapid reports echoing, high-quality sound effect."
+    },
+    {
+      "semantic_key": "scanner_ping",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/auspex_ping.mp3",
+      "valence": -0.05,
+      "arousal": 0.35,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.65 | prompt: A handheld scanner sweeping, a clean rising electronic ping followed by soft digital blips, high-quality sound effect."
+    },
+    {
+      "semantic_key": "alarm",
+      "category": "ONESHOT",
+      "intensity_level": 3,
+      "file": "oneshot/battle_klaxon.mp3",
+      "valence": -0.3,
+      "arousal": 0.78,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=3 pi=0.6 | prompt: A blaring battle-stations klaxon, a harsh urgent repeating alarm tone, high-quality sound effect."
+    },
+    {
+      "semantic_key": "melee_hit",
+      "category": "ONESHOT",
+      "intensity_level": 3,
+      "file": "oneshot/chainblade_clash.mp3",
+      "valence": -0.2,
+      "arousal": 0.8,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.65 | prompt: A revving chain-toothed blade grinding and clashing against armor, a snarling motorized metallic shriek and sparks, high-quality sound effect."
+    },
+    {
+      "semantic_key": "battle_cry",
+      "category": "ONESHOT",
+      "intensity_level": 3,
+      "file": "oneshot/charge_cry.mp3",
+      "valence": -0.1,
+      "arousal": 0.8,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=3 pi=0.6 | prompt: A regiment of soldiers roaring a charge cry over gunfire, grim and defiant, high-quality sound effect."
+    },
+    {
+      "semantic_key": "metal_clang",
+      "category": "ONESHOT",
+      "intensity_level": 2,
+      "file": "oneshot/bulkhead.mp3",
+      "valence": -0.1,
+      "arousal": 0.55,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.65 | prompt: A heavy armored bulkhead door slamming shut, a massive metallic clang and reverberating boom, high-quality sound effect."
+    },
+    {
+      "semantic_key": "steam_hiss",
+      "category": "ONESHOT",
+      "intensity_level": 2,
+      "file": "oneshot/servo_hiss.mp3",
+      "valence": -0.05,
+      "arousal": 0.5,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.6 | prompt: A sharp burst of pressurized steam venting from heavy machinery with a mechanical servo whir, high-quality sound effect."
+    },
+    {
+      "semantic_key": "electronic_beep",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/cogitator.mp3",
+      "valence": 0.0,
+      "arousal": 0.3,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=1.5 pi=0.65 | prompt: An old console cogitator processing, a short cluster of clicky digital beeps and tones, high-quality sound effect."
+    },
+    {
+      "semantic_key": "horn",
+      "category": "ONESHOT",
+      "intensity_level": 2,
+      "file": "oneshot/ship_horn.mp3",
+      "valence": -0.05,
+      "arousal": 0.55,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=4 pi=0.6 | prompt: A colossal warship horn blasting once, a deep resonant mournful tone rolling out, high-quality sound effect."
+    }
+  ]
+}

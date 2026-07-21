@@ -9,6 +9,9 @@ public class GptCharacterLine
     String canonical_name;
     boolean is_new_entity;
     double confidence;
+    // Short performance direction for dialogue lines (emotion/pacing/tone), fed to the
+    // TTS 'instructions' field; empty for narration/neutral lines. Null on legacy responses.
+    String emotion;
 
     public String getReasoning()
     {
@@ -78,6 +81,16 @@ public class GptCharacterLine
     public void setConfidence(double confidence)
     {
         this.confidence = confidence;
+    }
+
+    public String getEmotion()
+    {
+        return emotion;
+    }
+
+    public void setEmotion(String emotion)
+    {
+        this.emotion = emotion;
     }
 
     public GptCharacterLine(String line, String character)

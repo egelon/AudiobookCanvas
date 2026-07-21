@@ -11,12 +11,14 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * {@link AudioMixingRepository#excludeOutputFile}: the stitch must never feed the mixer
- * an input at the output's own path — constructing the mixer truncates the output file,
- * so a stale copy of the page matched into the input list (a re-bake into the same
- * folder) would become a zero-byte input and destroy the previously-good page.
+ * {@link PageBakeRepository#excludeOutputFile}: the bake must never feed itself an input
+ * at the output's own path — constructing the muxer truncates the output file, so a stale
+ * copy of the page matched into the input list (a re-bake into the same folder) would
+ * become a zero-byte input and destroy the previously-good page.
+ *
+ * <p>Also covers {@link PageBakeRepository#clampToPcm16}, the bake's saturation clip.</p>
  */
-public class StitchInputFilterTest
+public class PageBakeInputFilterTest
 {
     private final File folder = new File("someFolder");
     private final File output = new File(folder, "12_textBlock_3.mp3");
@@ -30,7 +32,7 @@ public class StitchInputFilterTest
     public void keepsAllInputsWhenOutputNotAmongThem()
     {
         List<File> inputs = Arrays.asList(clip(0), clip(14), clip(56));
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, output);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, output);
         assertEquals(inputs, result);
     }
 
@@ -38,7 +40,7 @@ public class StitchInputFilterTest
     public void dropsInputAtTheOutputPath()
     {
         List<File> inputs = Arrays.asList(clip(0), new File(folder, "12_textBlock_3.mp3"), clip(14));
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, output);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, output);
         assertEquals(Arrays.asList(clip(0), clip(14)), result);
     }
 
@@ -48,7 +50,7 @@ public class StitchInputFilterTest
         // Same file spelled relative in the inputs and absolute as the output.
         File absoluteOutput = new File(output.getAbsolutePath());
         List<File> inputs = Arrays.asList(clip(0), new File(folder, "12_textBlock_3.mp3"));
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, absoluteOutput);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, absoluteOutput);
         assertEquals(Arrays.asList(clip(0)), result);
     }
 
@@ -56,27 +58,27 @@ public class StitchInputFilterTest
     public void emptyWhenTheOnlyInputIsTheOutput()
     {
         List<File> inputs = Arrays.asList(new File(folder, "12_textBlock_3.mp3"));
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, output);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, output);
         assertTrue(result.isEmpty());
     }
 
     @Test
     public void emptyForNullInputList()
     {
-        assertTrue(AudioMixingRepository.excludeOutputFile(null, output).isEmpty());
+        assertTrue(PageBakeRepository.excludeOutputFile(null, output).isEmpty());
     }
 
     @Test
     public void emptyForEmptyInputList()
     {
-        assertTrue(AudioMixingRepository.excludeOutputFile(new ArrayList<>(), output).isEmpty());
+        assertTrue(PageBakeRepository.excludeOutputFile(new ArrayList<>(), output).isEmpty());
     }
 
     @Test
     public void skipsNullEntries()
     {
         List<File> inputs = Arrays.asList(clip(0), null, clip(14));
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, output);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, output);
         assertEquals(Arrays.asList(clip(0), clip(14)), result);
     }
 
@@ -84,7 +86,7 @@ public class StitchInputFilterTest
     public void preservesInputOrder()
     {
         List<File> inputs = Arrays.asList(clip(56), clip(0), clip(14));
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, output);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, output);
         assertEquals(Arrays.asList(clip(56), clip(0), clip(14)), result);
     }
 
@@ -95,7 +97,29 @@ public class StitchInputFilterTest
         // legitimate input.
         File elsewhere = new File(new File("otherFolder"), "12_textBlock_3.mp3");
         List<File> inputs = Arrays.asList(clip(0), elsewhere);
-        List<File> result = AudioMixingRepository.excludeOutputFile(inputs, output);
+        List<File> result = PageBakeRepository.excludeOutputFile(inputs, output);
         assertEquals(Arrays.asList(clip(0), elsewhere), result);
+    }
+
+    @Test
+    public void clampPassesInRangeValuesThrough()
+    {
+        assertEquals(0, PageBakeRepository.clampToPcm16(0));
+        assertEquals(12345, PageBakeRepository.clampToPcm16(12345));
+        assertEquals(-12345, PageBakeRepository.clampToPcm16(-12345));
+        assertEquals(32767, PageBakeRepository.clampToPcm16(32767));
+        assertEquals(-32768, PageBakeRepository.clampToPcm16(-32768));
+    }
+
+    @Test
+    public void clampSaturatesInsteadOfWrapping()
+    {
+        // A bare (short) cast of 32768 would wrap to -32768 and crackle.
+        assertEquals(32767, PageBakeRepository.clampToPcm16(32768));
+        assertEquals(-32768, PageBakeRepository.clampToPcm16(-32769));
+        assertEquals(32767, PageBakeRepository.clampToPcm16(65534));   // two loud layers
+        assertEquals(-32768, PageBakeRepository.clampToPcm16(-65536));
+        assertEquals(32767, PageBakeRepository.clampToPcm16(Integer.MAX_VALUE));
+        assertEquals(-32768, PageBakeRepository.clampToPcm16(Integer.MIN_VALUE));
     }
 }

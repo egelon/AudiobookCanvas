@@ -8,18 +8,23 @@ package com.nimbusbg.audiobookcanvas.data.network;
  * NER). For each processed chunk the model returns all four sections at once:
  *
  * <ul>
- *   <li>{@code book_profile} — language, title, author, and a genre guess with a
- *       confidence score and short reasoning.</li>
+ *   <li>{@code book_profile} — language, title, author, a genre guess with a
+ *       confidence score and short reasoning, and the book-level {@code narration_pov}
+ *       ({@code first_person}/{@code third_person}/{@code mixed}) carried as reasoning
+ *       context across chunks.</li>
  *   <li>{@code cast} — the characters seen so far, each with a canonical name,
  *       aliases, and coarse attributes (gender, age, narrative role, prominence).</li>
  *   <li>{@code scene_breakdown} — the chunk split into scenes, each carrying a
  *       {@code start_line}/{@code end_line} range (inclusive), a raw mood signal
  *       ({@code valence}/{@code arousal}), a description, participants,
- *       carry-forward flags ({@code continues_open}/{@code open_at_end}), and a
+ *       carry-forward flags ({@code continues_open}/{@code open_at_end}), a
+ *       {@code pov_character} (the canonical cast name whose first-person perspective
+ *       narrates the scene; empty string for third-person scenes), and a
  *       list of {@code sound_cues} (ambience beds and one-shots).</li>
  *   <li>{@code ner_block} — the per-line dialogue/narration attribution the audio
- *       pipeline consumes (same shape as {@code CharacterLinesResponseSchema}'s
- *       {@code characterLines} items).</li>
+ *       pipeline consumes ({@code CharacterLinesResponseSchema}'s {@code characterLines}
+ *       item shape plus a per-line {@code emotion}: a short performance direction for
+ *       dialogue lines, fed to the TTS {@code instructions} field; empty for narration).</li>
  * </ul>
  *
  * <p>{@code strict:true}; every object sets {@code additionalProperties:false} and
@@ -59,6 +64,13 @@ public class ChunkExtractionResponseSchema
                 "          },\n" +
                 "          \"genre_reasoning\": {\n" +
                 "            \"type\": \"string\"\n" +
+                "          },\n" +
+                "          \"narration_pov\": {\n" +
+                "            \"enum\": [\n" +
+                "              \"first_person\",\n" +
+                "              \"third_person\",\n" +
+                "              \"mixed\"\n" +
+                "            ]\n" +
                 "          }\n" +
                 "        },\n" +
                 "        \"required\": [\n" +
@@ -67,7 +79,8 @@ public class ChunkExtractionResponseSchema
                 "          \"author\",\n" +
                 "          \"genre\",\n" +
                 "          \"genre_confidence\",\n" +
-                "          \"genre_reasoning\"\n" +
+                "          \"genre_reasoning\",\n" +
+                "          \"narration_pov\"\n" +
                 "        ],\n" +
                 "        \"additionalProperties\": false\n" +
                 "      },\n" +
@@ -166,6 +179,12 @@ public class ChunkExtractionResponseSchema
                 "            \"open_at_end\": {\n" +
                 "              \"type\": \"boolean\"\n" +
                 "            },\n" +
+                // Canonical cast name whose first-person perspective narrates the scene;
+                // empty string "" for third-person scenes (strict mode forbids optional
+                // properties, so absence is expressed as the empty string).
+                "            \"pov_character\": {\n" +
+                "              \"type\": \"string\"\n" +
+                "            },\n" +
                 "            \"sound_cues\": {\n" +
                 "              \"type\": \"array\",\n" +
                 "              \"items\": {\n" +
@@ -220,6 +239,7 @@ public class ChunkExtractionResponseSchema
                 "            \"participants\",\n" +
                 "            \"continues_open\",\n" +
                 "            \"open_at_end\",\n" +
+                "            \"pov_character\",\n" +
                 "            \"sound_cues\"\n" +
                 "          ],\n" +
                 "          \"additionalProperties\": false\n" +
@@ -247,6 +267,9 @@ public class ChunkExtractionResponseSchema
                 "            },\n" +
                 "            \"confidence\": {\n" +
                 "              \"type\": \"number\"\n" +
+                "            },\n" +
+                "            \"emotion\": {\n" +
+                "              \"type\": \"string\"\n" +
                 "            }\n" +
                 "          },\n" +
                 "          \"required\": [\n" +
@@ -255,7 +278,8 @@ public class ChunkExtractionResponseSchema
                 "            \"surface_form\",\n" +
                 "            \"canonical_name\",\n" +
                 "            \"is_new_entity\",\n" +
-                "            \"confidence\"\n" +
+                "            \"confidence\",\n" +
+                "            \"emotion\"\n" +
                 "          ],\n" +
                 "          \"additionalProperties\": false\n" +
                 "        }\n" +

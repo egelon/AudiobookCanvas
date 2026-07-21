@@ -21,25 +21,24 @@ import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.TextView;
+import android.widget.Toast;
 
 import com.google.android.material.chip.Chip;
 import com.nimbusbg.audiobookcanvas.R;
-import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.databinding.TextPreparationFragmentBinding;
-import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
+import com.nimbusbg.audiobookcanvas.util.SceneReadiness;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProcessTextFileViewModel;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.ProcessTextFileViewModelFactory;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 public class TextPreparationFragment extends Fragment
 {
@@ -48,16 +47,21 @@ public class TextPreparationFragment extends Fragment
     int projectId;
     String textFileURI;
     ProcessTextFileViewModel processTextFileViewModel;
-    final TextBlockAdapter textBlockAdapter = new TextBlockAdapter();
+    final SceneAdapter sceneAdapter = new SceneAdapter();
     // View-lifecycle UI state. Reset on every onCreateView (a fresh fragment view),
     // which is exactly what we want: a single TTS observer is registered per view.
     private boolean ttsReady = false;
     private boolean ttsObserverRegistered = false;
-    private boolean castExpanded = true;
+    // Collapsed by default: the scene list is the screen's focus; the cast panel is a
+    // tap away. (Field state survives rotation only via re-collapse — acceptable.)
+    private boolean castExpanded = false;
 
-    // Latest data cached so the processed-chunk list can be re-filtered when the
-    // halt state changes (an ERROR chunk is only surfaced while halted).
+    // Latest scenes + blocks cached so scene READINESS (derived, never stored:
+    // "every chunk overlapping the scene's span is done") can be recomputed when
+    // EITHER stream emits. Blocks also still drive the processing controls.
     private List<TextBlockWithData> latestBlocks = new ArrayList<>();
+    private List<Scene> latestScenes = new ArrayList<>();
+    private Set<Integer> readySceneIds = new HashSet<>();
     private Integer haltedIndex = null;
 
     @Override
@@ -127,38 +131,32 @@ public class TextPreparationFragment extends Fragment
 
         toggleLoadingBarVisibility(View.VISIBLE);
 
-        RecyclerView textBlocksRecyclerView = binding.textBlocksRecyclerView;
-        textBlocksRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
-        textBlocksRecyclerView.setAdapter(textBlockAdapter);
+        RecyclerView scenesRecyclerView = binding.scenesRecyclerView;
+        scenesRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
+        scenesRecyclerView.setAdapter(sceneAdapter);
 
-        textBlockAdapter.setOnTextBlockClickListener(new TextBlockAdapter.OnTextBlockClickListener()
-        {
-            @Override
-            public void onTextBlockClicked(TextBlock textBlock)
+        // Only READY (extraction done over the scene's span) or already-REVIEWED
+        // scenes open the review screen; a PENDING row explains itself with a toast.
+        sceneAdapter.setOnSceneClickListener(scene -> {
+            boolean openable = "REVIEWED".equals(scene.getState())
+                    || readySceneIds.contains(scene.getId());
+            if (!openable)
             {
-                switch(textBlock.getState())
-                {
-                    case NOT_REVIEWED:
-                    case REVIEWED:
-                    {
-                        Bundle textBlockReviewBundle = new Bundle();
-                        textBlockReviewBundle.putInt("textblockID", textBlock.getId());
-                        textBlockReviewBundle.putInt("projectID", projectId);
-                        Navigation.findNavController(getView()).navigate(R.id.actionProcessedTextBlockSelected, textBlockReviewBundle);
-                        break;
-                    }
-                    case NOT_REQUESTED:
-                    case WAITING_RESPONSE:
-                    case ERROR:
-                    default:
-                    {
-                        break;
-                    }
-                }
+                Toast.makeText(requireContext(),
+                        R.string.scene_pending_toast, Toast.LENGTH_SHORT).show();
+                return;
             }
+            Bundle sceneReviewBundle = new Bundle();
+            sceneReviewBundle.putInt("sceneID", scene.getId());
+            sceneReviewBundle.putInt("projectID", projectId);
+            Navigation.findNavController(getView()).navigate(R.id.actionProcessedTextBlockSelected, sceneReviewBundle);
         });
 
-        // Collapsible "Cast so far" panel.
+        // Collapsible "Cast so far" panel — starts collapsed; apply the current state
+        // to the freshly inflated view (the XML default is expanded).
+        binding.castChipGroup.setVisibility(castExpanded ? View.VISIBLE : View.GONE);
+        binding.castPanelChevron.setImageResource(
+                castExpanded ? R.drawable.ic_chevron_down : R.drawable.ic_chevron_right);
         binding.castPanelHeader.setOnClickListener(v -> {
             castExpanded = !castExpanded;
             binding.castChipGroup.setVisibility(castExpanded ? View.VISIBLE : View.GONE);
@@ -222,19 +220,27 @@ public class TextPreparationFragment extends Fragment
             binding.etaText.setText(formatEta(eta));
         });
 
-        // 2) Cast-so-far panel (chips) + adapter gender map.
+        // 2) Cast-so-far panel (chips).
         processTextFileViewModel.getActiveCharacters().observe(getViewLifecycleOwner(), this::renderCast);
 
-        // 3) Cast-change feed.
-        processTextFileViewModel.getCastFeed().observe(getViewLifecycleOwner(), this::renderFeed);
-
-        // 4) Processed-chunk list (with attributed lines).
-        processTextFileViewModel.getTextBlocksWithData().observe(getViewLifecycleOwner(), blocks -> {
-            latestBlocks = blocks != null ? blocks : new ArrayList<>();
-            submitFilteredBlocks();
+        // 3) Scene list — the review rows.
+        processTextFileViewModel.getScenes().observe(getViewLifecycleOwner(), scenes -> {
+            latestScenes = scenes != null ? scenes : new ArrayList<>();
+            sceneAdapter.setScenes(latestScenes);
+            recomputeSceneReadiness();
         });
 
-        // 5) Halt UI.
+        // 3b) Per-row determinate progress: scenes actively running on the audio chain.
+        processTextFileViewModel.getGeneratingSceneProgress().observe(getViewLifecycleOwner(),
+                progress -> sceneAdapter.setGeneratingProgress(progress));
+
+        // 4) Chunk states — drive derived scene readiness + the processing controls.
+        processTextFileViewModel.getTextBlocksWithData().observe(getViewLifecycleOwner(), blocks -> {
+            latestBlocks = blocks != null ? blocks : new ArrayList<>();
+            recomputeSceneReadiness();
+        });
+
+        // 5) Halt UI (chunk-level; retry lives on the banner, errored chunks are not rows).
         processTextFileViewModel.getHalted().observe(getViewLifecycleOwner(), index -> {
             haltedIndex = index;
             if (binding == null) { return; }
@@ -247,8 +253,22 @@ public class TextPreparationFragment extends Fragment
             {
                 binding.haltBanner.setVisibility(View.GONE);
             }
-            submitFilteredBlocks();
         });
+    }
+
+    /** Derives per-scene readiness from the latest scenes + chunk states and repaints. */
+    private void recomputeSceneReadiness()
+    {
+        List<TextBlock> blocks = new ArrayList<>();
+        for (TextBlockWithData data : latestBlocks)
+        {
+            if (data != null && data.textBlock != null)
+            {
+                blocks.add(data.textBlock);
+            }
+        }
+        readySceneIds = SceneReadiness.readySceneIds(latestScenes, blocks);
+        sceneAdapter.setReadyIds(readySceneIds);
     }
 
     private void renderCast(List<StoryCharacter> characters)
@@ -257,17 +277,6 @@ public class TextPreparationFragment extends Fragment
         List<StoryCharacter> cast = characters != null ? characters : new ArrayList<>();
 
         binding.castPanelTitle.setText("Cast so far · " + cast.size());
-
-        // Feed the adapter a name -> gender map for speaker-label tinting.
-        Map<String, String> genders = new HashMap<>();
-        for (StoryCharacter c : cast)
-        {
-            if (c != null && c.getName() != null)
-            {
-                genders.put(c.getName(), c.getGender());
-            }
-        }
-        textBlockAdapter.setActiveCast(genders);
 
         // Rebuild the read-only chip group.
         binding.castChipGroup.removeAllViews();
@@ -307,47 +316,6 @@ public class TextPreparationFragment extends Fragment
         if ("male".equals(gender)) { return R.color.voice_male_background; }
         if ("female".equals(gender)) { return R.color.voice_female_background; }
         return R.color.voice_general_background;
-    }
-
-    private void renderFeed(List<CastChangeEvent> events)
-    {
-        if (binding == null) { return; }
-        binding.feedContainer.removeAllViews();
-        if (events == null || events.isEmpty())
-        {
-            binding.feedSection.setVisibility(View.GONE);
-            return;
-        }
-        binding.feedSection.setVisibility(View.VISIBLE);
-        LayoutInflater inflater = LayoutInflater.from(binding.feedContainer.getContext());
-        for (CastChangeEvent e : events)
-        {
-            if (e == null) { continue; }
-            TextView row = new TextView(binding.feedContainer.getContext());
-            row.setText(e.describe());
-            row.setTextAppearance(R.style.TextAppearance_Audiobook_BodyMuted);
-            binding.feedContainer.addView(row);
-        }
-    }
-
-    /** Shows only processed chunks (NOT_REVIEWED/REVIEWED), plus ERROR chunks while halted, newest-first. */
-    private void submitFilteredBlocks()
-    {
-        List<TextBlockWithData> filtered = new ArrayList<>();
-        for (TextBlockWithData data : latestBlocks)
-        {
-            if (data == null || data.textBlock == null) { continue; }
-            BlockState state = data.textBlock.getState();
-            boolean processed = state == BlockState.NOT_REVIEWED || state == BlockState.REVIEWED;
-            boolean erroredAndHalted = state == BlockState.ERROR && haltedIndex != null;
-            if (processed || erroredAndHalted)
-            {
-                filtered.add(data);
-            }
-        }
-        // Most-recent first (descending block id).
-        Collections.sort(filtered, (a, b) -> Integer.compare(b.textBlock.getId(), a.textBlock.getId()));
-        textBlockAdapter.setTextBlocks(filtered);
     }
 
     private String formatEta(Long etaMillis)

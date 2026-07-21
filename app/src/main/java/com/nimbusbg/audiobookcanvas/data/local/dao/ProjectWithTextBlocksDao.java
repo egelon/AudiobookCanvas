@@ -49,11 +49,6 @@ public interface ProjectWithTextBlocksDao
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     public List<Long> setCharacterLines(List<CharacterLine> characterLines);
 
-    /** Clear a block's attributed lines so re-processing (retry/resume) replaces rather than
-     *  duplicates them (CharacterLine has an autogen PK, so plain re-insert would append). */
-    @Query("DELETE FROM characterLine WHERE text_block_id = :textBlockId")
-    void deleteCharacterLinesForBlock(int textBlockId);
-    
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     public void insertCharacter(StoryCharacter character);
     
@@ -87,16 +82,14 @@ public interface ProjectWithTextBlocksDao
     // ---- low-level queries composed by the transactions below ----
 
     @Query("SELECT id FROM characterLine " +
-           "WHERE character_name = :name COLLATE NOCASE " +
-           "AND text_block_id IN (SELECT id FROM textBlock WHERE project_id = :projectId)")
+           "WHERE character_name = :name COLLATE NOCASE AND project_id = :projectId")
     List<Integer> selectLineIdsForNameInProject(int projectId, String name);
 
     @Query("SELECT id FROM characterAlias WHERE project_id = :projectId AND canonical_character_id = :characterId")
     List<Integer> selectAliasIdsForCharacter(int projectId, int characterId);
 
     @Query("UPDATE characterLine SET character_name = :survivorName " +
-           "WHERE character_name = :loserName COLLATE NOCASE " +
-           "AND text_block_id IN (SELECT id FROM textBlock WHERE project_id = :projectId)")
+           "WHERE character_name = :loserName COLLATE NOCASE AND project_id = :projectId")
     void repointCharacterLinesForProject(int projectId, String loserName, String survivorName);
 
     @Query("UPDATE OR IGNORE characterAlias SET canonical_character_id = :survivorId " +

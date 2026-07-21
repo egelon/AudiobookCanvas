@@ -14,7 +14,8 @@ Local DOX contract. Rail: root [CLAUDE.md](../../CLAUDE.md). **Not part of the A
 
 ## Verification
 
-- `python tools/soundscape/generate_bundles.py --dry-run core fantasy` (no key, no API calls).
+- `python tools/soundscape/generate_bundles.py --dry-run core fantasy high_fantasy romantasy heroic_warfront grimdark_war gothic_hell` (no key, no API calls).
+- Genre bundles `high_fantasy`, `romantasy`, `heroic_warfront` (trademark-safe "Orcs & Alliance"), `grimdark_war` (trademark-safe "Grimdark War"; first to realize the sci-fi keys `reactor`/`scanner_ping`), and `gothic_hell` (trademark-safe "Gothic Hellscape") override genre-variable vocabulary keys + add genre-unique atmospheres. **Trademark-safe rule:** no franchise names in `bundle_id`, `display_name`, or ElevenLabs prompts.
 
 ## Child DOX Index
 

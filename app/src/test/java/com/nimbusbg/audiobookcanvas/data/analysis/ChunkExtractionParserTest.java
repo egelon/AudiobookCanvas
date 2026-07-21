@@ -41,7 +41,8 @@ public class ChunkExtractionParserTest {
             "{\n" +
             "  \"book_profile\": {\n" +
             "    \"language\":\"en_US\",\"title\":\"The Duel\",\"author\":\"A. Writer\",\n" +
-            "    \"genre\":\"fantasy\",\"genre_confidence\":0.72,\"genre_reasoning\":\"swords and magic\"\n" +
+            "    \"genre\":\"fantasy\",\"genre_confidence\":0.72,\"genre_reasoning\":\"swords and magic\",\n" +
+            "    \"narration_pov\":\"first_person\"\n" +
             "  },\n" +
             "  \"cast\": [\n" +
             "    {\"canonical_name\":\"Ivan Petrov\",\"aliases\":[\"Иван\",\"Ivan\"],\"gender\":\"male\",\n" +
@@ -52,12 +53,12 @@ public class ChunkExtractionParserTest {
             "  \"scene_breakdown\": [\n" +
             "    {\"start_line\":0,\"end_line\":1,\"valence\":0.5,\"arousal\":0.8,\n" +
             "     \"description\":\"a clash\",\"participants\":[\"Ivan Petrov\"],\n" +
-            "     \"continues_open\":false,\"open_at_end\":true,\n" +
+            "     \"continues_open\":false,\"open_at_end\":true,\"pov_character\":\"Ivan Petrov\",\n" +
             "     \"sound_cues\":[{\"key\":\"sword_clash\",\"role\":\"oneshot\",\"intensity\":3,\n" +
             "        \"prominence\":2,\"density_per_min\":4,\"distance\":\"near\"}]},\n" +
             "    {\"start_line\":2,\"end_line\":2,\"valence\":-0.3,\"arousal\":0.2,\n" +
             "     \"description\":\"quiet\",\"participants\":[],\n" +
-            "     \"continues_open\":false,\"open_at_end\":false,\"sound_cues\":[]}\n" +
+            "     \"continues_open\":false,\"open_at_end\":false,\"pov_character\":\"\",\"sound_cues\":[]}\n" +
             "  ],\n" +
             "  \"ner_block\": [\n" +
             "    {\"line\":\"Hello there.\",\"character\":\"Narrator\",\"surface_form\":\"Narrator\",\n" +
@@ -84,6 +85,7 @@ public class ChunkExtractionParserTest {
         assertEquals("fantasy", bp.getGenre());
         assertEquals(0.72, bp.getGenreConfidence(), 1e-9);
         assertEquals("swords and magic", bp.getGenreReasoning());
+        assertEquals("first_person", bp.getNarrationPov());
 
         // cast -> CastUpdate.characters
         assertNotNull(parsed.getCast());
@@ -110,6 +112,10 @@ public class ChunkExtractionParserTest {
         // sound_cues carried through verbatim onto the draft.
         assertNotNull(d0.getSoundCuesJson());
         assertTrue(d0.getSoundCuesJson().contains("sword_clash"));
+        // pov_character mapped onto the draft; the third-person "" normalizes to null.
+        assertEquals("Ivan Petrov", d0.getPovCharacter());
+        assertNull("empty-string pov_character must normalize to null",
+                scenes.get(1).draft.getPovCharacter());
 
         // ner_block -> persistNerResult-shaped {"characterLines":[...]} string
         assertNotNull(parsed.getNerContent());
@@ -187,11 +193,60 @@ public class ChunkExtractionParserTest {
                 parsed.getFailedSections().contains("ner_block"));
         assertTrue("no section was malformed", parsed.getFailedSections().isEmpty());
 
-        // The sections that WERE present still parsed.
+        // The sections that WERE present still parsed. An old-style book_profile
+        // WITHOUT narration_pov is fine — the POV is simply null.
         assertNotNull(parsed.getBookProfile());
+        assertNull(parsed.getBookProfile().getNarrationPov());
         assertNotNull(parsed.getCast());
         assertTrue(parsed.getCast().getCharacters().isEmpty());
         assertTrue(parsed.getScenes().isEmpty());
+    }
+
+    /**
+     * Tolerance: an old-style response without the POV fields still parses (nulls, no
+     * failed sections), and an INVALID {@code narration_pov} value normalizes to null
+     * without failing the {@code book_profile} section.
+     */
+    @Test
+    public void missingOrInvalidNarrationPovNormalizesToNull() {
+        // Old-style: neither narration_pov nor pov_character anywhere.
+        String oldStyle =
+                "{\n" +
+                "  \"book_profile\": {\n" +
+                "    \"language\":\"en_US\",\"title\":\"The Duel\",\"author\":\"A. Writer\",\n" +
+                "    \"genre\":\"fantasy\",\"genre_confidence\":0.72,\"genre_reasoning\":\"swords and magic\"\n" +
+                "  },\n" +
+                "  \"scene_breakdown\": [\n" +
+                "    {\"start_line\":0,\"end_line\":2,\"valence\":0.1,\"arousal\":0.3,\n" +
+                "     \"description\":\"steady\",\"participants\":[],\n" +
+                "     \"continues_open\":false,\"open_at_end\":false,\"sound_cues\":[]}\n" +
+                "  ]\n" +
+                "}";
+        ChunkExtractionParser.Parsed parsedOld =
+                ChunkExtractionParser.parse(oldStyle, CHUNK_START, LINES);
+        assertTrue(parsedOld.getFailedSections().isEmpty());
+        assertNotNull(parsedOld.getBookProfile());
+        assertNull("absent narration_pov must be null", parsedOld.getBookProfile().getNarrationPov());
+        assertEquals(1, parsedOld.getScenes().size());
+        assertNull("absent pov_character must be null",
+                parsedOld.getScenes().get(0).draft.getPovCharacter());
+
+        // Stray value: not one of first_person/third_person/mixed.
+        String invalid =
+                "{\n" +
+                "  \"book_profile\": {\n" +
+                "    \"language\":\"en_US\",\"title\":\"The Duel\",\"author\":\"A. Writer\",\n" +
+                "    \"genre\":\"fantasy\",\"genre_confidence\":0.72,\"genre_reasoning\":\"swords and magic\",\n" +
+                "    \"narration_pov\":\"second_person\"\n" +
+                "  }\n" +
+                "}";
+        ChunkExtractionParser.Parsed parsedInvalid =
+                ChunkExtractionParser.parse(invalid, CHUNK_START, LINES);
+        assertTrue(parsedInvalid.getFailedSections().isEmpty());
+        assertNotNull(parsedInvalid.getBookProfile());
+        assertEquals("fantasy", parsedInvalid.getBookProfile().getGenre());
+        assertNull("invalid narration_pov must normalize to null",
+                parsedInvalid.getBookProfile().getNarrationPov());
     }
 
     /**

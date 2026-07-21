@@ -81,6 +81,13 @@ public class Scene implements Serializable {
     @ColumnInfo(name = "state", defaultValue = "DETECTED")
     private String state = "DETECTED";
 
+    // NULLABLE: canonical name of this scene's first-person POV character, emitted by
+    // scene_breakdown. Null = third-person narration for this scene. At synthesis time the
+    // Narrator voice redirects to this character's voice (dynamic per-scene redirect —
+    // see the 2026-07-04 scene-anchored plan, amendment C).
+    @ColumnInfo(name = "pov_character_name")
+    private String povCharacterName;
+
     public Scene(int projectId, int bookSourceId, long startOffset, long endOffset) {
         this.projectId = projectId;
         this.bookSourceId = bookSourceId;
@@ -207,5 +214,13 @@ public class Scene implements Serializable {
 
     public void setState(@NonNull String state) {
         this.state = state;
+    }
+
+    public String getPovCharacterName() {
+        return povCharacterName;
+    }
+
+    public void setPovCharacterName(String povCharacterName) {
+        this.povCharacterName = povCharacterName;
     }
 }

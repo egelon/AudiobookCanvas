@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.views;
 
+import android.content.res.ColorStateList;
 import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.util.Log;
@@ -23,9 +24,9 @@ import androidx.lifecycle.ViewModelProvider;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
+import com.nimbusbg.audiobookcanvas.data.local.entities.LineTranslation;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
-import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterLinesFragmentBinding;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.CharacterLinesViewModelFactory;
 import com.nimbusbg.audiobookcanvas.viewmodels.CharacterLinesViewModel;
@@ -33,12 +34,14 @@ import com.nimbusbg.audiobookcanvas.viewmodels.CharacterLinesViewModel;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class CharacterLinesFragment extends Fragment
 {
     private CharacterLinesFragmentBinding binding;
-    private int textblockId;
+    private int sceneId;
     private int projectId;
     
     private CharacterLinesViewModel characterLinesViewModel;
@@ -48,9 +51,19 @@ public class CharacterLinesFragment extends Fragment
     // of the project-metadata LiveData. Reset per view, so rotation re-arms it.
     private boolean ttsObserverRegistered = false;
 
+    // The two observed streams combined by line id in populateList (display-only
+    // translation, Phase 6): the last-seen scene lines and the active language's
+    // translation rows keyed by line id. Either arriving re-renders the list.
+    private List<CharacterLine> latestSceneLines;
+    private Map<Integer, String> translationByLineId;
+
     // Previews the generated block audio. Created on play, released on stop /
     // completion / view teardown.
     private MediaPlayer audioPlayer;
+
+    // The stage label's theme text color, captured before the first FAILED state
+    // overrides it, so later stages can restore it.
+    private ColorStateList defaultStageLabelColors;
     
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState)
@@ -67,55 +80,106 @@ public class CharacterLinesFragment extends Fragment
     
         if (getArguments() != null)
         {
-            textblockId = getArguments().getInt("textblockID");
+            sceneId = getArguments().getInt("sceneID");
             projectId = getArguments().getInt("projectID");
-            //Toast.makeText(requireActivity(), "textblockID: " + String.valueOf(textblockId), Toast.LENGTH_SHORT).show();
         }
         else
         {
-            textblockId = -1;
+            sceneId = -1;
             projectId = -1;
-            Toast.makeText(requireActivity(), "Missing textblockID!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(requireActivity(), R.string.scene_review_missing_args, Toast.LENGTH_SHORT).show();
         }
     }
     
     public void onViewCreated(@NonNull View view, Bundle savedInstanceState)
     {
         super.onViewCreated(view, savedInstanceState);
-        characterLinesViewModel = new ViewModelProvider(this, new CharacterLinesViewModelFactory(requireActivity().getApplication(), textblockId, projectId)).get(CharacterLinesViewModel.class);
+        characterLinesViewModel = new ViewModelProvider(this, new CharacterLinesViewModelFactory(requireActivity().getApplication(), sceneId, projectId)).get(CharacterLinesViewModel.class);
         storyCharacterNames = new ArrayList<String>();
-    
+
         binding.generateAudioBtn.setVisibility(View.GONE);
         binding.generateAudioProgressBar.setVisibility(View.GONE);
-        binding.generateAudioBtn.setOnClickListener(new View.OnClickListener()
-                                                    {
-                                                        @Override
-                                                        public void onClick(View view)
-                                                        {
-                                                            binding.generateAudioProgressBar.setVisibility(View.VISIBLE);
-                                                            characterLinesViewModel.recordAllCharacterLines(new MixingProcessListener()
-                                                            {
-                                                                @Override
-                                                                public void onProgress(double progress)
-                                                                {
-                                                                    updateProgressBar((int) (progress * 10000), null);
-                                                                }
 
-                                                                @Override
-                                                                public void onEnd()
-                                                                {
-                                                                    updateProgressBar(10000, null);
-                                                                }
+        // Scene header + reviewed-button state, bound to the scene under review.
+        characterLinesViewModel.getScene().observe(getViewLifecycleOwner(), scene -> {
+            if (binding == null || scene == null) { return; }
+            String description = scene.getDescription();
+            binding.sceneDescription.setText(
+                    description != null && !description.trim().isEmpty()
+                            ? description
+                            : getString(R.string.scene_description_placeholder));
+            String primary = scene.getPrimaryAtmosphere();
+            String secondary = scene.getSecondaryAtmosphere();
+            boolean hasPrimary = primary != null && !primary.trim().isEmpty();
+            boolean hasSecondary = secondary != null && !secondary.trim().isEmpty();
+            if (hasPrimary || hasSecondary)
+            {
+                binding.sceneAtmospheres.setText(hasPrimary && hasSecondary
+                        ? getString(R.string.scene_atmosphere_pair, primary, secondary)
+                        : (hasPrimary ? primary : secondary));
+                binding.sceneAtmospheres.setVisibility(View.VISIBLE);
+            }
+            else
+            {
+                binding.sceneAtmospheres.setVisibility(View.GONE);
+            }
+            String pov = scene.getPovCharacterName();
+            if (pov != null && !pov.trim().isEmpty())
+            {
+                binding.scenePovLabel.setText(getString(R.string.scene_review_pov, pov));
+                binding.scenePovLabel.setVisibility(View.VISIBLE);
+            }
+            else
+            {
+                binding.scenePovLabel.setVisibility(View.GONE);
+            }
+            boolean reviewed = "REVIEWED".equals(scene.getState());
+            binding.markSceneReviewedBtn.setText(reviewed
+                    ? R.string.scene_reviewed_btn_label
+                    : R.string.mark_scene_reviewed_btn_label);
+            binding.markSceneReviewedBtn.setEnabled(!reviewed);
+        });
 
-                                                                @Override
-                                                                public void onError(String message)
-                                                                {
-                                                                    Log.e("CharacterLinesFragment", "Audio generation failed: " + message);
-                                                                    updateProgressBar(0, R.color.textblock_error);
-                                                                }
-                                                            });
-                                                        }
-                                                    });
+        // Display-only translated text (Phase 6): keep the active language's rows
+        // keyed by line id and re-render the already-shown lines when they land.
+        // A null emission (translation off / nothing translated) just hides the
+        // secondary text.
+        characterLinesViewModel.getSceneTranslations().observe(getViewLifecycleOwner(), translations -> {
+            translationByLineId = null;
+            if (translations != null)
+            {
+                translationByLineId = new HashMap<>();
+                for (LineTranslation translation : translations)
+                {
+                    translationByLineId.put(translation.getLineId(), translation.getText());
+                }
+            }
+            if (latestSceneLines != null && binding != null)
+            {
+                populateList(latestSceneLines, storyCharacterNames);
+            }
+        });
+
+        // Review is the user's stored decision on the scene; the Room LiveData
+        // re-emission flips the button to its "Reviewed ✓" state.
+        binding.markSceneReviewedBtn.setOnClickListener(v ->
+                characterLinesViewModel.setSceneReviewed());
+        // Phase 4: the button drives the shared per-scene job chain (synthesize missing
+        // content-addressed clips -> scene ambience -> bake). Progress and the stage
+        // label arrive via the two ViewModel LiveData streams.
+        binding.generateAudioBtn.setOnClickListener(v -> {
+            binding.generateAudioProgressBar.setVisibility(View.VISIBLE);
+            characterLinesViewModel.generateSceneAudio();
+        });
+
+        characterLinesViewModel.getSceneAudioProgress().observe(getViewLifecycleOwner(), fraction -> {
+            if (fraction == null) { return; }
+            updateProgressBar((int) (fraction * PROGRESS_MAX), null);
+            if (fraction >= 1.0)
+            {
+                refreshPlayButton();
+            }
+        });
 
         binding.playAudioBtn.setVisibility(View.GONE);
         binding.playAudioBtn.setOnClickListener(v ->
@@ -158,96 +222,50 @@ public class CharacterLinesFragment extends Fragment
             }
         });
         
-        characterLinesViewModel.getProcessedUtterances().observe(getViewLifecycleOwner(), processedUtterances ->{
-            if (binding == null)
+        // (Phase 4) The old processedUtterances -> bakePageAudio auto-chain is gone:
+        // the orchestrator owns synthesis + bake sequencing; this screen only renders
+        // sceneAudioProgress (observed above) and the stage label (below).
+
+        characterLinesViewModel.getGenerationStage().observe(getViewLifecycleOwner(), stage -> {
+            if (binding == null || stage == null)
             {
                 return;
             }
-            int numCharacterLines = characterLinesViewModel.getNumCharacterLines();
-            float progress = 0.0f;
-            if(processedUtterances == numCharacterLines && numCharacterLines > 0)
+            if (defaultStageLabelColors == null)
             {
-                binding.generateAudioProgressBar.setProgress(10000);
-                characterLinesViewModel.combineVoices(new MixingProcessListener()
-                {
-                    @Override
-                    public void onProgress(double progress)
-                    {
-                        // Runs on the audio-mixer background thread; the ViewModel
-                        // (and thus this mixing job) survives rotation, so marshal
-                        // to the UI thread and bail if the view is gone.
-                        Log.d("CharacterLinesViewModel", "combineVoices progress: " + progress);
-                        updateProgressBar((int) (progress * 10000), R.color.textblock_waiting_api);
-                    }
-
-                    @Override
-                    public void onEnd()
-                    {
-                        updateProgressBar(10000, R.color.textblock_done);
-                        characterLinesViewModel.setCurrentTextblockDone();
-                    }
-
-                    @Override
-                    public void onError(String message)
-                    {
-                        Log.e("CharacterLinesFragment", "Stitching failed: " + message);
-                        updateProgressBar(0, R.color.textblock_error);
-                    }
-                });
+                defaultStageLabelColors = binding.generationStageLabel.getTextColors();
+            }
+            if (stage == CharacterLinesViewModel.GenerationStage.FAILED)
+            {
+                binding.generationStageLabel.setTextColor(
+                        ContextCompat.getColor(requireContext(), R.color.textblock_error));
             }
             else
             {
-                try
-                {
-                    progress = characterLinesViewModel.mapIntToFloatRange(processedUtterances, characterLinesViewModel.getNumCharacterLines());
-                }
-                catch (IllegalArgumentException e)
-                {
-                    Log.e("CharacterLinesViewModel", "recordAllCharacterLines, " + e.getMessage());
-                }
-                binding.generateAudioProgressBar.setProgress((int) (progress * 10000));
+                binding.generationStageLabel.setTextColor(defaultStageLabelColors);
             }
+            binding.generationStageLabel.setText(stageLabelRes(stage));
+            binding.generationStageLabel.setVisibility(View.VISIBLE);
         });
-        
-        characterLinesViewModel.getWavFilesStitched().observe(getViewLifecycleOwner(), areFilesStitched -> {
-            if (binding == null)
-            {
-                return;
-            }
-            if(areFilesStitched)
-            {
-                Log.d("CharacterLinesFragment", "areFilesStitched: " + areFilesStitched);
-                // The merged per-block audio file now exists on disk; allow previewing it.
-                refreshPlayButton();
-                characterLinesViewModel.addBackgroundMusic(new MixingProcessListener()
-                {
-                    @Override
-                    public void onProgress(double progress)
-                    {
-                        updateProgressBar((int) (progress * 10000), null);
-                    }
 
-                    @Override
-                    public void onEnd()
-                    {
-                        updateProgressBar(10000, R.color.textblock_done);
-                        characterLinesViewModel.setCurrentTextblockDone();
-                    }
+    }
 
-                    @Override
-                    public void onError(String message)
-                    {
-                        Log.e("CharacterLinesFragment", "Soundscape/publish mixing failed: " + message);
-                        updateProgressBar(0, R.color.textblock_error);
-                    }
-                });
-            }
-            else
-            {
-                Log.d("CharacterLinesFragment", "Waiting to stitch files");
-            }
-        });
-        
+    private static int stageLabelRes(CharacterLinesViewModel.GenerationStage stage)
+    {
+        switch (stage)
+        {
+            case GENERATING_LINES:
+                return R.string.stage_generating_lines;
+            case BAKING_AUDIO:
+                return R.string.stage_baking;
+            case EXPORTING:
+                return R.string.stage_exporting;
+            case DONE:
+                return R.string.stage_done;
+            case FAILED:
+            default:
+                return R.string.stage_failed;
+        }
     }
     
     private void loadAllCharacters()
@@ -276,15 +294,19 @@ public class CharacterLinesFragment extends Fragment
     
     private void loadCharacterLines()
     {
-        characterLinesViewModel.getTextBlockWithData().observe(getViewLifecycleOwner(), new Observer<TextBlockWithData>()
+        // Scene-keyed: the rows are whatever lines overlap the scene's byte span.
+        // The generate/play controls stay hidden until Phase 4's per-scene pipeline.
+        characterLinesViewModel.getSceneLines().observe(getViewLifecycleOwner(), new Observer<List<CharacterLine>>()
         {
             @Override
-            public void onChanged(TextBlockWithData textBlockWithData)
+            public void onChanged(List<CharacterLine> lines)
             {
-                characterLinesViewModel.setNumCharacterLines(textBlockWithData.characterLines.size());
-                populateList(textBlockWithData.characterLines, storyCharacterNames);
+                if (lines == null) { return; }
+                latestSceneLines = lines;
+                populateList(lines, storyCharacterNames);
+                // Phase 4: per-scene generation is live again.
                 binding.generateAudioBtn.setVisibility(View.VISIBLE);
-                // Reveal Play if this block was already generated in a past session.
+                // Reveal Play if this scene's page was already baked in a past session.
                 refreshPlayButton();
             }
         });
@@ -293,20 +315,17 @@ public class CharacterLinesFragment extends Fragment
     private void populateList(List<CharacterLine> characterLines, List<String> characterNames)
     {
         binding.CharacterLineLayout.removeAllViews();
-        int i=0;
         for (CharacterLine line : characterLines)
         {
             View itemView = getLayoutInflater().inflate(R.layout.character_line_item, binding.CharacterLineLayout, false);
             Spinner spinner = itemView.findViewById(R.id.character_item_name);
             TextView textView = itemView.findViewById(R.id.character_item_line);
-        
+
             // Set up the spinner with an ArrayAdapter
             ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_item, characterNames);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spinner.setAdapter(adapter);
-            spinner.setTag(i);
-            i++;
-    
+
             spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener()
             {
                 boolean isSpinnerInitialSelected = true;
@@ -320,26 +339,41 @@ public class CharacterLinesFragment extends Fragment
                     else
                     {
                         String selectedCharacter = (String) parent.getItemAtPosition(position);
-                        int itemIndex = (int) parent.getTag();
-                        // Here you can call your function using the selected item
-                        characterLinesViewModel.updateCharacter(selectedCharacter, itemIndex, textblockId);
+                        // Reassign by the LINE's own identity (rows come from a scene-wide
+                        // overlap query, so a positional index would be meaningless here).
+                        characterLinesViewModel.updateCharacterForLine(selectedCharacter, line);
                     }
                 }
-    
+
                 @Override
                 public void onNothingSelected(AdapterView<?> adapterView)
                 {
-        
+
                 }
             });
         
             // Set the pre-selected value for the spinner
             int spinnerPosition = adapter.getPosition(line.getCharacterName());
             spinner.setSelection(spinnerPosition);
-        
+
             // Set up the text view
             textView.setText(line.getLine());
-        
+
+            // The line's translation in the active language, under the original
+            // (display-only, Phase 6) — hidden when there is no row for this line.
+            TextView translationView = itemView.findViewById(R.id.character_item_translation);
+            String translated = translationByLineId != null
+                    ? translationByLineId.get(line.getId()) : null;
+            if (translated != null && !translated.trim().isEmpty())
+            {
+                translationView.setText(translated);
+                translationView.setVisibility(View.VISIBLE);
+            }
+            else
+            {
+                translationView.setVisibility(View.GONE);
+            }
+
             // Add the view to the linear layout
             binding.CharacterLineLayout.addView(itemView);
         }
@@ -356,6 +390,15 @@ public class CharacterLinesFragment extends Fragment
      * @param progressValue progress in the 0..10000 range
      * @param colorRes      optional background color resource, or null to leave it unchanged
      */
+    /** Full range of the generation progress bar. */
+    private static final int PROGRESS_MAX = 10000;
+    /**
+     * The bar tracks the WHOLE run end-to-end instead of restarting per stage: line
+     * synthesis fills 0..this, the page bake (ambience render + decode/mix/encode +
+     * export) fills the rest up to {@link #PROGRESS_MAX}.
+     */
+    private static final int SYNTHESIS_PROGRESS_MAX = 4000;
+
     private void updateProgressBar(int progressValue, Integer colorRes)
     {
         FragmentActivity activity = getActivity();

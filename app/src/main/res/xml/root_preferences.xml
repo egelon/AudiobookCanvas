@@ -31,6 +31,33 @@
             android:entryValues="@array/network_voice_provider_values"
             android:title="@string/network_voice_provider_title"
             android:summary="@string/network_voice_provider_summary" />
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            app:key="auto_generate_audio"
+            app:persistent="true"
+            app:summaryOff="@string/auto_generate_audio_summary_off"
+            app:summaryOn="@string/auto_generate_audio_summary_on"
+            app:title="@string/auto_generate_audio_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/translation_header">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            app:key="translate_enabled"
+            app:persistent="true"
+            app:summaryOff="@string/translate_enabled_summary_off"
+            app:summaryOn="@string/translate_enabled_summary_on"
+            app:title="@string/translate_enabled_title" />
+        <ListPreference
+            android:key="translate_language"
+            android:defaultValue="bg_BG"
+            android:dependency="translate_enabled"
+            android:entries="@array/translate_language_entries"
+            android:entryValues="@array/translate_language_values"
+            android:title="@string/translate_language_title"
+            android:summary="@string/translate_language_summary" />
 
     </PreferenceCategory>
 

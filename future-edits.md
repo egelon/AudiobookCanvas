@@ -98,27 +98,22 @@ optionally when `genre_confidence` crosses a threshold mid-book, so a newly-owne
 firmed-up genre re-binds without a re-extraction.
 
 ### Bake lifecycle hardening (Phase-5 review carry-overs)
-Accepted-for-now gaps in the record→stitch→bake flow, all pre-existing patterns Phase 5
-inherited rather than introduced:
-- **Stale-completion guards:** `recordAllCharacterLines` re-arms `combineVoicesStarted`/
-  `backgroundMusicStarted` without cancelling in-flight async work, so re-triggering a run
-  while a previous stitch/mix is still processing lets the OLD completion consume the NEW
-  run's one-shot guard (a stale page can get published; the real one then never mixes).
-  *Later:* a per-run token (increment on start, completions carrying a stale token are
-  ignored) — cheap and kills the whole class.
-- **No cancel on VM destruction:** an in-flight `AudioMixer` keeps running when the
-  ViewModel dies; a re-entered fragment re-renders into the same `cacheDir/soundscape/
-  block_<id>` dir while the orphaned mix may still hold/delete those files. *Later:* track
-  the active mixer + `stop()` it in `onCleared()`.
-- **Failed-mix residue:** `mixSoundscape` swallows IOException before `processAsync`, so
-  its `onEnd` cleanup (publish + render-dir delete) never runs for that bake. The bake
-  pre-cleans the block's render dir on the next attempt, so growth is bounded to one
-  ambience WAV per block; a listener-visible failure callback would still be nicer.
-- **Fixed −6 dB narration under ambience:** the mixer divides every sample by the input
-  count (2 with the single pre-rendered ambience track: narration plays at 0.5 whenever
-  the soundscape is ON, full scale when OFF). Consistent across blocks — but if the gap
-  to soundscape-off pages ever matters, normalize the narration into the ambience render
-  instead (or fork the mixer).
+Accepted-for-now gaps in the record→bake flow, pre-existing patterns the single-pass
+bake (`PageBakeRepository`, which replaced the two-pass stitch+mix) inherited:
+- **Stale-completion guards:** `recordAllCharacterLines` re-arms `bakeStarted` without
+  cancelling in-flight async work, so re-triggering a run while a previous bake is still
+  processing lets the OLD completion race the NEW run. *Later:* a per-run token
+  (increment on start, completions carrying a stale token are ignored) — cheap and kills
+  the whole class.
+- **No cancel on VM destruction:** an in-flight bake keeps running on the write executor
+  when the ViewModel dies; a re-entered fragment re-renders into the same
+  `cacheDir/soundscape/block_<id>` dir while the orphaned bake may still read/delete
+  those files. *Later:* a volatile cancel flag checked between encoder chunks, set in
+  `onCleared()`.
+
+(Resolved by the single-pass bake, kept for history: the old "failed-mix residue" — the
+bake now always reaches `onError` and deletes the render dir on failure — and the old
+"fixed −6 dB narration under ambience" — the bake mixes narration at full scale.)
 
 ### `AmbienceAsset.effect_key` vs `semantic_key` modeling
 Bundled rows currently store the semantic key in **both** `effect_key` (to satisfy `@NonNull`)
@@ -129,6 +124,18 @@ consumes resolved `SceneLayer` rows), so this is **unblocked**: make `effect_key
 additive Room migration (schema churn) for a purely internal modeling win; fold it into the next
 schema-touching change (note `AmbienceAssetDao.findByEffectAndLevel` still queries `effect_key`
 for the per-project GENERATED-asset path).
+
+### Cross-scene bed crossfades across page boundaries (scene-anchored model)
+The scene-anchored pivot (`docs/superpowers/plans/2026-07-04-scene-anchored-domain-model.md`)
+makes one baked page per scene, so the in-page cross-scene bed crossfades `BedSegmentPlanner`
+performs today (same-bed merge + crossfade geometry across scene cuts inside a block page) no
+longer have anywhere to happen — scene transitions land on page boundaries. *Now:* pages get
+simple fade-in/out tails at their edges; adjacent same-bed scenes fade out and back in instead
+of carrying over. *Later*, two options the span model supports: (a) render each page's ambience
+with a short lead-in tail continuing the previous scene's bed and crossfade inside the first
+seconds of the page, or (b) player-side crossfade between Media3 items (needs custom mixing —
+Media3 has no built-in item crossfade). Revisit if the fade-out/fade-in seam is audible enough
+to matter in real listening.
 
 ### Play Billing hardening (Phase-6 deferrals)
 The Phase-6 store ships the plan-accepted minimum: client-side entitlements, no backend.

@@ -44,6 +44,10 @@ public class CharacterSettingsFragment extends Fragment
     private CharacterSettingsViewModel characterSettingsViewModel;
 
     private Map<String, String> voiceNamesMap;
+    // True when any scene is first-person (POV redirect active) — locks the Narrator row.
+    private boolean narratorPovLocked = false;
+    // Cached so a late-arriving POV flag can rebuild the (idempotent) row list.
+    private List<StoryCharacter> lastLoadedCharacters;
 
     // Reused to play back OpenAI voice samples (on-device previews go straight
     // through the TTS engine and never touch this player). Released in onDestroyView.
@@ -80,7 +84,23 @@ public class CharacterSettingsFragment extends Fragment
     {
         super.onViewCreated(view, savedInstanceState);
         characterSettingsViewModel = new ViewModelProvider(NavHostFragment.findNavController(this).getViewModelStoreOwner(R.id.nav_graph), new CharacterSettingsViewModelFactory(requireActivity().getApplication(), projectId)).get(CharacterSettingsViewModel.class);
-        
+
+        // First-person books lock the Narrator's picker: narration is voiced by each
+        // scene's POV character (dynamic redirect at synthesis time), so a hand-picked
+        // narrator voice would only apply to third-person scenes and mislead. Rebuild
+        // the rows when the flag flips (the row list is idempotent).
+        characterSettingsViewModel.getPovSceneCount().observe(getViewLifecycleOwner(), count -> {
+            boolean locked = count != null && count > 0;
+            if (locked != narratorPovLocked)
+            {
+                narratorPovLocked = locked;
+                if (lastLoadedCharacters != null && binding != null)
+                {
+                    loadCharacters(lastLoadedCharacters);
+                }
+            }
+        });
+
 
         characterSettingsViewModel.getMetadataWithCharacters().observe(getViewLifecycleOwner(), new Observer<MetadataWithCharacters>()
         {
@@ -248,6 +268,7 @@ public class CharacterSettingsFragment extends Fragment
 
     private void loadCharacters(List<StoryCharacter> storyCharacters)
     {
+        lastLoadedCharacters = storyCharacters;
         VoiceMode voiceMode = characterSettingsViewModel.getVoiceMode();
 
         // Build the spinner contents and bidirectional friendly<->voiceId maps for
@@ -364,6 +385,15 @@ public class CharacterSettingsFragment extends Fragment
 
             // Set up the text view
             characterName.setText(storyCharacters.get(i).getName());
+
+            // First-person books: the Narrator's voice is each scene's POV character's
+            // voice (dynamic redirect at synthesis time) — lock its picker so a manual
+            // choice can't silently apply to third-person scenes only.
+            if (narratorPovLocked && "Narrator".equals(storyCharacters.get(i).getName()))
+            {
+                voicePicker.setEnabled(false);
+                characterName.setText(getString(R.string.narrator_follows_pov_label));
+            }
 
             playVoiceSampleButton.setOnClickListener(new View.OnClickListener()
             {

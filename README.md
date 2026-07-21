@@ -7,7 +7,7 @@ Audiobook Canvas is an Android application that converts written text into a nar
 - **Text chunking and sanitizing** – The app reads a text file, splits it into small blocks, and cleans up OCR artifacts or extra whitespace. It can handle languages where the dialogue start and end markers are the same.
 - **Character recognition** – For each text block, the app sends a request to an OpenAI completion endpoint to perform Named Entity Recognition. This determines which character speaks each line of dialogue.
 - **Text to speech** – Lines can be synthesized either by Android's built‑in `TextToSpeech` or by OpenAI's speech synthesis endpoint. Voice samples are stored so they can be reused across projects.
-- **Audio mixing** – Individual WAV files are combined into a single audio book using the `android_audio_mixer` library. Background music can be added in parallel with narration.
+- **Audio baking** – Per-line clips are combined into a per-block page in a single streaming pass (decode → mix → encode) using Android's `MediaCodec`/`MediaMuxer`, with an optional scene-aware ambience soundscape mixed under the narration.
 - **Room database** – Projects, text blocks, and generated audio files are persisted locally using Room. Repositories and view models provide a clean separation between data and UI layers.
 - **Navigation architecture** – A single navigation graph describes the user flow from creating a project to listening to the final mix.
 
@@ -17,7 +17,6 @@ The app relies on several external services and libraries:
 
 - **OpenAI APIs** – Used for character recognition and optional text‑to‑speech synthesis.
 - **OkHttp** and **Gson** – Handle HTTP requests and JSON parsing.
-- **android_audio_mixer** – Mixes multiple WAV tracks into a final audio file.
 - **Android TextToSpeech** – Provides offline speech synthesis.
 
 To enable OpenAI calls, users must provide their API key in the app settings.

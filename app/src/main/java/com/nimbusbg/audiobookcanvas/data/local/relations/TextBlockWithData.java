@@ -1,28 +1,19 @@
 package com.nimbusbg.audiobookcanvas.data.local.relations;
 
 import androidx.room.Embedded;
-import androidx.room.Relation;
 
-import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
-import com.nimbusbg.audiobookcanvas.data.local.entities.MusicTrack;
-import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 
 import java.io.Serializable;
-import java.util.List;
 
+/**
+ * Read shape for the extraction-chunk list. Phase 5 of the 2026-07-04 scene-anchored
+ * plan removed the old relations: lines are span-anchored (no {@code text_block_id}
+ * to join on — fetch them via {@code CharacterLineDao.getLinesInRange}) and the
+ * legacy {@code MusicTrack} model is gone. Only the embedded block remains; the
+ * wrapper survives so existing consumers ({@code data.textBlock}) stay stable.
+ */
 public class TextBlockWithData implements Serializable
 {
     @Embedded public TextBlock textBlock;
-    @Relation(
-            parentColumn = "id",
-            entityColumn = "text_block_id"
-    )
-    public List<CharacterLine> characterLines;
-    
-    @Relation(
-            parentColumn = "background_track_id",
-            entityColumn = "id"
-    )
-    public MusicTrack musicTrack;
 }

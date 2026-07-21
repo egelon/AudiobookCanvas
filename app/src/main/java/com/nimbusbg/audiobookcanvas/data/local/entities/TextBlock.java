@@ -14,11 +14,7 @@ import java.io.Serializable;
                 @ForeignKey(entity = AudiobookProject.class,
                         parentColumns = "id",
                         childColumns = "project_id",
-                        onDelete = ForeignKey.CASCADE),
-                @ForeignKey(entity = MusicTrack.class,
-                        parentColumns = "id",
-                        childColumns = "background_track_id",
-                        onDelete = ForeignKey.SET_NULL)
+                        onDelete = ForeignKey.CASCADE)
         })
 public class TextBlock  implements Serializable {
     @NonNull
@@ -29,12 +25,6 @@ public class TextBlock  implements Serializable {
     @NonNull
     @ColumnInfo(name = "project_id")
     private int projectId;
-
-    @ColumnInfo(name = "background_track_id")
-    private Integer backgroundTrackId; // Nullable, so use Integer instead of int
-
-    @ColumnInfo(name = "background_track_volume")
-    private int backgroundTrackVolume;
 
     @NonNull
     @ColumnInfo(name = "generated_audio_path")
@@ -61,9 +51,8 @@ public class TextBlock  implements Serializable {
         this.projectId = projectId;
         this.generatedAudioPath = generatedAudioPath;
         this.text = text;
-        this.backgroundTrackVolume = 50;
         this.state = BlockState.NOT_REQUESTED;
-    
+
         storeTextLines();
     }
 
@@ -81,22 +70,6 @@ public class TextBlock  implements Serializable {
 
     public void setProjectId(int projectId) {
         this.projectId = projectId;
-    }
-
-    public Integer getBackgroundTrackId() {
-        return backgroundTrackId;
-    }
-
-    public void setBackgroundTrackId(Integer backgroundTrackId) {
-        this.backgroundTrackId = backgroundTrackId;
-    }
-
-    public int getBackgroundTrackVolume() {
-        return backgroundTrackVolume;
-    }
-
-    public void setBackgroundTrackVolume(int backgroundTrackVolume) {
-        this.backgroundTrackVolume = backgroundTrackVolume;
     }
 
     public String getGeneratedAudioPath() {
@@ -138,12 +111,33 @@ public class TextBlock  implements Serializable {
     {
         if(index >= 0 && index < this.textLines.length)
         {
-            return "textBlock_" + String.valueOf(id) + "_Line_" + String.valueOf(index) + ".mp3";
+            return lineAudioFileName(id, index);
         }
         else
         {
             return "textBlock_" + String.valueOf(id) + "_Line_-1.mp3";
         }
+    }
+
+    /**
+     * The canonical per-line clip filename for (block, line index) — usable without a
+     * loaded {@link TextBlock} instance (e.g. cache invalidation working from persisted
+     * {@code CharacterLine} rows). {@link #getLineAudioPath(int)} delegates here so the
+     * naming scheme stays in one place with {@link #parseLineAudioIndex}.
+     */
+    public static String lineAudioFileName(int blockId, int index)
+    {
+        return "textBlock_" + blockId + "_Line_" + index + ".mp3";
+    }
+
+    /**
+     * True iff {@code fileName} is a canonical per-line clip of ANY block (used by cache
+     * sweeps that don't know block ids, e.g. the voice-mode-flip purge). Rejects the
+     * {@code _Line_-1} error filename like {@link #parseLineAudioIndex}.
+     */
+    public static boolean isLineAudioFileName(String fileName)
+    {
+        return fileName != null && fileName.matches("textBlock_\\d+_Line_\\d+\\.mp3");
     }
 
     /**

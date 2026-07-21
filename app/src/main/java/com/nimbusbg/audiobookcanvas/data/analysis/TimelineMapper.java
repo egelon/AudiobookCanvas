@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
  * (soundscape Phase C, task 15).
  *
  * <p>A block's page audio is the SEQUENTIAL concatenation of its per-line clips
- * ({@code AudioMixingRepository.stitchAudioFiles}), so the play order plus each
+ * ({@code PageBakeRepository.bakePage}), so the play order plus each
  * clip's duration define a cumulative timeline: line 0 occupies
  * {@code [0, d0)}, line 1 {@code [d0, d0+d1)}, etc. Each line also maps to a
  * contiguous UTF-8 BYTE sub-range of the block: cumulative byte lengths of the

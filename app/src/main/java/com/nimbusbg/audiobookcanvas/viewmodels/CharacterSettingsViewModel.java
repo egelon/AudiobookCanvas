@@ -39,6 +39,9 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     private MediaStorageRepository mediaStorageRepository;
     
     private LiveData<MetadataWithCharacters> metadataWithCharacters;
+    // Non-zero when any scene is first-person: the Narrator's voice follows each
+    // scene's POV character (dynamic redirect), so its picker locks in the UI.
+    private final LiveData<Integer> povSceneCount;
 
     // Emits the absolute path of a freshly synthesized OpenAI voice sample so the
     // fragment can play it (OpenAI previews are files; on-device previews play
@@ -56,6 +59,14 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         this.voiceSampleText = "This is how the chosen voice sounds";
     
         this.metadataWithCharacters = databaseRepository.getMetadataWithAllCharactersByProjectId(this.projectId);
+        this.povSceneCount = com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase
+                .getInstance(application).sceneDao().countPovScenes(this.projectId);
+    }
+
+    /** Non-zero when any scene is first-person — the Narrator's voice picker locks. */
+    public LiveData<Integer> getPovSceneCount()
+    {
+        return povSceneCount;
     }
     
     public String getVoiceSampleText()

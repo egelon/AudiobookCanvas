@@ -1,5 +1,7 @@
 # Encrypted Audio Player Implementation Plan
 
+> ⚠️ **STALE — SUPERSEDED, DO NOT EXECUTE.** Written 2026-06-23. It parses block-keyed `_textBlock_<i>` filenames (deleted in Phase 5 — audio is now scene-keyed/content-addressed), pins Media3 **1.1.1**/compileSdk 33 (branch is on **1.5.1**/compileSdk 35), and adds a **separate** player Fragment that would regress the shipped `PlaybackService` background playback + media notification. Its hand-rolled seekable AES/CTR + 128-bit counter is also unnecessary now that pages are short and decrypted whole-in-memory. Replaced by [`2026-07-08-on-device-audio-encryption.md`](2026-07-08-on-device-audio-encryption.md), which wires a GCM decrypt-whole-page `DataSource` into the existing player. Kept for historical reasoning only.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add an in-app player that streams and decrypts the per-block `.enc` audiobook files on the fly (never writing plaintext to disk) and plays them as an ordered playlist, so users can only play audio this install generated.

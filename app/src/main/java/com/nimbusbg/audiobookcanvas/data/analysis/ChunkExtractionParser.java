@@ -194,9 +194,10 @@ public final class ChunkExtractionParser {
     }
 
     /**
-     * The {@code book_profile} section: the book's language, title, author and a genre
-     * guess with a confidence score and short reasoning. snake_case JSON fields that do
-     * not match a Java identifier are mapped via {@link SerializedName}.
+     * The {@code book_profile} section: the book's language, title, author, a genre
+     * guess with a confidence score and short reasoning, and the book-level narration
+     * POV. snake_case JSON fields that do not match a Java identifier are mapped via
+     * {@link SerializedName}.
      */
     public static final class BookProfile {
         private String language;
@@ -207,6 +208,8 @@ public final class ChunkExtractionParser {
         private double genreConfidence;
         @SerializedName("genre_reasoning")
         private String genreReasoning;
+        @SerializedName("narration_pov")
+        private String narrationPov;
 
         public String getLanguage() {
             return language;
@@ -230,6 +233,23 @@ public final class ChunkExtractionParser {
 
         public String getGenreReasoning() {
             return genreReasoning;
+        }
+
+        /**
+         * The book-level narration POV — one of {@code "first_person"},
+         * {@code "third_person"} or {@code "mixed"} (the book alternates POV) — or
+         * null when the field is absent or carries any other value (tolerant: an
+         * old-style response without it, or a stray model value, is not a failure).
+         */
+        public String getNarrationPov() {
+            if (narrationPov == null) {
+                return null;
+            }
+            String pov = narrationPov.trim();
+            if ("first_person".equals(pov) || "third_person".equals(pov) || "mixed".equals(pov)) {
+                return pov;
+            }
+            return null;
         }
     }
 }

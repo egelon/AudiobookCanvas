@@ -47,17 +47,20 @@ In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the reque
 - **Endpoints**: `R.string.openai_completions_endpoint` (`…/v1/chat/completions` — used by NER, scene detection, cast update, **and** language ID) and `R.string.openai_speech_endpoint` (`…/v1/audio/speech`), from `res/values/strings.xml`.
 - **Model IDs** (hardcoded in `GptApiRepository`):
   - NER, scene detection, language ID, cast update → **`gpt-5.4`** (a *reasoning* model).
-  - TTS → **`gpt-4o-mini-tts`** (response format `mp3`, speed `1.0`).
+  - TTS → **`gpt-4o-mini-tts`** (response format `mp3`, speed `1.0`, optional `instructions` — a per‑line performance direction; the model was chosen over `tts-1`/`tts-1-hd` because those reject `instructions`).
 
-### The five OpenAI requests
+### The OpenAI requests
 
 | Method | Model | `reasoning_effort` | `max_completion_tokens` | Response format |
 |--------|-------|--------------------|-------------------------|-----------------|
-| `getCompletion(text, roster, prev, tag, listener)` | `gpt-5.4` | `low` | 32000 | `CharacterLinesResponseSchema` |
+| `extractChunk(prevChunk, currChunk, roster, carryState, tag, listener)` — **the active analysis path** (book profile + cast + scenes + NER in one call) | `gpt-5.4` | `low` | 32000 | `ChunkExtractionResponseSchema` |
+| `getCompletion(text, roster, prev, tag, listener)` — legacy standalone NER, no live callers | `gpt-5.4` | `low` | 32000 | `CharacterLinesResponseSchema` |
 | `detectScenes(text, prev, openHint, tag, listener)` | `gpt-5.4` | `low` | 16000 | `SceneDetectionResponseSchema` |
 | `updateCast(prevChunk, currChunk, roster, tag, listener)` | `gpt-5.4` | `low` | 8000 | `CastUpdateResponseSchema` |
 | `getTextLanguage(sample, tag, listener)` | `gpt-5.4` | `low` | 4000 | `TextLanguageResponseSchema` |
-| `getSpeech(input, voice, tag, listener)` | `gpt-4o-mini-tts` | n/a | n/a | n/a (audio bytes) |
+| `getSpeech(input, voice, [instructions,] tag, listener)` | `gpt-4o-mini-tts` | n/a | n/a | n/a (audio bytes) |
+
+`getSpeech` has two overloads: the 4‑arg form sends no direction; the 5‑arg form sets the request's `instructions` field to a short voice‑acting direction (emotion/pacing/tone) when non‑blank — this is how per‑line dialogue emotion (stored on `CharacterLine.emotion` by the NER persist) reaches the synthesized clip.
 
 Because `gpt-5.4` is a reasoning model it **rejects** the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`); `GptChatRequest` therefore carries `reasoning_effort` + `max_completion_tokens` instead (both nullable, omitted for TTS). The NER system prompt is structured for **prompt caching** (a fixed instruction prefix + roster, then the variable block as a separate user message) and the headroom (32k) accounts for line‑by‑line output expanding 2–2.5× over the input.
 
@@ -69,6 +72,7 @@ Because `gpt-5.4` is a reasoning model it **rejects** the classic sampling param
 - **`SceneDetectionResponseSchema`** → `scenes: [{ start_line, end_line (0‑based, inclusive), valence, arousal, primary, secondary, description, participants[], continues_open, open_at_end }]`. `continues_open`/`open_at_end` drive the cross‑chunk open‑scene carry‑forward.
 - **`CastUpdateResponseSchema`** → `characters: [{ canonical_name, aliases[], gender ∈ {male,female,unknown}, age ∈ {child,young,adult,old,unknown} }]`.
 - **`TextLanguageResponseSchema`** → `language ∈ {en_US, en_GB, fr_FR, de_DE, es_ES, pt_PT, it_IT, ru_RU, bg_BG, el_GR}`.
+- **`ChunkExtractionResponseSchema`** (the unified per‑chunk call) → `{ book_profile, cast[], scene_breakdown[] (incl. sound_cues), ner_block[] }`. `book_profile` includes **`narration_pov`** (enum `first_person`/`third_person`/`mixed`, refined across chunks like genre; folded into `ProcessTextFileViewModel`'s mirror and persisted to `AudiobookData.narration_pov` on change — carried reasoning context only). Each `scene_breakdown` item includes **`pov_character`** — the canonical cast name whose first‑person perspective narrates the scene, `""` for third‑person (strict schemas forbid optional properties; the parser normalizes `""` → null, and `carryForward` preserves POV across chunk‑straddling scene merges) — persisted to `Scene.pov_character_name`. `ner_block` items are `{ line, character, surface_form, canonical_name, is_new_entity, confidence, emotion }` — `emotion` is a short per‑line **performance direction** (emotion/pacing/tone) for dialogue lines, **empty string for narration** (the Narrator is never directed); it is persisted to `CharacterLine.emotion` and later sent as the TTS `instructions`. `line` is a **verbatim echo of the input line** (prompt‑enforced), which is what lets `LineSpanMapper` locate each line's byte span at persist time. `ChunkExtractionParser` splits the four sections with per‑section failure isolation; missing POV fields (old‑style responses) parse as null.
 
 ### Request lifecycle
 

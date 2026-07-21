@@ -62,7 +62,7 @@ A ViewModel method takes a listener, calls a repository, and the repository subm
 | `DocumentExtractionListener` | `onExtracted`, `onDrmProtected`, `onError` | TXT/EPUB/PDF/DOCX text extraction |
 | `TtsInitListener` | `OnInitSuccess`, `OnInitFailure` | TTS engine init |
 | `TtsUtteranceListener` | `OnUtteranceStart/Done/Error` | on‑device synthesis progress |
-| `MixingProcessListener` | `onProgress(double)`, `onEnd()`, `onError(String)` (exactly one of `onEnd`/`onError` per job) | audio stitching/mixing |
+| `MixingProcessListener` | `onProgress(double)`, `onEnd()`, `onError(String)` (exactly one of `onEnd`/`onError` per job) | page-audio bake |
 | `CastUpdateListener` | cast‑change applied | NER cast reconciliation result |
 | `MergeAppliedListener` | merge done (+ undo record) | character merge transaction |
 | `RosterListener` | parsed roster string | building the cast roster for a prompt |
@@ -81,7 +81,7 @@ Both `OkHttpSingleton` and `TtsSingleton` use lazy, `synchronized getInstance(Co
 ### `LiveData` usage
 
 - Room DAO reads return `LiveData<…>`; repositories pass them straight through and ViewModels expose them (e.g. `getAllCharacters`, `getTextBlockWithData`, `getScenesByProjectId`).
-- Transient/progress state uses `MutableLiveData` updated with `postValue` from listener callbacks: `ttsInitStatus`, `wavFilesStitched`, `processedUtterances` in `CharacterLinesViewModel`; processing progress in `ProcessTextFileViewModel`.
+- Transient/progress state uses `MutableLiveData` updated with `postValue` from listener callbacks: `ttsInitStatus`, `processedUtterances`, `generationStage` in `CharacterLinesViewModel`; processing progress in `ProcessTextFileViewModel`.
 
 ## Conventions & patterns
 
@@ -97,11 +97,12 @@ Both `OkHttpSingleton` and `TtsSingleton` use lazy, `synchronized getInstance(Co
 - Write executor is defined alongside the DB — see [Data Persistence](data-persistence.md).
 - ViewModels are where listeners become `LiveData` — see [ViewModel Layer](viewmodel-layer.md).
 - The foreground `ProcessingService` keeps the process alive while these executors run with the screen off — see [Build, Config & Tooling](build-and-tooling.md).
+- The second foreground service, `PlaybackService` (the audiobook player), is the one place Media3 owns the threading: ExoPlayer runs its own playback thread and wake lock (`WAKE_MODE_LOCAL`); the session callbacks and periodic resume-point saves run on the main thread (SharedPreferences `apply`) — see [Audio Pipeline](audio-pipeline.md).
 
 ## Gotchas & tech debt
 
 - **No thread‑confined ordering for DB writes**: the write executor has 8 threads; sequences that depend on order (insert then read‑back) can race unless explicitly chained through callbacks.
-- **Synchronous `LiveData.getValue()` in ViewModels**: `CharacterLinesViewModel` (e.g. `waitForTTS`, `recordAllCharacterLines`, `combineVoices`) reads `projectMetadata.getValue()` / `currentTextBlockWithData.getValue()` directly, assuming the Fragment already observed and Room already delivered. If not yet loaded these return `null` → NPE.
+- **Synchronous `LiveData.getValue()` in ViewModels**: `CharacterLinesViewModel` (e.g. `waitForTTS`, `recordAllCharacterLines`, `bakePageAudio`) reads `projectMetadata.getValue()` / `currentTextBlockWithData.getValue()` directly, assuming the Fragment already observed and Room already delivered. If not yet loaded these return `null` → NPE.
 - **Synchronous file I/O on executor threads**: `ProcessTextFileViewModel.processChunk` now calls `BookSourceRepository.readSpan(...)` (blocking `RandomAccessFile`) at the top of each chunk, so it must only ever run off the main thread — every entry point routes through the back‑fill callback or `backoffExecutor` to guarantee the thread hop.
 - **`ttsOperationExecutor` is declared but unused**.
 - Listener callbacks run on background threads (executor/OkHttp/TTS); touching UI directly from them is unsafe — always go through `postValue`.

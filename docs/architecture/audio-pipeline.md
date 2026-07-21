@@ -1,25 +1,28 @@
 # Audio Pipeline (TTS, Mixing, Storage)
 
-This is the back half of the production pipeline: turning attributed `CharacterLine`s into a finished, scene‑aware **soundscaped** audiobook page on disk. It spans three repositories (`TtsRepository`, `AudioMixingRepository`, `MediaStorageRepository`), the soundscape support repos (`AmbienceLibraryRepository`, `SoundscapeInput`), the `TtsSingleton`, and the orchestration methods of `CharacterLinesViewModel`. Synthesis is **selectable per project**: on‑device Android TTS or OpenAI network TTS.
+This is the back half of the production pipeline: turning attributed `CharacterLine`s into a finished, scene‑aware **soundscaped** audiobook page on disk. It spans three repositories (`TtsRepository`, `PageBakeRepository`, `MediaStorageRepository`), the soundscape support repos (`AmbienceLibraryRepository`, `AmbienceRenderRepository`, `SoundscapeInput`), the `TtsSingleton`, and the orchestration methods of `CharacterLinesViewModel`. Synthesis is **selectable per project**: on‑device Android TTS or OpenAI network TTS.
 
 ## Responsibilities
 
 - Synthesize each `CharacterLine` to a per‑line `.mp3` using that character's assigned voice (on‑device or OpenAI).
-- Stitch a block's per‑line clips into one sequential "page" file.
-- Optionally bake a **scene‑aware soundscape** (ambience beds + scheduled one‑shots) under the narration.
+- Render the block's **scene‑aware ambience bus** (beds + scheduled one‑shots) as one page‑length WAV (when soundscape is enabled).
+- **Bake the page in ONE streaming pass**: decode each line clip once, mix the streamed ambience underneath, encode the page once.
 - Manage the on‑disk layout and publish the finished file to the device Music directory.
 
 ## Key types & files
 
 | Type | Role | Path |
 |------|------|------|
-| `CharacterLinesViewModel` | Orchestrates record → stitch → soundscape → publish | `viewmodels/CharacterLinesViewModel.java` |
+| `CharacterLinesViewModel` | Orchestrates record → render ambience → bake → publish | `viewmodels/CharacterLinesViewModel.java` |
 | `TtsRepository` | On‑device `TextToSpeech` synthesis + voice filtering | `data/repository/TtsRepository.java` |
 | `TtsSingleton` | Shared `TextToSpeech` engine | `data/singletons/TtsSingleton.java` |
 | `GptApiRepository.getSpeech` | OpenAI `gpt-4o-mini-tts` synthesis | `data/repository/GptApiRepository.java` |
-| `AudioMixingRepository` | `android_audio_mixer` wrapper (stitch / soundscape mix) | `data/repository/AudioMixingRepository.java` |
+| `PageBakeRepository` | Single‑pass decode → mix → AAC‑encode of the page | `data/repository/PageBakeRepository.java` |
+| `PcmSupport` | Shared MediaCodec decode + linear resample/upmix + WAV header | `data/repository/PcmSupport.java` |
+| `WavStreamReader` | Streams the rendered ambience WAV during the bake | `data/repository/WavStreamReader.java` |
+| `AmbienceRenderRepository` | Composes the page's ambience bus into one WAV | `data/repository/AmbienceRenderRepository.java` |
 | `AmbienceLibraryRepository` | Resolves bundled ambience assets to files | `data/repository/AmbienceLibraryRepository.java` |
-| `SoundscapeInput` | One placed bed/one‑shot for the mix | `data/repository/SoundscapeInput.java` |
+| `SoundscapeInput` | One placed bed/one‑shot for the ambience render | `data/repository/SoundscapeInput.java` |
 | `MediaStorageRepository` | File/folder mgmt + MediaStore publish | `data/repository/MediaStorageRepository.java` |
 | `VoicePreferences` / `SoundscapePreferences` | Voice mode + soundscape settings | `util/*.java` |
 | `MixingProcessListener` / `TtsUtteranceListener` / `TtsInitListener` | Progress callbacks | `data/listeners/*.java` |
@@ -33,25 +36,31 @@ sequenceDiagram
     participant VM as CharacterLinesViewModel
     participant SYN as TTS (on-device | OpenAI)
     participant MS as MediaStorageRepository
-    participant MIX as AudioMixingRepository
+    participant REN as AmbienceRenderRepository
+    participant BAKE as PageBakeRepository
     VM->>VM: recordAllCharacterLines()  (VoiceMode = ON_DEVICE | OPENAI)
     loop each CharacterLine
-        VM->>SYN: synthesize(line, getVoiceByCharacterName(char))
-        SYN-->>VM: per-line .mp3 written
+        alt clip already cached on disk (non-empty)
+            VM->>VM: skip synthesis, count as processed
+        else clip missing / invalidated
+            VM->>SYN: synthesize(line, getVoiceByCharacterName(char))
+            SYN-->>VM: per-line .mp3 written
+        end
         VM->>VM: processedUtterances = processedCount.incrementAndGet()
     end
-    VM->>VM: combineVoices()
+    VM->>VM: bakePageAudio()
     VM->>MS: getMatchingFilesForId(folder, blockId)
-    VM->>MIX: stitchAudioFiles(files, page) [SEQUENTIAL]
-    MIX-->>VM: onEnd -> delete line files, wavFilesStitched=true
-    VM->>VM: addBackgroundMusic()  (soundscape entry point)
+    VM->>VM: captureClipDurations() (real per-line timings)
     alt SoundscapePreferences.isEnabled()
-        VM->>VM: buildSoundscapeInputs() (scenes -> layers -> placed inputs)
-        VM->>MIX: mixSoundscape(page, out, inputs) [PARALLEL]
+        VM->>REN: renderAmbienceForBlock() (scenes -> layers -> ONE page-length WAV)
     else disabled
-        VM->>VM: export stitched narration as-is
+        VM->>VM: ambience = null
     end
-    MIX-->>VM: onEnd -> moveFileToMusicDirectory()
+    VM->>BAKE: bakePage(clips, ambienceWav, bakedFile)
+    BAKE->>BAKE: per clip decode once -> mix streamed ambience -> AAC-encode once
+    BAKE-->>VM: onEnd -> KEEP line clips (synthesis cache)
+    VM->>VM: publishPreviewCopy() (canonical page file for the Play preview)
+    VM->>MS: moveFileToMusicDirectory(bakedFile)
 ```
 
 ### Synthesis — two selectable modes
@@ -59,64 +68,95 @@ sequenceDiagram
 `recordAllCharacterLines` reads `VoicePreferences.getVoiceMode(...)` and branches per line; **both modes resolve the character's assigned voice** via `getVoiceByCharacterName` (no more random‑per‑line voices), and both increment an `AtomicInteger` published as `processedUtterances`:
 
 - **ON_DEVICE** — `recordCharacterLine` → `TtsRepository.speakCharacterLine` using the character's on‑device voice (fallback `en-us-x-tpd-network`) via `TtsSingleton.getTts().synthesizeToFile(...)`. `TtsRepository.initTTS` filters voices to the book's `Locale`.
-- **OPENAI** — `recordOpenAiVoiceCharacterLine` → `GptApiRepository.getSpeech(line, voice, …)` against `gpt-4o-mini-tts` (`response_format mp3`). The stored voice is used if it's a valid OpenAI voice, otherwise `VoicePreferences.defaultOpenAiVoice()`; OpenAI voices are gender‑pooled and round‑robined when assigned (see `VoicePreferences`). The response bytes are streamed to `getExternalFilesDir()/<audiobookName>/<fileName>` and the listener fires once.
+- **OPENAI** — `recordOpenAiVoiceCharacterLine` → `GptApiRepository.getSpeech(line, voice, emotion, …)` against `gpt-4o-mini-tts` (`response_format mp3`). The stored voice is used if it's a valid OpenAI voice, otherwise `VoicePreferences.defaultOpenAiVoice()`; OpenAI voices are gender‑pooled and round‑robined when assigned (see `VoicePreferences`). `CharacterLine.emotion` — the short per‑line performance direction NER emits for **dialogue** lines (always null for Narrator lines) — is sent as the request's `instructions` field, so character speech is acted (emotion/pacing/tone) while narration stays undirected; null/blank emotion omits the field. The response bytes are streamed to `getExternalFilesDir()/<audiobookName>/<fileName>` and the listener fires once.
 
 Voice mode is chosen in settings (`VoicePreferences.VoiceMode = ON_DEVICE | OPENAI`, keyed off the "use HQ" switch).
 
-### Stitching
+### Per-line clip cache — CONTENT-ADDRESSED (Phase 4 of the scene-anchored plan)
 
-`combineVoices` (guarded by `combineVoicesStarted` against rotation re‑entry) gathers the block's per‑line clips via `MediaStorageRepository.getMatchingFilesForId(folder, blockId)` (sorted by the number embedded in the name) and calls `AudioMixingRepository.stitchAudioFiles` — sequential concatenation via the mixer's `processAsync()`. On `onEnd` the per‑line files are deleted, `wavFilesStitched` is set, and the mixer is released. The output filename is the block's `generatedAudioPath` (`<projectID>_textBlock_<i>.mp3`).
+The per-line clips are a **persistent synthesis cache**: they survive the page bake, and the scene job skips synthesis for any line whose clip file already exists non-empty. A re-generation therefore only pays (money + latency, in OPENAI mode) for clips whose **key changed**.
 
-Two failure paths are guarded explicitly (the stitch path reports through the app's `MixingProcessListener`, whose `onError(String)` fires instead of `onEnd` — the fragment paints the progress bar `textblock_error` rather than the pipeline hanging on a never-set `wavFilesStitched`):
+The cache is **content-addressed** (`util/AudioFileNames.clipFileName`, JVM-tested): the filename is `clip_<sha256/16B>.mp3` over `voiceMode | resolvedVoice | lang | text | emotion` — everything that changes what the clip *sounds like* and nothing that doesn't (speaker identity is deliberately excluded: two characters sharing a voice saying the same words share one clip). **Invalidation is automatic by construction** — a voice change, speaker reassignment, text/emotion edit, speech-language switch, or the on-device/OpenAI mode flip simply yields a different key; nothing purges anything. Stale files become **orphans**, swept by `SceneAudioOrchestrator.gcOrphanClips` before every scene job: the live key set is computed **project-wide and MULTI-LANGUAGE** — per line the original-language key (book lang + the line's own text) plus, for each supported translation target (`bg_BG`, `fr_FR`), the translated key wherever a `lineTranslation` row exists, so every language's clips stay warm across translation toggles; voices/mode resolve as usual (incl. the per-scene Narrator→POV redirect). Content-keyed files outside the set, ALL legacy `textBlock_*_Line_*.mp3` clips, and the obsolete `.voice_mode` marker are deleted; scene pages are never touched. The old coupled purge machinery (`purgeLineClips*`, `sameLines` cache-warm check, `ensureClipCacheMatchesVoiceMode`) is **legacy pending Phase-5 deletion**. The user-facing **Clear audio cache** button (`ProjectSetupFragment`) remains the full manual wipe.
 
-- **Self‑input truncation** — constructing `AudioMixer(outputPath)` opens a `MediaMuxer` that TRUNCATES the output file before any input is read, so a stale copy of the output page matched into the input list (a re‑bake into the same folder) would be destroyed and then fail `MediaExtractor.setDataSource`. `AudioMixingRepository.excludeOutputFile` (pure, JVM‑tested in `StitchInputFilterTest`) drops any input at the output's absolute path; `combineVoices` applies it too so the post‑stitch `deleteFiles` can never delete the fresh output.
-- **Empty input list** — when no line clips exist (e.g. every TTS request failed; error callbacks still advance the processed counter, so the stage fires anyway), `combineVoices` bails with `onError` before touching the executor, and `stitchAudioFiles` independently refuses to construct the mixer (starting it with zero inputs throws an unchecked `UnsupportedOperationException`, which on `databaseWriteExecutor` would kill the process). `stitchAudioFiles` also catches `RuntimeException` around mixer setup/start for the same reason. On error the per‑line clips are kept for a retry.
+Failure hygiene keeps existence == validity: the OpenAI path writes the body only when `response.isSuccessful()` (an error JSON written to a clip path would poison the cache) and deletes half-written files on mid-write IO errors before reporting `OnError`; the on-device path deletes the partial file on utterance error, resolving it from the callback's utteranceId because the TTS progress listener is engine-global.
 
-### Soundscape baking & publish
+### The per-scene job chain (`SceneAudioOrchestrator`, Phase 4)
 
-`addBackgroundMusic` is the publish entry point and is gated on `SoundscapePreferences.isEnabled()`:
+Audio production is orchestrated per SCENE by a process-wide singleton with a small job pool (`SCENE_JOB_PARALLELISM = 2`) — several scenes' network-bound synthesis overlaps, while every ambience render + page bake serializes on one lock (MediaCodec instances are the scarce device resource; the lock also keeps the soundscape-resolution self-heal race-free). **Rate limiting:** OpenAI TTS requests draw from a global fair semaphore (`MAX_CONCURRENT_TTS = 4` in flight across all jobs), and a 429/5xx response releases its permit and retries up to 3 attempts honoring `Retry-After` (exponential 2·2^n s fallback, capped at 30 s) — so batch generation can't stampede the API. The ACTIVELY-running scenes' 0..1 progress is observable (`getSceneProgress`, whole-percent granularity; queued-but-waiting scenes deliberately show nothing) and drives the per-row determinate progress bar on the scene list; `enqueueReadyScenes` pre-filters pages already baked **for the active language** before queueing so finished scenes never re-enter the queue. Chain per scene: **translate (when enabled) → GC orphans → synthesize missing content-addressed clips → render this scene's ambience → `bakePage` → publish**. **Translation (Phase 6, amendment D) lives only here:** each job captures the active target language ONCE (`TranslationPreferences`; null = off). When active and the scene isn't fully translated (`TranslationRepository.isRangeFullyTranslatedSync`), the job's first step is one blocking `GptApiRepository.translateScene` call (glossary carried forward per language, awaited ≤240 s) parsed by `SceneTranslationParser` under the **all-or-nothing** contract — HTTP failure, timeout, or an incomplete parse aborts the job persisting nothing (the translated page never appears, so the auto path naturally retries on the next chunk); success persists the scene's `LineTranslation` rows and merges its `glossary_additions` (first rendering wins). Downstream the job speaks the translation rows (`resolveSpokenText`; a missing row aborts rather than baking a mixed-language page), keys clips on the active lang + spoken text, initializes on-device TTS with the TARGET locale, and bakes to the lang-suffixed page name — original and translated pages coexist on disk. Emotion directions are never translated (model instructions, sent verbatim). Two drivers share the queue, so a scene can never bake twice concurrently: the processing pass auto-enqueues every READY scene after each chunk's tiling and once at end-of-extraction (`enqueueReadyScenes`, gated on `GenerationPreferences.isAutoGenerateAudio`, `force=false` skips already-baked pages), and the review screen's Generate button re-bakes explicitly (`force=true`; warm clips make post-review re-bakes cheap). Voice resolution applies the **Narrator→POV redirect**: in a first-person scene (`scene.pov_character_name`) narration is spoken in the POV character's voice — resolved dynamically per job, never copied, so changing that character's voice re-keys the narration clips automatically. Clip inputs are collected **in line order by their computed names** (no directory globbing); a line whose synthesis failed is skipped, matching the old bake-what-exists behavior.
 
-- **Enabled** → `buildSoundscapeInputs` (on the DB write executor) loads the scenes overlapping this block (`SceneDao.getScenesOverlapping`), selects ambience layers for each scene's mood/intensity (`SoundscapeSelector`, dedup‑aware), resolves each chosen `AmbienceAsset` to a playable file (`AmbienceLibraryRepository.resolveBundledFile`), and computes per‑scene time windows + deterministic one‑shot firing times (the timeline/scheduler helpers) into a `List<SoundscapeInput>`. `AudioMixingRepository.mixSoundscape(page, out, inputs)` then mixes the narration at full volume with the beds and one‑shots in **parallel**.
-- **Disabled** → the stitched narration is exported unchanged.
+### The single‑pass bake
 
-Either way the result is published to `Music/AudiobookCanvas/<audiobookName>` via `MediaStorageRepository.moveFileToMusicDirectory` (`MediaStore`).
+The job captures each clip's real duration, renders the ambience bus (below), then calls `PageBakeRepository.bakePage(clips, ambienceWav, bakedFile, listener)` on the orchestrator's job thread (the bake is synchronous by contract; the listener fires on that thread).
 
-This replaces the old hardcoded single bundled track (`R.raw.enchanted_duel` at 20%). A **legacy** `AudioMixingRepository.addBackgroundMusic(page, music, volume, …)` still exists for the single‑track path, and the three `res/raw/*.wav` cues plus the `MusicTrack` entity remain from that era.
+`bakePage` walks the clips in order: `PcmSupport.decode` (one MediaCodec decode per clip), `PcmSupport.convert` to the bake target (44.1 kHz stereo — mono narration is upmixed, other rates linearly resampled), sums each chunk against the ambience WAV streamed via `WavStreamReader` (narration at FULL loudness; int accumulate + `clampToPcm16` saturation), and feeds the mixed PCM straight into a `MediaCodec` AAC‑LC encoder (128 kbps) draining into a `MediaMuxer` (MP4 container, the block's `generatedAudioPath` name `<projectID>_textBlock_<i>.mp3` — the extension is historical). The page's length is exactly the narration's; a long ambience bus is truncated, a short one padded with silence. On `onEnd` the per‑line clips are **kept** (they are the synthesis cache, see above).
 
-### File naming (deterministic)
+This replaced the old two‑pass `android_audio_mixer` flow (sequential stitch to an intermediate page, then a parallel re‑decode + re‑encode soundscape mix): the page is now encoded once instead of twice, the intermediate page file and its extra decode are gone, and the library's divide‑by‑input‑count behaviour — which halved the narration's amplitude even in the 2‑input mix — is gone with it (the JitPack dependency is removed).
+
+Failure paths (the bake reports through the app's `MixingProcessListener`; `onError(String)` fires instead of `onEnd` and the fragment paints the progress bar `textblock_error`):
+
+- **Self‑input truncation** — constructing the `MediaMuxer` TRUNCATES the output file before any input is read, so a stale copy of an output page matched into the input list would be destroyed and read back as a zero‑byte input. `PageBakeRepository.excludeOutputFile` (pure, JVM‑tested in `PageBakeInputFilterTest`) drops any input at the output's absolute path; `bakePageAudio` applies it for both the canonical preview path and the bake target.
+- **Empty input list** — when no line clips exist (e.g. every TTS request failed; error callbacks still advance the processed counter, so the stage fires anyway), both `bakePageAudio` and `bakePage` bail with `onError` before the muxer exists.
+- **Undecodable clip / codec stall / write failure** — `bakePage` never throws (it runs on the shared `databaseWriteExecutor`): it deletes the partial output, keeps the line clips for a retry, and reports `onError`.
+
+### Soundscape render & publish
+
+When `SoundscapePreferences.isEnabled()`, `SceneAudioOrchestrator.renderAmbienceForScene` maps THIS scene's resolved `SceneLayer`s to assets (`AmbienceLibraryRepository.resolveBundledFile`, with the idempotent resolution self‑heal when layers are missing but owned assets exist), builds ONE window spanning the whole page (page == scene, so the byte→time mapping is trivially exact) with **closed edges** — `BedSegmentPlanner` therefore fades the beds in and out at the page boundaries (the true cross‑scene crossfade is deferred; see `future-edits.md`) — schedules the one‑shots deterministically, and composes everything into ONE page‑length 44.1 kHz stereo WAV (`AmbienceRenderRepository.renderAmbienceTrack`). That WAV is what the bake streams under the narration; `null` (no layers / nothing audible / render failure) simply means a narration‑only page. When soundscape is disabled the same bake runs with no ambience input.
+
+On success the baked page is copied over the scene's canonical page file (the Play‑button preview, `getGeneratedAudioFile`) and published to `Music/AudiobookCanvas/<audiobookName>` via `MediaStorageRepository.moveFileToMusicDirectory` (`MediaStore`), which deletes the baked temp copy.
+
+**Playback** queues the scene pages in book order: `PlayerViewModel` observes the project's scenes and `PlaybackQueue.buildPlayableScenes` resolves them to existing page files ordered by `start_offset` **in the active language** (translation on = only that language's suffixed pages qualify — a scene whose translated page isn't baked yet is simply not playable, never a cross-language fallback; resume points key on scene ids).
+
+The scene‑aware soundscape replaces the old hardcoded single bundled track (`R.raw.enchanted_duel` at 20%); the three `res/raw/*.wav` cues plus the `MusicTrack` entity remain from that era (schema only — no code path).
+
+### File naming (ONE home: `util/AudioFileNames`)
 
 | Artifact | Pattern | Source |
 |----------|---------|--------|
-| Per‑line clip | `textBlock_<blockId>_Line_<index>.mp3` | `TextBlock.getLineAudioPath` |
-| Per‑block page | `<projectID>_textBlock_<i>.mp3` | `AudiobookRepository.insertTextBlocks` |
+| Per‑line clip (content‑addressed) | `clip_<sha256/16B‑hex>.mp3` over `voiceMode\|voice\|lang\|text\|emotion` | `AudioFileNames.clipFileName` / `isClipFileName` |
+| Per‑scene page (derived, never stored) | `<projectId>_scene_<sceneId>.mp3` (original language) / `<projectId>_scene_<sceneId>_<lang>.mp3` (translated, Phase 6 — null/empty lang = unsuffixed) | `AudioFileNames.scenePageFileName` / `isScenePageFileName` |
 | Published file | `Music/AudiobookCanvas/<audiobookName>/…` | `MediaStorageRepository.moveFileToMusicDirectory` |
+| *(legacy, GC'd)* | `textBlock_<blockId>_Line_<index>.mp3` / `<projectID>_textBlock_<i>.mp3` | `TextBlock.lineAudioFileName` — pending Phase‑5 removal |
 
 ### Bundled ambience library
 
 The soundscape draws on a CC0 ambience library under `app/src/main/assets/ambience/` — `manifest.json` (V‑A coordinates, `category` BED/ONESHOT/MUSIC, `intensity_level`, license/provenance) plus `bed/` (looping ambience, ~17 MB) and `oneshot/` (short events). `AmbienceLibraryRepository` seeds the catalog into the `ambienceAsset` table on first run (CC0‑only) and resolves assets to cached files at mix time. See [Repository Layer](repository-layer.md) and `docs/soundscape-implementation/AMBIENCE_MANIFEST.md`.
 
+### Playback — the audiobook player
+
+The consumer of the baked pages: `PlayerFragment` → `PlaybackService` (`services/PlaybackService.java`, a Media3 `MediaSessionService` owning an `ExoPlayer`). The queue is the project's baked block pages in ascending‑block‑id order, filtered to files that exist non‑empty (`util/PlaybackQueue.buildPlayableBlocks` — pure, JVM‑tested), built by `PlayerViewModel` and submitted as `MediaItem`s whose `mediaId` is the block id and whose metadata extras carry the project id.
+
+Service contract (see the class javadoc for the authoritative version):
+
+- **Background/foreground:** playback runs in the service (survives rotation/screen‑off/app‑switch) under a `mediaPlayback` foreground notification (id **2001** — `ProcessingService` owns 1001). While playing, the notification is ongoing: not swipeable, immune to clear‑all. Its buttons are play/pause plus three custom session commands: `CMD_REWIND_10`, `CMD_FORWARD_10`, and `CMD_STOP_PLAYBACK` (the **X**) — the only sanctioned stop, which saves the resume point, stops the player, removes the notification, and stops the service. Prev/next player commands are stripped from the media‑notification controller only.
+- **Wake locks:** `C.WAKE_MODE_LOCAL` — ExoPlayer holds a partial wake lock only while playing; `onDestroy`'s `player.release()` guarantees no wake lock survives the notification's removal.
+- **Resume point:** `util/PlaybackPositionStore` (SharedPreferences, per project: block id + position + speed) — written every 5 s while playing and on every pause/transition, cleared when the book plays to the end; read back by `PlayerFragment` when it (re)submits a queue. Deliberately not Room — device‑local ephemera tied to this install's files.
+- A queue rebuilt while the same project's session is live is NOT resubmitted (a block baked mid‑listen appears next time the queue is submitted).
+
 ## Conventions & patterns
 
-- Synthesize to per‑line files, then stitch by globbing the block id; never assume an in‑memory list survives the async hops.
-- Mixing is async (`processAsync`). The stitch path reports through the app's `MixingProcessListener` (`onProgress`/`onEnd`/`onError` — exactly one of `onEnd`/`onError` fires per job); the soundscape/publish mixes still take the library's `AudioMixer.ProcessingListener`, bridged to `MixingProcessListener` in the ViewModel.
-- Never feed the mixer an input at its own output path (constructing `AudioMixer` truncates the output — use `AudioMixingRepository.excludeOutputFile`) and never start it with zero inputs (unchecked throw).
+- Synthesize to per‑line files, then bake by globbing the block id; never assume an in‑memory list survives the async hops.
+- The per‑line clips are a persistent cache whose validity is their existence: never delete them after baking, never write a non‑audio/partial body to a clip path, and pair every DB write that changes what a clip should sound like with the matching `AudiobookRepository.purgeLineClips*` call in the same executor task.
+- The bake is synchronous and blocking by contract — the ViewModel owns the thread hop (one `databaseWriteExecutor` task runs capture → render → bake). It reports through the app's `MixingProcessListener` (`onProgress`/`onEnd`/`onError` — exactly one of `onEnd`/`onError` fires per call) and never throws on the executor.
+- Never feed the bake an input at its own output path (constructing the `MediaMuxer` truncates the output — use `PageBakeRepository.excludeOutputFile`) and never start it with an empty input list.
+- The bake target format (`PageBakeRepository.TARGET_SAMPLE_RATE`/`TARGET_CHANNELS`) and the ambience render's output format are THE SAME constants by construction — change them together or the bake drops the ambience (format mismatch is a graceful skip, not an error).
 - `TtsSingleton.getTts()` throws if the engine isn't initialised — gate on‑device synthesis on `TtsInitListener` success.
 - Resolve a character's voice consistently via `getVoiceByCharacterName`; never pick a fresh voice per line.
-- Soundscape layer selection, timeline mapping, and one‑shot scheduling stay in pure helpers; the repository only does IO/mixing around them.
+- Soundscape layer selection, timeline mapping, and one‑shot scheduling stay in pure helpers; the repositories only do IO/codec work around them.
 
 ## Interactions / dependencies
 
 - Consumes OpenAI TTS from the [Network Layer](network-layer.md) (`getSpeech`, `gpt-4o-mini-tts`).
 - Reads `CharacterLine`s, `TextBlock` state, and `Scene`/`SceneLayer`/`AmbienceAsset` rows from [Data Persistence](data-persistence.md).
 - Driven by `CharacterLinesViewModel` — see [ViewModel Layer](viewmodel-layer.md).
-- `android_audio_mixer` is a JitPack dependency — see [Build, Config & Tooling](build-and-tooling.md).
+- Decode/encode is all platform `MediaCodec`/`MediaMuxer` — no third‑party audio library (the former `android_audio_mixer` JitPack dependency is removed).
 
 ## Gotchas & tech debt
 
-- **Soundscape mixing is "v1"**: mixer‑wide looping only (no per‑input loop control), so a one‑shot can repeat when the bed loops; no crossfades, no per‑input end times, and no dynamic ducking of ambience under speech. Missing asset files are skipped gracefully. These are documented follow‑ups from the soundscape task‑16 handoff.
-- **`addBackgroundMusic` legacy path** is retained alongside `mixSoundscape`; the `MusicTrack` entity / `TextBlock.background_track_*` columns and the `res/raw/*.wav` cues are now superseded by the `AmbienceAsset` model.
+- **No dynamic ducking** of ambience under speech — the ambience bus is mixed at its planned gains regardless of narration content.
+- **Narration resampling is linear interpolation** (`PcmSupport.convert`): fine for 24 kHz TTS speech upsampled to 44.1 kHz, but not a band‑limited resampler — revisit if a hi‑fi source ever feeds the bake.
+- **`MediaCodec` paths are device‑only**: `PcmSupport.decode` and the bake's encode loop cannot run under JVM tests (the pure parts — convert, WAV header/reader, input filter, clamp — are JVM‑tested in `PcmSupportConvertTest`/`WavStreamReaderTest`/`PageBakeInputFilterTest`).
+- The `MusicTrack` entity / `TextBlock.background_track_*` columns and the `res/raw/*.wav` cues remain from the pre‑soundscape era (schema only — no code path).
 - **`TtsRepository.ttsOperationExecutor` (single‑thread pool) is declared but unused** — synthesis runs on the TTS engine's own callback threads.
-- `getMatchingFilesForId` matches/orders by digits embedded in the filename — fragile if other files in the folder share those digits.
 - The orchestration reads `LiveData.getValue()` synchronously (e.g. `currentTextBlockWithData.getValue()`), assuming the Fragment already populated it — see [Concurrency & Async Model](concurrency-and-async.md).
 - The bundled ambience adds ~17 MB to the APK and ships under an asserted (not independently verified) CC0 license — see [Build, Config & Tooling](build-and-tooling.md).
 

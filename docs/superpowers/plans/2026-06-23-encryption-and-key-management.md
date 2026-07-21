@@ -1,5 +1,7 @@
 # Encryption & Key Management Implementation Plan
 
+> ⚠️ **STALE — SUPERSEDED, DO NOT EXECUTE.** Written 2026-06-23 against the pre-Phase-5 block-keyed pipeline (`_textBlock_<i>`), Media3 1.1.1, compileSdk 33, and `CharacterLinesViewModel.onEnd()` call sites that the Phase-5 `SceneAudioOrchestrator` refactor replaced. The audio-DRM design is rebased onto the current `music` branch (scene-keyed, envelope-encryption + GCM, existing `PlaybackService`, Media3 1.5.1) in [`2026-07-08-on-device-audio-encryption.md`](2026-07-08-on-device-audio-encryption.md). The API-key-into-Keystore-GCM portion here is still directionally useful but must be re-hardened (singleton/race, broad exception handling, off-main-thread) and reconciled with free-builtin ElevenLabs voices before use. Kept for historical reasoning only.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Encrypt the final generated audiobook with a per-install hardware-backed key so it can only be played by this app on this device, and move every API key (OpenAI + ElevenLabs) into Keystore-backed encrypted storage — removing the hardcoded ElevenLabs key.

@@ -16,6 +16,12 @@ and [`2026-06-30-layered-soundscape-scene-graph.md`](2026-06-30-layered-soundsca
 | licensing amendment | `ac3ce11` → `b51ee95` | see below |
 | 6 billing/store + doc reconcile | in progress (this doc is part of it) | |
 
+**Supersession (2026-07-04):** the **"Audio unit"** decision below ("no scene-as-chunk; only
+audio is scene-aligned") is superseded by
+[`2026-07-04-scene-anchored-domain-model.md`](2026-07-04-scene-anchored-domain-model.md) —
+scenes become the review + audio unit, lines anchor to `BookSource` byte spans, `TextBlock`
+demotes to a transient extraction chunk. Everything else in this plan stands.
+
 **Amendment (2026-07-02, supersedes the "Asset sourcing" row below):** ElevenLabs support
 confirmed generated SFX may ship **pre-baked into the app when NOT gated by an IAP** — §9(c)
 only forbids selling the output as standalone files. The gate is therefore **tier-aware**

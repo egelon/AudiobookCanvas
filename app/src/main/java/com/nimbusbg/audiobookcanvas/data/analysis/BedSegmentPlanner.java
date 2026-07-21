@@ -10,18 +10,17 @@ import java.util.TreeMap;
  * Pure planner for PRE-RENDERED ambience-bed segments: scene-aligned bed windows
  * in &rarr; renderable clips with baked piecewise-linear gain envelopes out.
  *
- * <p><b>Why pre-rendered:</b> the bundled {@code android_audio_mixer} library
- * (wrapped by {@code AudioMixingRepository}) has NO per-input looping, fades,
- * end times or crossfades &mdash; a mixer input only supports {@code setVolume}
- * + {@code setStartTimeUs}. Fade-ins/outs, scene&rarr;scene crossfades and
- * volume ramps therefore cannot happen at mix time. Instead, each bed is
- * pre-rendered into a clip of exact length whose gain envelope is baked into
- * the samples: an Android-side renderer consumes each {@link BedSegment}
- * (loop-filling the source asset to {@code durationUs}, multiplying by the
- * envelope, writing a WAV) and drops the result into the mix as a plain static
- * input at {@code startUs}. This class is the PURE half of that split: it only
- * decides <i>what</i> to render. No Android/Room/IO, no RNG, no clock &mdash;
- * the plan is a deterministic function of its inputs.</p>
+ * <p><b>Why pre-rendered:</b> the single-pass page bake
+ * ({@code PageBakeRepository.bakePage}) streams the ambience bus sequentially
+ * under the narration &mdash; nothing positional can happen at mix time.
+ * Fade-ins/outs, scene&rarr;scene crossfades, loop-fill and volume ramps must
+ * therefore already be flattened into the samples: an Android-side renderer
+ * consumes each {@link BedSegment} (loop-filling the source asset to
+ * {@code durationUs}, multiplying by the envelope) and composes the result into
+ * the page's single ambience WAV at {@code startUs}. This class is the PURE
+ * half of that split: it only decides <i>what</i> to render. No
+ * Android/Room/IO, no RNG, no clock &mdash; the plan is a deterministic
+ * function of its inputs.</p>
  *
  * <h3>Carry-over (why merging exists)</h3>
  * Consecutive windows of the SAME bed file merge into ONE segment (a "run")

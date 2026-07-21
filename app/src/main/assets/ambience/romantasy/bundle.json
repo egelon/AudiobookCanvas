@@ -1,0 +1,200 @@
+{
+  "bundle_id": "romantasy",
+  "display_name": "Romantasy",
+  "genre": "romance",
+  "version": 1,
+  "tier": "FREE_BUILTIN",
+  "sku": null,
+  "assets": [
+    {
+      "semantic_key": "romance",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/romance.mp3",
+      "valence": 0.65,
+      "arousal": 0.3,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A tender intimate romantic ambience, warm soft strings and gentle airy warmth full of longing, close and loving, continuous atmospheric loop."
+    },
+    {
+      "semantic_key": "festive_crowd",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/masquerade_ball.mp3",
+      "valence": 0.45,
+      "arousal": 0.45,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A glittering masquerade ball in a fae court, elegant string music, murmuring guests, clinking glasses and swishing gowns, opulent and lively, continuous loop."
+    },
+    {
+      "semantic_key": "garden",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/moonlit_garden.mp3",
+      "valence": 0.55,
+      "arousal": 0.2,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A moonlit night garden, soft chirping crickets, a gently trickling fountain and a faint warm breeze through blossoms, romantic and still, continuous loop."
+    },
+    {
+      "semantic_key": "interior_room",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/candlelit_chamber.mp3",
+      "valence": 0.5,
+      "arousal": 0.15,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=22 pi=0.4 | prompt: A candlelit bedchamber, a softly crackling hearth and quiet still air, warm intimate and hushed, continuous loop."
+    },
+    {
+      "semantic_key": "throne_room",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/opulent_court.mp3",
+      "valence": 0.35,
+      "arousal": 0.3,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: An opulent fae court, a vast luminous hall with distant elegant murmuring courtiers and a faint magical shimmer, regal and enchanting, continuous loop."
+    },
+    {
+      "semantic_key": "tension",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/slow_burn_tension.mp3",
+      "valence": 0.1,
+      "arousal": 0.5,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A charged slow-burn tension, warm pulsing low strings and a breathless shimmer of anticipation, intimate and yearning, continuous atmospheric loop."
+    },
+    {
+      "semantic_key": "arcane_hum",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/fae_magic.mp3",
+      "valence": 0.3,
+      "arousal": 0.35,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: Shimmering fae magic in the air, an ethereal glittering hum with soft twinkling overtones, alluring and otherworldly, continuous atmospheric loop."
+    },
+    {
+      "semantic_key": "rain_on_window",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/rain_on_window.mp3",
+      "valence": 0.3,
+      "arousal": 0.2,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: Soft rain tapping a windowpane from a warm candlelit room, cozy and intimate with a faint crackling fire, continuous loop."
+    },
+    {
+      "semantic_key": "serene",
+      "category": "BED",
+      "intensity_level": 1,
+      "file": "bed/serene.mp3",
+      "valence": 0.55,
+      "arousal": 0.12,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=24 pi=0.4 | prompt: A serene tender ambience, warm soft airy tones full of quiet contentment and closeness, continuous atmospheric loop."
+    },
+    {
+      "semantic_key": "heartbeat",
+      "category": "BED",
+      "intensity_level": 2,
+      "file": "bed/racing_heart.mp3",
+      "valence": 0.15,
+      "arousal": 0.5,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=True dur=18 pi=0.45 | prompt: A quickening human heartbeat, a close rhythmic thudding pulse speeding with anticipation, continuous loop."
+    },
+    {
+      "semantic_key": "magic_shimmer",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/glamour.mp3",
+      "valence": 0.5,
+      "arousal": 0.4,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.6 | prompt: A fae glamour shimmering into being, delicate twinkling sparkling chimes, bright and alluring, high-quality sound effect."
+    },
+    {
+      "semantic_key": "bells",
+      "category": "ONESHOT",
+      "intensity_level": 2,
+      "file": "oneshot/distant_chapel_bell.mp3",
+      "valence": 0.3,
+      "arousal": 0.4,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=4 pi=0.6 | prompt: A distant chapel bell ringing softly across the evening, a warm resonant toll slowly fading, high-quality sound effect."
+    },
+    {
+      "semantic_key": "sigh",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/longing_sigh.mp3",
+      "valence": 0.1,
+      "arousal": 0.25,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.55 | prompt: A soft wistful longing sigh, a person exhaling gently and close, high-quality sound effect."
+    },
+    {
+      "semantic_key": "fabric_rustle",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/silk_rustle.mp3",
+      "valence": 0.25,
+      "arousal": 0.3,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.6 | prompt: A silk gown rustling and swishing softly as someone moves close, delicate fabric foley, high-quality sound effect."
+    },
+    {
+      "semantic_key": "laughter",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/intimate_laughter.mp3",
+      "valence": 0.55,
+      "arousal": 0.4,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=3 pi=0.6 | prompt: Soft warm intimate laughter between two people, gentle and close, high-quality sound effect."
+    },
+    {
+      "semantic_key": "wings",
+      "category": "ONESHOT",
+      "intensity_level": 2,
+      "file": "oneshot/wingbeat.mp3",
+      "valence": 0.05,
+      "arousal": 0.5,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=3 pi=0.6 | prompt: Great leathery wings beating the air, a few powerful graceful downstrokes with rushing wind, high-quality sound effect."
+    },
+    {
+      "semantic_key": "creature_roar",
+      "category": "ONESHOT",
+      "intensity_level": 3,
+      "file": "oneshot/bonded_dragon_roar.mp3",
+      "valence": -0.1,
+      "arousal": 0.8,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=4 pi=0.6 | prompt: A powerful dragon roaring protectively, a deep resonant bellow with a proud rumbling growl, high-quality sound effect."
+    },
+    {
+      "semantic_key": "teleport",
+      "category": "ONESHOT",
+      "intensity_level": 2,
+      "file": "oneshot/winnow.mp3",
+      "valence": 0.2,
+      "arousal": 0.5,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.6 | prompt: A sudden magical vanishing, a soft shimmering warp and whoosh of displaced air, high-quality sound effect."
+    },
+    {
+      "semantic_key": "knock",
+      "category": "ONESHOT",
+      "intensity_level": 1,
+      "file": "oneshot/soft_knock.mp3",
+      "valence": 0.05,
+      "arousal": 0.35,
+      "license": "ElevenLabs-Generated",
+      "provenance": "ElevenLabs eleven_text_to_sound_v2 | loop=False dur=2 pi=0.6 | prompt: A soft hesitant knock on a wooden chamber door, two gentle raps, high-quality foley sound effect."
+    }
+  ]
+}

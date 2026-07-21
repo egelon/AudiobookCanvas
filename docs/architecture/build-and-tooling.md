@@ -77,11 +77,11 @@ flowchart LR
 | JSON | `gson:2.10.1` |
 | **Document ingestion** | `org.jsoup:jsoup:1.17.2` (EPUB/HTML parsing), `com.tom-roush:pdfbox-android:2.0.27.0` (PDF text), `org.apache.commons:commons-text:1.12.0` (DOCX/text cleanup) |
 | **Tokenisation** | `com.knuddels:jtokkit:1.1.0` (GPT token counting for chunk sizing) |
-| Audio mixing | `com.github.ZeroOneZeroR:android_audio_mixer:v1.1` (JitPack) |
 | UI | `material:1.9.0`, `appcompat:1.6.1`, `cardview:1.0.0`, `recyclerview:1.2.1`, `constraintlayout:2.1.4`, `preference:1.2.0`, `legacy-support-v4:1.0.0` |
+| **Playback** | `androidx.media3:media3-exoplayer:1.5.1`, `media3-session:1.5.1` (background audiobook player — `PlaybackService`; playback only, the bake stays raw `MediaCodec`/`MediaMuxer`) |
 | Test | `junit:4.13.2`, `robolectric:4.11.1` (`testImplementation`), `androidx.test:core:1.5.0`, `androidx.arch.core:core-testing:2.2.0`, `androidx.test.ext:junit:1.1.5`, `espresso-core:3.5.1` |
 
-`settings.gradle` declares `RepositoriesMode.FAIL_ON_PROJECT_REPOS` with `google()`, `mavenCentral()`, and `maven { url 'https://jitpack.io' }` (the last is required for `android_audio_mixer`).
+`settings.gradle` declares `RepositoriesMode.FAIL_ON_PROJECT_REPOS` with `google()`, `mavenCentral()`, and `maven { url 'https://jitpack.io' }` (kept although the former `android_audio_mixer` JitPack dependency is removed — audio decode/mix/encode is all platform `MediaCodec`/`MediaMuxer` now).
 
 > **No DOCX-specific heavyweight library** (e.g. Apache POI) is on the classpath — DOCX extraction is done by reading the `.docx` zip's `word/document.xml` directly (jsoup/commons-text), keeping the APK small. See `DocxFileRepository` in the [Repository Layer](repository-layer.md).
 
@@ -91,8 +91,8 @@ flowchart LR
 - **Endpoints & prompts**: `app/src/main/res/values/strings.xml` holds `openai_completions_endpoint`, `openai_speech_endpoint`, and the user-facing prompt strings.
 - **Model IDs**: hardcoded in `GptApiRepository` — **`gpt-5.4`** for both NER and language detection (a *reasoning* model, so requests use `reasoning_effort` + `max_completion_tokens`, not the classic sampling params), and `tts-1` for speech. See [Network Layer](network-layer.md).
 - **Manifest** (`app/src/main/AndroidManifest.xml`) declares:
-  - **Permissions**: `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `INTERNET`, plus (for the long processing pass) `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, and `POST_NOTIFICATIONS`.
-  - **Foreground service**: `.services.ProcessingService` (`exported=false`, `foregroundServiceType="dataSync"`) — keeps NER/synthesis alive with the screen off and posts a live progress notification (see [ViewModel Layer](viewmodel-layer.md) / [Concurrency & Async Model](concurrency-and-async.md)).
+  - **Permissions**: `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `INTERNET`, plus (for the long processing pass) `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `POST_NOTIFICATIONS`, and (for the player) `FOREGROUND_SERVICE_MEDIA_PLAYBACK`.
+  - **Foreground services**: `.services.ProcessingService` (`exported=false`, `foregroundServiceType="dataSync"`) — keeps NER/synthesis alive with the screen off and posts a live progress notification (see [ViewModel Layer](viewmodel-layer.md) / [Concurrency & Async Model](concurrency-and-async.md)) — and `.services.PlaybackService` (`exported=false`, `foregroundServiceType="mediaPlayback"`, Media3 `MediaSessionService` intent-filter) — the background audiobook player (see [Audio Pipeline](audio-pipeline.md)).
   - The Application class `.MyAudiobookCanvasApplication` and a single launcher Activity `.views.MainActivity`.
 
 ## Conventions & patterns
@@ -107,7 +107,6 @@ flowchart LR
 
 - The build wires Room codegen (annotation processors) + schema export used by [Data Persistence](data-persistence.md).
 - The document-ingestion libs (`jsoup`, `pdfbox-android`, `commons-text`, `jtokkit`) feed the import repositories in the [Repository Layer](repository-layer.md).
-- The `android_audio_mixer` JitPack dependency is consumed by the [Audio Pipeline](audio-pipeline.md).
 - Runtime OpenAI/ElevenLabs config feeds the [Network Layer](network-layer.md).
 
 ## Gotchas & tech debt

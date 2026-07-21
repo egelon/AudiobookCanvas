@@ -7,7 +7,10 @@ public class GptTextToSpeechRequest
     private String voice;
     private String response_format;
     private float speed;
-    
+    // Optional performance direction (emotion/pacing/tone) — supported by gpt-4o-mini-tts,
+    // rejected by tts-1/tts-1-hd. Gson omits the field entirely while it is null.
+    private String instructions;
+
     public GptTextToSpeechRequest(String model, String input, String voice, String response_format)
     {
         this.model = model;
@@ -15,6 +18,7 @@ public class GptTextToSpeechRequest
         this.voice = voice;
         this.response_format = response_format;
         this.speed = 1.0f;
+        this.instructions = null;
     }
     
     public String getModel()
@@ -61,9 +65,19 @@ public class GptTextToSpeechRequest
     {
         return speed;
     }
-    
+
     public void setSpeed(float speed)
     {
         this.speed = speed;
+    }
+
+    public String getInstructions()
+    {
+        return instructions;
+    }
+
+    public void setInstructions(String instructions)
+    {
+        this.instructions = instructions;
     }
 }

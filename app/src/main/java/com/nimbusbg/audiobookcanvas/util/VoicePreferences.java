@@ -33,6 +33,14 @@ public final class VoicePreferences {
     public static final String KEY_PROVIDER = "network_voice_provider";
 
     /**
+     * Name of the marker file, written next to an audiobook's cached per-line clips, that
+     * records which {@link VoiceMode} synthesized them. Read/written by
+     * {@code CharacterLinesViewModel.ensureClipCacheMatchesVoiceMode} (mode-flip purge) and
+     * removed by {@code AudiobookRepository.clearLineClipCache} (user-driven cache clear).
+     */
+    public static final String CLIP_CACHE_MODE_MARKER = ".voice_mode";
+
+    /**
      * The voices supported by OpenAI's {@code gpt-4o-mini-tts} model, in canonical order.
      * Unmodifiable. {@code marin} and {@code cedar} are OpenAI's newest, highest-quality voices.
      */

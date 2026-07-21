@@ -20,6 +20,8 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SceneLayerDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SoundBundleDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectProcessingStateDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterLineDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.LineTranslationDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -28,7 +30,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
 import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterAliasDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.EditHistory;
-import com.nimbusbg.audiobookcanvas.data.local.entities.MusicTrack;
+import com.nimbusbg.audiobookcanvas.data.local.entities.LineTranslation;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SceneCharacterCrossRef;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
@@ -52,7 +54,6 @@ import java.util.concurrent.Executors;
         CharacterAlias.class,
         CharacterLine.class,
         EditHistory.class,
-        MusicTrack.class,
         TextBlock.class,
         BookSource.class,
         Scene.class,
@@ -60,8 +61,13 @@ import java.util.concurrent.Executors;
         AmbienceAsset.class,
         SceneLayer.class,
         SoundBundle.class,
-        ProjectProcessingState.class
-}, version = 10, exportSchema = true)
+        ProjectProcessingState.class,
+        LineTranslation.class
+// v13 (Phase 5, scene-anchored plan): characterLine drops text_block_id/start_index
+// (span-anchored, FK -> audiobookProject), textBlock drops background_track_*, and the
+// legacy MusicTrack entity is gone. Pre-release: NO migration by design — the
+// destructive fallback wipes dev installs (see data/CLAUDE.md).
+}, version = 13, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -253,6 +259,25 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v10 -> v11: additive per-line TTS performance direction (characterLine.emotion) —
+    // the short voice-acting direction NER emits for dialogue lines, passed to the
+    // gpt-4o-mini-tts 'instructions' field. Nullable TEXT, mirrors the entity @ColumnInfo
+    // (no NOT NULL, no default); existing rows stay null (no direction).
+    static final Migration MIGRATION_10_11 = new Migration(10, 11)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE characterLine ADD COLUMN emotion TEXT");
+        }
+    };
+
+    // v11 -> v12 (scene-anchored domain model, 2026-07-04 plan): deliberately NO migration.
+    // The app is PRE-RELEASE (no users; the sole dev reinstalls), so from v12 onward schema
+    // changes ship without new migrations and rely on fallbackToDestructiveMigration().
+    // The chain above stays as history (MigrationTest still validates 2->11). Additive
+    // migrations become mandatory again at the first published release.
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
@@ -263,6 +288,8 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
     public abstract SceneLayerDao sceneLayerDao();
     public abstract SoundBundleDao soundBundleDao();
     public abstract ProjectProcessingStateDao projectProcessingStateDao();
+    public abstract CharacterLineDao characterLineDao();
+    public abstract LineTranslationDao lineTranslationDao();
     //TODO: add the other DAOs here!
     
     public static synchronized AudiobookProjectDatabase getInstance(Context context)
@@ -270,7 +297,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

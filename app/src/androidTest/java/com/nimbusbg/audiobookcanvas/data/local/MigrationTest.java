@@ -158,6 +158,30 @@ public class MigrationTest {
         db.close();
     }
 
+    /**
+     * v10 -> v11: additive per-line TTS performance direction. Adds the nullable
+     * {@code emotion} column to {@code characterLine} without destroying existing data.
+     * Validated against the auto-exported 11.json by
+     * {@link MigrationTestHelper#runMigrationsAndValidate}.
+     */
+    @Test
+    public void migrate10To11_addsCharacterLineEmotionColumn() throws IOException {
+        // Create the DB at v10 (schema 10.json) and close it.
+        SupportSQLiteDatabase db = helper.createDatabase(TEST_DB, 10);
+        db.close();
+
+        // Run MIGRATION_10_11 and validate the resulting schema matches 11.json.
+        db = helper.runMigrationsAndValidate(
+                TEST_DB, 11, true, AudiobookProjectDatabase.MIGRATION_10_11);
+
+        Set<String> lineColumns = columnNames(db, "characterLine");
+        assertTrue("characterLine.emotion should exist", lineColumns.contains("emotion"));
+        assertTrue("characterLine.emotion should be nullable",
+                isColumnNullable(db, "characterLine", "emotion"));
+
+        db.close();
+    }
+
     private static boolean tableExists(SupportSQLiteDatabase db, String tableName) {
         try (Cursor cursor = db.query(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='" + tableName + "'")) {

@@ -9,6 +9,8 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
 
+import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -68,43 +70,58 @@ public class MediaStorageRepository
         return new File(folder, fileName);
     }
     
-    // Helper method to extract the number from the file name
-    private int extractNumber(String fileName)
-    {
-        String numberString = fileName.replaceAll("[^0-9]", "");
-        return Integer.parseInt(numberString);
-    }
-    
+    /**
+     * The per-line clips of block {@code id} in {@code tmpFolder}, in line order — the
+     * exact set the stitch concatenates. Matches STRICTLY on the canonical per-line name
+     * {@code textBlock_<id>_Line_<n><fileType>} (decoded by
+     * {@link TextBlock#parseLineAudioIndex}) and sorts by the parsed line index {@code n}.
+     */
     public List<File> getMatchingFilesForId(File tmpFolder, int id, String fileType)
     {
-        // List to store the matching WAV files
+        return filterAndSortLineClips(tmpFolder.listFiles(), id, fileType);
+    }
+
+    /**
+     * Pure core of {@link #getMatchingFilesForId} (package-visible for JVM tests): keep
+     * ONLY canonical per-line clips of block {@code id}, ordered by their line index.
+     *
+     * <p>Strict on purpose. The old digit-containment match ({@code name.contains(id)})
+     * pulled foreign files into the stitch: a stale intermediate page
+     * ({@code <projectID>_textBlock_<i>.mp3} left in the folder after a previous bake) and
+     * other blocks' clips whose id merely contains the digits (block 3 matched
+     * {@code textBlock_13_Line_2.mp3} and {@code textBlock_31_Line_0.mp3}) — corrupting a
+     * re-bake's page audio. The old sort (all digits in the name concatenated) is replaced
+     * by the parsed line index.</p>
+     */
+    static List<File> filterAndSortLineClips(File[] allFiles, final int id, String fileType)
+    {
         List<File> matchingFiles = new ArrayList<>();
-        
-        // Find all WAV files that contain the ID in their names
-        File[] allFiles = tmpFolder.listFiles();
-        if (allFiles != null)
+        if (allFiles == null)
         {
-            for (File file : allFiles)
+            return matchingFiles;
+        }
+        for (File file : allFiles)
+        {
+            if (file == null || !file.isFile())
             {
-                if (file.isFile() && file.getName().contains(String.valueOf(id)) && file.getName().endsWith(fileType))
-                {
-                    matchingFiles.add(file);
-                }
+                continue;
+            }
+            String name = file.getName();
+            if (name.endsWith(fileType) && TextBlock.parseLineAudioIndex(id, name) >= 0)
+            {
+                matchingFiles.add(file);
             }
         }
-        
-        // Sort the matching files based on the number in their names
         Collections.sort(matchingFiles, new Comparator<File>()
         {
             @Override
             public int compare(File file1, File file2)
             {
-                int number1 = extractNumber(file1.getName());
-                int number2 = extractNumber(file2.getName());
-                return Integer.compare(number1, number2);
+                return Integer.compare(
+                        TextBlock.parseLineAudioIndex(id, file1.getName()),
+                        TextBlock.parseLineAudioIndex(id, file2.getName()));
             }
         });
-        
         return matchingFiles;
     }
     

@@ -44,6 +44,13 @@ public class AudiobookData implements Serializable {
     @ColumnInfo(name = "musical_world")
     private String musicalWorld;
 
+    // NULLABLE: the book's narration point of view, emitted by book_profile —
+    // "first_person" / "third_person" / "mixed". Carried reasoning context only (keeps
+    // per-scene POV attributions consistent across chunks); it never drives voice
+    // directly — the per-scene scene.pov_character_name does that.
+    @ColumnInfo(name = "narration_pov")
+    private String narrationPov;
+
     public AudiobookData(int project_id, String bookTitle, String author, @NonNull String language, String description) {
         this.project_id = project_id;
         this.bookTitle = bookTitle;
@@ -114,5 +121,13 @@ public class AudiobookData implements Serializable {
 
     public void setMusicalWorld(String musicalWorld) {
         this.musicalWorld = musicalWorld;
+    }
+
+    public String getNarrationPov() {
+        return narrationPov;
+    }
+
+    public void setNarrationPov(String narrationPov) {
+        this.narrationPov = narrationPov;
     }
 }

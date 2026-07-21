@@ -40,6 +40,17 @@
     <string name="network_voice_provider_title">Network voice provider</string>
     <string name="network_voice_provider_summary">Pick the provider for high-quality voices</string>
     <string name="network_voice_provider_option_openai">OpenAI</string>
+    <string name="auto_generate_audio_title">Auto-generate audio</string>
+    <string name="auto_generate_audio_summary_on">New scenes are turned into audio automatically as processing completes.</string>
+    <string name="auto_generate_audio_summary_off">Audio is generated only when you start it from a scene.</string>
+    <string name="translation_header">Translation</string>
+    <string name="translate_enabled_title">Automatically translate book</string>
+    <string name="translate_enabled_summary_on">Spoken lines use the translation in your chosen language.</string>
+    <string name="translate_enabled_summary_off">Spoken lines use the book\'s original language.</string>
+    <string name="translate_language_title">Translation language</string>
+    <string name="translate_language_summary">Pick the language the book is translated into</string>
+    <string name="translate_language_option_bulgarian">Български (Bulgarian)</string>
+    <string name="translate_language_option_french">Français (French)</string>
     <string name="chunking_header">Chunking</string>
     <string name="chunk_size_tokens_title">Chunk size (tokens)</string>
     <string name="max_retries_per_chunk_title">Max retries per chunk</string>
@@ -112,6 +123,12 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="description_hint">You can add a description</string>
     <string name="new_project_fragment_label">New Audiobook</string>
     <string name="text_preparation_fragment_title">Preparing Text File</string>
+    <!-- Preparing Text File — scene list -->
+    <string name="scene_row_number">Scene %1$d</string>
+    <string name="scene_atmosphere_pair">%1$s · %2$s</string>
+    <string name="scene_pov_caption">POV: %1$s</string>
+    <string name="scene_description_placeholder">Scene detected — description pending</string>
+    <string name="scene_pending_toast">Still processing this part of the book</string>
     <string name="change_txt_file_btn_label">Change file</string>
     <string name="action_delete_project">Delete</string>
     <string name="action_delete">Delete</string>
@@ -122,7 +139,40 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="delete_project_btn_label">Delete project</string>
     <string name="delete_project_dialog_title">Delete project?</string>
     <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
+    <string name="clear_audio_cache_btn_label">Clear audio cache</string>
+    <string name="clear_audio_cache_dialog_title">Clear audio cache?</string>
+    <string name="clear_audio_cache_dialog_message">This deletes every cached voice line for this audiobook. The next time you generate audio for any scene, ALL of its voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
+    <string name="action_clear_cache">Clear cache</string>
+    <string name="audio_cache_cleared_toast">Audio cache cleared</string>
     <string name="open_audiobook_btn_label">Open Audiobook</string>
+    <!-- Audiobook player -->
+    <string name="player_fragment_label">Listen</string>
+    <string name="playback_notification_channel_name">Audiobook playback</string>
+    <string name="player_rewind_10">Back 10 seconds</string>
+    <string name="player_forward_10">Forward 10 seconds</string>
+    <string name="player_previous_scene">Previous part</string>
+    <string name="player_next_scene">Next part</string>
+    <string name="player_stop_and_dismiss">Stop playback</string>
+    <string name="player_play_pause">Play or pause</string>
+    <string name="player_stop_btn_label">Stop</string>
+    <string name="player_block_indicator">Part %1$d of %2$d</string>
+    <string name="player_speed_format">%1$s×</string>
+    <string name="player_no_audio_title">Nothing to play yet</string>
+    <string name="player_no_audio_body">Generate audio for at least one scene, then come back to listen.</string>
+    <string name="player_time_placeholder">0:00</string>
+    <string name="player_lang_original">Original</string>
+    <!-- Project Setup progress card -->
+    <string name="stats_chunks_label">Chunks processed</string>
+    <string name="stats_scenes_label">Scenes detected</string>
+    <string name="stats_characters_label">Characters</string>
+    <string name="stats_audio_label">Scenes with audio</string>
+    <string name="stats_audio_bg_label">Bulgarian audio</string>
+    <string name="stats_audio_fr_label">French audio</string>
+    <string name="stats_ratio">%1$d / %2$d</string>
+    <string name="stats_scenes_value">%1$d (%2$d reviewed)</string>
+    <!-- Characters screen row details -->
+    <string name="character_stats_format">Scenes: %1$d · Lines: %2$d</string>
+    <string name="character_pov_badge">POV narrator · %1$d scenes</string>
     <!-- Characters management screen -->
     <string name="characters_btn_label">View characters</string>
     <string name="characters_fragment_label">Characters</string>
@@ -158,6 +208,11 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="stop_audio_btn_label">Stop</string>
     <string name="audio_not_generated_yet">Generate the audio first</string>
     <string name="audio_playback_failed">Couldn\'t play the audio</string>
+    <string name="stage_generating_lines">Generating character voices…</string>
+    <string name="stage_baking">Baking page audio &amp; soundscape…</string>
+    <string name="stage_exporting">Saving to your Music library…</string>
+    <string name="stage_done">Audiobook page ready</string>
+    <string name="stage_failed">Audio generation failed</string>
     <string name="add_api_key_text">Please, add your OpenAI API key in the Settings menu (tap the three dots in the top right)</string>
     <string name="btn_preview_label">Preview</string>
 

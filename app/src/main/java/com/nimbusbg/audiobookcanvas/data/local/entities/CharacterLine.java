@@ -4,17 +4,29 @@ import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.ForeignKey;
+import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 import java.io.Serializable;
 
-
+/**
+ * One attributed speech/narration segment, SPAN-ANCHORED to the project's immutable
+ * {@link BookSource}: {@code start_offset}/{@code end_offset} are UTF-8 BYTE offsets
+ * {@code [start, end)}, consistent with {@code scene.start_offset} and
+ * {@code BookSourceRepository.readSpan}. Container membership (which scene owns the
+ * line) is an overlap query, never a stored FK — Phase 5 of the 2026-07-04
+ * scene-anchored plan removed the legacy {@code text_block_id}/{@code start_index}
+ * block anchoring and added the project FK.
+ */
 @Entity(tableName = "characterLine",
         foreignKeys = {
-                @ForeignKey(entity = TextBlock.class,
+                @ForeignKey(entity = AudiobookProject.class,
                         parentColumns = "id",
-                        childColumns = "text_block_id",
+                        childColumns = "project_id",
                         onDelete = ForeignKey.CASCADE)
+        },
+        indices = {
+                @Index(value = {"project_id", "start_offset"})
         })
 public class CharacterLine implements Serializable {
     @NonNull
@@ -22,25 +34,31 @@ public class CharacterLine implements Serializable {
     @PrimaryKey(autoGenerate = true)
     private int id;
 
-    @NonNull
-    @ColumnInfo(name = "text_block_id")
-    private int textBlockId;
+    @ColumnInfo(name = "project_id", defaultValue = "0")
+    private int projectId;
 
-    @NonNull
-    @ColumnInfo(name = "start_index")
-    private int startIndex;
+    // UTF-8 BYTE span [start, end) into the project's BookSource file.
+    @ColumnInfo(name = "start_offset", defaultValue = "0")
+    private long startOffset;
+
+    @ColumnInfo(name = "end_offset", defaultValue = "0")
+    private long endOffset;
 
     @NonNull
     @ColumnInfo(name = "character_name")
     private String characterName;
-    
+
     @NonNull
     @ColumnInfo(name = "line")
     private String line;
 
-    public CharacterLine(int textBlockId, int startIndex, String characterName, String line) {
-        this.textBlockId = textBlockId;
-        this.startIndex = startIndex;
+    // Nullable performance direction for the TTS 'instructions' field (emotion/pacing/tone),
+    // emitted by NER for dialogue lines only — always null for Narrator lines.
+    @ColumnInfo(name = "emotion")
+    private String emotion;
+
+    public CharacterLine(int projectId, String characterName, String line) {
+        this.projectId = projectId;
         this.characterName = characterName;
         this.line = line;
     }
@@ -53,20 +71,28 @@ public class CharacterLine implements Serializable {
         this.id = id;
     }
 
-    public int getTextBlockId() {
-        return textBlockId;
+    public int getProjectId() {
+        return projectId;
     }
 
-    public void setTextBlockId(int textBlockId) {
-        this.textBlockId = textBlockId;
+    public void setProjectId(int projectId) {
+        this.projectId = projectId;
     }
 
-    public int getStartIndex() {
-        return startIndex;
+    public long getStartOffset() {
+        return startOffset;
     }
 
-    public void setStartIndex(int startIndex) {
-        this.startIndex = startIndex;
+    public void setStartOffset(long startOffset) {
+        this.startOffset = startOffset;
+    }
+
+    public long getEndOffset() {
+        return endOffset;
+    }
+
+    public void setEndOffset(long endOffset) {
+        this.endOffset = endOffset;
     }
 
     public String getCharacterName() {
@@ -76,8 +102,20 @@ public class CharacterLine implements Serializable {
     public void setCharacterName(String characterName) {
         this.characterName = characterName;
     }
-    
-    public String getLine() {return line;}
-    
-    public void setLine( String line) {this.line = line;}
+
+    public String getLine() {
+        return line;
+    }
+
+    public void setLine(String line) {
+        this.line = line;
+    }
+
+    public String getEmotion() {
+        return emotion;
+    }
+
+    public void setEmotion(String emotion) {
+        this.emotion = emotion;
+    }
 }

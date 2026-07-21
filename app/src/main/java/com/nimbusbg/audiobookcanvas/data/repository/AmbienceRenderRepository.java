@@ -2,21 +2,14 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 import android.content.Context;
-import android.media.AudioFormat;
-import android.media.MediaCodec;
-import android.media.MediaExtractor;
-import android.media.MediaFormat;
 import android.util.Log;
 
 import com.nimbusbg.audiobookcanvas.data.analysis.BedSegmentPlanner;
 
 import java.io.BufferedOutputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -27,18 +20,16 @@ import java.util.Map;
  * Composes a page's WHOLE ambience bus — every planned bed segment
  * ({@link BedSegmentPlanner.BedSegment}) plus every scheduled one-shot firing
  * ({@link SoundscapeInput} with role {@code "ONESHOT"}) — into ONE exact-page-length
- * 16-bit PCM WAV that {@code AudioMixingRepository.mixSoundscape} mixes with the narration.
+ * 16-bit PCM WAV that {@code PageBakeRepository.bakePage} streams under the narration
+ * in its single decode→mix→encode pass.
  *
- * <p><b>Why one pre-mixed track:</b> the bundled {@code zeroonezero.android.audio_mixer}
- * library divides EVERY sample by the TOTAL number of inputs, and it casts each input's
- * volume-scaled sample to {@code short} BEFORE that division (so per-input volume must stay
- * &le; 1.0 or the cast wraps). Feeding it narration + N ambience inputs therefore plays the
- * narration at 1/N of its level — inaudible on dense pages and inconsistent from block to
- * block as N changes. The fix lives at this altitude: bake placement, loop-fill, gain
- * envelopes, one-shot scheduling and PROPER CLIPPING (accumulate in {@code int}, clamp to
- * the 16-bit range — never a wrapping {@code short} cast) into a single ambience WAV here,
- * so the mixer always mixes exactly 2 inputs (narration + ambience track) — constant
- * loudness, identical to the legacy two-input background-music behavior.</p>
+ * <p><b>Why one pre-mixed track:</b> the bake streams the ambience bus sequentially off
+ * disk while it walks the narration clips, so everything positional — placement,
+ * loop-fill, gain envelopes, one-shot scheduling — must already be flattened into the
+ * samples, with PROPER CLIPPING (accumulate in {@code int}, clamp to the 16-bit range —
+ * never a wrapping {@code short} cast). The bake then only ever sums narration + this one
+ * track at full narration loudness. The WAV's format is the bake's target format
+ * ({@code PageBakeRepository.TARGET_SAMPLE_RATE} / stereo) by construction.</p>
  *
  * <p>Rendering is fully deterministic — the same plan always yields a byte-identical WAV
  * (no clocks, no randomness), and the output name is derived from the page duration, so a
@@ -51,18 +42,12 @@ public class AmbienceRenderRepository {
 
     private static final String TAG = "AmbienceRender";
 
-    /** Timeout (µs) for each {@link MediaCodec} dequeue in the synchronous decode loop. */
-    private static final long CODEC_DEQUEUE_TIMEOUT_US = 10_000L;
-    /** Abort a decode after this many consecutive no-progress codec passes (hung-codec guard). */
-    private static final int MAX_STALLED_PASSES = 1000;
-    /** Sample rate (Hz) of the composed ambience track. */
-    private static final int TARGET_SAMPLE_RATE = 44_100;
-    /** Channel count of the composed ambience track (stereo). */
-    private static final int TARGET_CHANNELS = 2;
+    /** Sample rate (Hz) of the composed ambience track — the bake's target format. */
+    private static final int TARGET_SAMPLE_RATE = PageBakeRepository.TARGET_SAMPLE_RATE;
+    /** Channel count of the composed ambience track (stereo) — the bake's target format. */
+    private static final int TARGET_CHANNELS = PageBakeRepository.TARGET_CHANNELS;
     /** Frames per composition chunk (128 KiB of output bytes, 256 KiB of int accumulator). */
     private static final int FRAMES_PER_CHUNK = 32_768;
-    /** Size of the RIFF/WAVE header written ahead of the PCM data. */
-    private static final int WAV_HEADER_BYTES = 44;
     /** RIFF sizes are unsigned 32-bit — a single WAV cannot describe more data than this. */
     private static final long MAX_WAV_DATA_BYTES = 0xFFFFFFFFL - 36L;
 
@@ -114,7 +99,7 @@ public class AmbienceRenderRepository {
 
         // Decode + convert each DISTINCT source path exactly once; a failed source is
         // remembered as null so it is not re-attempted per user.
-        Map<String, Pcm> sources = new HashMap<>();
+        Map<String, PcmSupport.Pcm> sources = new HashMap<>();
         List<BedEntry> beds = planBeds(segments, totalFrames, sources);
         List<ShotEntry> shots = planShots(oneshots, totalFrames, sources);
         if (beds.isEmpty() && shots.isEmpty()) {
@@ -151,7 +136,7 @@ public class AmbienceRenderRepository {
      * per-segment envelope queries stay monotone). Unusable segments are logged and skipped.
      */
     private List<BedEntry> planBeds(List<BedSegmentPlanner.BedSegment> segments,
-                                    long totalFrames, Map<String, Pcm> sources) {
+                                    long totalFrames, Map<String, PcmSupport.Pcm> sources) {
         List<BedEntry> beds = new ArrayList<>();
         if (segments == null) {
             return beds;
@@ -168,7 +153,7 @@ public class AmbienceRenderRepository {
                     Log.e(TAG, "renderAmbienceTrack: segment " + i + " has no audible frame — skipped");
                     continue;
                 }
-                Pcm src = targetSource(sources, seg.getSourceFilePath());
+                PcmSupport.Pcm src = targetSource(sources, seg.getSourceFilePath());
                 if (src == null) {
                     Log.e(TAG, "renderAmbienceTrack: unusable source for segment " + i
                             + " (" + seg.getSourceFilePath() + ") — skipped");
@@ -196,7 +181,7 @@ public class AmbienceRenderRepository {
      * unusable source are logged (where surprising) and skipped.
      */
     private List<ShotEntry> planShots(List<SoundscapeInput> oneshots,
-                                      long totalFrames, Map<String, Pcm> sources) {
+                                      long totalFrames, Map<String, PcmSupport.Pcm> sources) {
         List<ShotEntry> shots = new ArrayList<>();
         if (oneshots == null) {
             return shots;
@@ -220,7 +205,7 @@ public class AmbienceRenderRepository {
                 if (volumeFrac <= 0f) {
                     continue; // inaudible by construction
                 }
-                Pcm src = targetSource(sources, input.getFile().getAbsolutePath());
+                PcmSupport.Pcm src = targetSource(sources, input.getFile().getAbsolutePath());
                 if (src == null) {
                     Log.e(TAG, "renderAmbienceTrack: unusable source for one-shot " + i
                             + " (" + input.getFile() + ") — skipped");
@@ -260,7 +245,7 @@ public class AmbienceRenderRepository {
         boolean ok = false;
         try {
             bos = new BufferedOutputStream(new FileOutputStream(out));
-            bos.write(buildWavHeader(TARGET_SAMPLE_RATE, TARGET_CHANNELS, dataBytes));
+            bos.write(PcmSupport.wavHeader(TARGET_SAMPLE_RATE, TARGET_CHANNELS, dataBytes));
 
             int[] acc = new int[FRAMES_PER_CHUNK * TARGET_CHANNELS];
             byte[] bytes = new byte[FRAMES_PER_CHUNK * TARGET_CHANNELS * 2];
@@ -338,236 +323,20 @@ public class AmbienceRenderRepository {
      * format exactly once per render; a failed source is cached as {@code null} so it is
      * not re-attempted for every segment/firing that uses it.
      */
-    private Pcm targetSource(Map<String, Pcm> sources, String path) {
+    private PcmSupport.Pcm targetSource(Map<String, PcmSupport.Pcm> sources, String path) {
         if (sources.containsKey(path)) {
             return sources.get(path);
         }
-        Pcm decoded = decode(new File(path));
-        Pcm converted = decoded == null ? null : toTargetFormat(decoded, path);
+        PcmSupport.Pcm decoded = PcmSupport.decode(new File(path));
+        PcmSupport.Pcm converted = decoded == null ? null
+                : PcmSupport.convert(decoded, TARGET_SAMPLE_RATE, TARGET_CHANNELS, path);
         sources.put(path, converted);
         return converted;
-    }
-
-    /**
-     * Convert decoded PCM to the composition format ({@value #TARGET_SAMPLE_RATE} Hz
-     * stereo): mono duplicates its sample to both channels, stereo passes through per
-     * channel, any other channel count is rejected. Resampling is linear — output frame
-     * {@code i} reads source position {@code i * srcRate / TARGET_SAMPLE_RATE},
-     * interpolating between the floor/ceil source frames per channel, clamped at the last
-     * frame. Already-target-format input passes through untouched.
-     *
-     * @return the target-format PCM, or {@code null} when the source is unusable (logged).
-     */
-    private static Pcm toTargetFormat(Pcm src, String sourceLabel) {
-        if (src.channelCount != 1 && src.channelCount != TARGET_CHANNELS) {
-            Log.e(TAG, "toTargetFormat: unsupported channel count " + src.channelCount
-                    + " for " + sourceLabel);
-            return null;
-        }
-        int srcFrames = src.samples.length / src.channelCount;
-        if (srcFrames <= 0) {
-            Log.e(TAG, "toTargetFormat: no complete frame in " + sourceLabel);
-            return null;
-        }
-        if (src.sampleRate == TARGET_SAMPLE_RATE && src.channelCount == TARGET_CHANNELS) {
-            return src;
-        }
-        long outFramesLong = Math.max(1L,
-                Math.round(srcFrames * (double) TARGET_SAMPLE_RATE / src.sampleRate));
-        if (outFramesLong > Integer.MAX_VALUE / TARGET_CHANNELS) {
-            Log.e(TAG, "toTargetFormat: source too long to convert: " + sourceLabel);
-            return null;
-        }
-        int outFrames = (int) outFramesLong;
-        short[] outSamples = new short[outFrames * TARGET_CHANNELS];
-        for (int i = 0; i < outFrames; i++) {
-            double pos = i * (double) src.sampleRate / TARGET_SAMPLE_RATE;
-            int i0 = (int) pos;
-            if (i0 > srcFrames - 1) {
-                i0 = srcFrames - 1; // the rounded output length may overshoot the tail slightly
-            }
-            int i1 = Math.min(i0 + 1, srcFrames - 1);
-            double frac = pos - i0; // in [0, 1) whenever i1 > i0; irrelevant once clamped
-            int b0 = i0 * src.channelCount;
-            int b1 = i1 * src.channelCount;
-            for (int c = 0; c < TARGET_CHANNELS; c++) {
-                int sc = src.channelCount == 1 ? 0 : c;
-                double s0 = src.samples[b0 + sc];
-                double s1 = src.samples[b1 + sc];
-                // Linear interpolation between two shorts stays within short range.
-                outSamples[i * TARGET_CHANNELS + c] = (short) Math.round(s0 + (s1 - s0) * frac);
-            }
-        }
-        return new Pcm(outSamples, TARGET_SAMPLE_RATE, TARGET_CHANNELS);
     }
 
     /** µs on the page timeline → frames at {@value #TARGET_SAMPLE_RATE} Hz (floor). */
     private static long usToFrames(long us) {
         return us * TARGET_SAMPLE_RATE / 1_000_000L;
-    }
-
-    /**
-     * Synchronously decode the FIRST audio track of {@code source} to interleaved 16-bit
-     * PCM via {@link MediaExtractor} + {@link MediaCodec}.
-     *
-     * <p>Sample rate and channel count are captured from the codec's OUTPUT format when
-     * {@code INFO_OUTPUT_FORMAT_CHANGED} fires (it can differ from the container format).
-     * Anything but 16-bit PCM output (e.g. {@code ENCODING_PCM_FLOAT}) is treated as a
-     * failure — Android's mp3 decoders emit 16-bit PCM. Bed sources are short (≤ ~30 s)
-     * so holding the decoded SOURCE in memory is a few MB and fine; the rendered OUTPUT
-     * is streamed to disk, never held.</p>
-     *
-     * @return the decoded PCM, or {@code null} on any failure or empty output (already logged).
-     */
-    private Pcm decode(File source) {
-        if (source == null || !source.exists()) {
-            Log.e(TAG, "decode: missing source file " + source);
-            return null;
-        }
-        MediaExtractor extractor = new MediaExtractor();
-        MediaCodec codec = null;
-        try {
-            extractor.setDataSource(source.getPath());
-
-            int trackIndex = -1;
-            MediaFormat trackFormat = null;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat f = extractor.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    trackIndex = i;
-                    trackFormat = f;
-                    break;
-                }
-            }
-            if (trackIndex < 0 || trackFormat == null) {
-                Log.e(TAG, "decode: no audio track in " + source);
-                return null;
-            }
-            extractor.selectTrack(trackIndex);
-
-            codec = MediaCodec.createDecoderByType(trackFormat.getString(MediaFormat.KEY_MIME));
-            codec.configure(trackFormat, null, null, 0);
-            codec.start();
-
-            // Container values — overridden by the codec's OUTPUT format when it fires.
-            int sampleRate = trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-            int channelCount = trackFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-
-            ByteArrayOutputStream pcmBytes = new ByteArrayOutputStream();
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            boolean inputDone = false;
-            boolean outputDone = false;
-            int stalledPasses = 0;
-
-            while (!outputDone) {
-                boolean progress = false;
-
-                if (!inputDone) {
-                    int inIndex = codec.dequeueInputBuffer(CODEC_DEQUEUE_TIMEOUT_US);
-                    if (inIndex >= 0) {
-                        ByteBuffer inBuf = codec.getInputBuffer(inIndex);
-                        int sampleSize = (inBuf == null) ? -1 : extractor.readSampleData(inBuf, 0);
-                        if (sampleSize < 0) {
-                            codec.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                            inputDone = true;
-                        } else {
-                            codec.queueInputBuffer(inIndex, 0, sampleSize, extractor.getSampleTime(), 0);
-                            extractor.advance();
-                        }
-                        progress = true;
-                    }
-                }
-
-                int outIndex = codec.dequeueOutputBuffer(info, CODEC_DEQUEUE_TIMEOUT_US);
-                if (outIndex >= 0) {
-                    if (info.size > 0) {
-                        ByteBuffer outBuf = codec.getOutputBuffer(outIndex);
-                        if (outBuf != null) {
-                            outBuf.limit(info.offset + info.size);
-                            outBuf.position(info.offset);
-                            byte[] chunk = new byte[info.size];
-                            outBuf.get(chunk);
-                            pcmBytes.write(chunk, 0, chunk.length);
-                        }
-                    }
-                    codec.releaseOutputBuffer(outIndex, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        outputDone = true;
-                    }
-                    progress = true;
-                } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    MediaFormat outFormat = codec.getOutputFormat();
-                    sampleRate = outFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                    channelCount = outFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
-                    if (outFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)
-                            && outFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                                    != AudioFormat.ENCODING_PCM_16BIT) {
-                        Log.e(TAG, "decode: decoder emitted non-16-bit PCM for " + source);
-                        return null;
-                    }
-                    progress = true;
-                }
-                // else INFO_TRY_AGAIN_LATER (or legacy INFO_OUTPUT_BUFFERS_CHANGED): no output
-                // this pass — fall through to the stall guard.
-
-                if (progress) {
-                    stalledPasses = 0;
-                } else if (++stalledPasses > MAX_STALLED_PASSES) {
-                    Log.e(TAG, "decode: codec made no progress for " + source + " — aborting");
-                    return null;
-                }
-            }
-
-            byte[] bytes = pcmBytes.toByteArray();
-            if (bytes.length < 2 || sampleRate <= 0 || channelCount <= 0) {
-                Log.e(TAG, "decode: empty or invalid PCM output for " + source);
-                return null;
-            }
-            int sampleCount = bytes.length / 2;
-            short[] samples = new short[sampleCount];
-            ByteBuffer.wrap(bytes, 0, sampleCount * 2)
-                    .order(ByteOrder.LITTLE_ENDIAN)
-                    .asShortBuffer()
-                    .get(samples);
-            return new Pcm(samples, sampleRate, channelCount);
-        } catch (Exception ex) {
-            Log.e(TAG, "decode: failed for " + source, ex);
-            return null;
-        } finally {
-            if (codec != null) {
-                try {
-                    codec.stop();
-                } catch (Exception ignored) {
-                    // Codec may already be in an error state — release regardless.
-                }
-                codec.release();
-            }
-            extractor.release();
-        }
-    }
-
-    /**
-     * Standard 44-byte RIFF/WAVE header for 16-bit linear PCM, little-endian:
-     * "RIFF", chunkSize = 36 + dataBytes, "WAVE", "fmt " 16 1 channels sampleRate
-     * byteRate blockAlign 16, "data", dataBytes.
-     */
-    private static byte[] buildWavHeader(int sampleRate, int channelCount, long dataBytes) {
-        ByteBuffer header = ByteBuffer.allocate(WAV_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN);
-        header.put(new byte[]{'R', 'I', 'F', 'F'});
-        header.putInt((int) (36L + dataBytes));               // RIFF chunk size
-        header.put(new byte[]{'W', 'A', 'V', 'E'});
-        header.put(new byte[]{'f', 'm', 't', ' '});
-        header.putInt(16);                                    // fmt sub-chunk size (PCM)
-        header.putShort((short) 1);                           // audio format: linear PCM
-        header.putShort((short) channelCount);
-        header.putInt(sampleRate);
-        header.putInt(sampleRate * channelCount * 2);         // byte rate
-        header.putShort((short) (channelCount * 2));          // block align
-        header.putShort((short) 16);                          // bits per sample
-        header.put(new byte[]{'d', 'a', 't', 'a'});
-        header.putInt((int) dataBytes);                       // data sub-chunk size
-        return header.array();
     }
 
     /**
@@ -608,20 +377,6 @@ public class AmbienceRenderRepository {
         }
     }
 
-    /** Decoded source audio: interleaved 16-bit samples plus the format they were decoded at. */
-    private static final class Pcm {
-
-        final short[] samples; // interleaved
-        final int sampleRate;
-        final int channelCount;
-
-        Pcm(short[] samples, int sampleRate, int channelCount) {
-            this.samples = samples;
-            this.sampleRate = sampleRate;
-            this.channelCount = channelCount;
-        }
-    }
-
     /**
      * One placed bed contribution in page-frame coordinates ({@code endFrame} exclusive,
      * clipped to the page). Holds the segment's single walking {@link EnvelopeCursor}.
@@ -630,11 +385,11 @@ public class AmbienceRenderRepository {
 
         final long startFrame;
         final long endFrame;
-        final Pcm pcm;          // target-format source, shared via the render's source cache
+        final PcmSupport.Pcm pcm; // target-format source, shared via the render's source cache
         final int srcFrames;
         final EnvelopeCursor cursor;
 
-        BedEntry(long startFrame, long endFrame, Pcm pcm, EnvelopeCursor cursor) {
+        BedEntry(long startFrame, long endFrame, PcmSupport.Pcm pcm, EnvelopeCursor cursor) {
             this.startFrame = startFrame;
             this.endFrame = endFrame;
             this.pcm = pcm;
@@ -651,10 +406,10 @@ public class AmbienceRenderRepository {
 
         final long startFrame;
         final long endFrame;
-        final Pcm pcm;          // target-format source, shared via the render's source cache
-        final float volumeFrac; // 0..1 from SoundscapeInput.getVolume()
+        final PcmSupport.Pcm pcm; // target-format source, shared via the render's source cache
+        final float volumeFrac;   // 0..1 from SoundscapeInput.getVolume()
 
-        ShotEntry(long startFrame, long endFrame, Pcm pcm, float volumeFrac) {
+        ShotEntry(long startFrame, long endFrame, PcmSupport.Pcm pcm, float volumeFrac) {
             this.startFrame = startFrame;
             this.endFrame = endFrame;
             this.pcm = pcm;

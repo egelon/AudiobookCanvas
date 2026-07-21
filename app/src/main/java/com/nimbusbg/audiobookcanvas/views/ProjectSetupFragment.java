@@ -47,6 +47,7 @@ public class ProjectSetupFragment extends Fragment
     private ProjectWithMetadataViewModel projectWithMetadataViewModel;
 
     private static final String DELETE_PROJECT_REQUEST_KEY = "delete_project_request";
+    private static final String CLEAR_AUDIO_CACHE_REQUEST_KEY = "clear_audio_cache_request";
     
     /*
         private ArrayList<String> contentChunks;
@@ -113,6 +114,41 @@ public class ProjectSetupFragment extends Fragment
                 R.string.action_delete,
                 R.string.action_cancel
         ).show(getChildFragmentManager(), "confirm_delete_project");
+    }
+
+    private void confirmClearAudioCache()
+    {
+        // The cache exists precisely to avoid re-paying for unchanged voice lines, so
+        // clearing it must be a deliberate choice — the dialog spells out the cost.
+        ConfirmationDialogFragment.newInstance(
+                CLEAR_AUDIO_CACHE_REQUEST_KEY,
+                R.string.clear_audio_cache_dialog_title,
+                R.string.clear_audio_cache_dialog_message,
+                R.string.action_clear_cache,
+                R.string.action_cancel
+        ).show(getChildFragmentManager(), "confirm_clear_audio_cache");
+    }
+
+    private void clearAudioCache()
+    {
+        if (getArguments() == null)
+        {
+            return;
+        }
+        int projectID = getArguments().getInt("projectID");
+        projectWithMetadataViewModel.clearAudioCache(projectID, () -> {
+            // Completes on the repository's background executor; the view may be gone.
+            if (!isAdded())
+            {
+                return;
+            }
+            requireActivity().runOnUiThread(() -> {
+                if (isAdded())
+                {
+                    Toast.makeText(requireContext(), R.string.audio_cache_cleared_toast, Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
     }
 
     private void deleteProject()
@@ -192,13 +228,30 @@ public class ProjectSetupFragment extends Fragment
             }
         });
 
-        // Re-registered on every view (re)creation so the confirmation dialog can deliver
-        // its result back even after the screen was rotated while it was showing.
+        binding.clearAudioCacheBtn.setOnClickListener(new View.OnClickListener()
+        {
+            @Override
+            public void onClick(View view)
+            {
+                confirmClearAudioCache();
+            }
+        });
+
+        // Re-registered on every view (re)creation so the confirmation dialogs can deliver
+        // their result back even after the screen was rotated while one was showing.
         getChildFragmentManager().setFragmentResultListener(DELETE_PROJECT_REQUEST_KEY,
                 getViewLifecycleOwner(), (requestKey, result) -> {
                     if (result.getBoolean(ConfirmationDialogFragment.RESULT_CONFIRMED, false))
                     {
                         deleteProject();
+                    }
+                });
+
+        getChildFragmentManager().setFragmentResultListener(CLEAR_AUDIO_CACHE_REQUEST_KEY,
+                getViewLifecycleOwner(), (requestKey, result) -> {
+                    if (result.getBoolean(ConfirmationDialogFragment.RESULT_CONFIRMED, false))
+                    {
+                        clearAudioCache();
                     }
                 });
         
@@ -215,6 +268,50 @@ public class ProjectSetupFragment extends Fragment
         // loaded. Capturing them here would read the still-empty EditTexts, because
         // the Room LiveData delivers asynchronously after this method returns.
         loadSelectedProject(isViewStateRestored);
+        observeProjectStats();
+    }
+
+    /**
+     * The live whole-audiobook progress card + the process button's label: "Start
+     * Processing" until the FIRST scene lands (i.e. no LLM pass has produced anything
+     * yet), then "Continue Processing". Per-language audio rows appear only once that
+     * language has at least one baked page.
+     */
+    private void observeProjectStats()
+    {
+        int projectID = getArguments().getInt("projectID");
+        projectWithMetadataViewModel.getProjectStats(projectID).observe(getViewLifecycleOwner(), stats -> {
+            if (binding == null || stats == null)
+            {
+                return;
+            }
+            binding.processTxtBlockBtn.setText(stats.scenesTotal > 0
+                    ? R.string.continue_processing_btn_label
+                    : R.string.start_processing_btn_label);
+
+            binding.statsChunks.setText(getString(R.string.stats_ratio,
+                    stats.blocksProcessed, stats.blocksTotal));
+            binding.statsScenes.setText(getString(R.string.stats_scenes_value,
+                    stats.scenesTotal, stats.scenesReviewed));
+            binding.statsCharacters.setText(String.valueOf(stats.charactersTotal));
+            binding.statsAudio.setText(getString(R.string.stats_ratio,
+                    stats.scenesWithOriginalAudio, stats.scenesTotal));
+
+            bindLangRow(binding.statsAudioBgRow, binding.statsAudioBg, stats, "bg_BG");
+            bindLangRow(binding.statsAudioFrRow, binding.statsAudioFr, stats, "fr_FR");
+        });
+    }
+
+    private void bindLangRow(View row, android.widget.TextView value,
+                             com.nimbusbg.audiobookcanvas.util.ProjectStats stats, String lang)
+    {
+        Integer count = stats.scenesWithAudioByLang.get(lang);
+        boolean show = count != null && count > 0;
+        row.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show)
+        {
+            value.setText(getString(R.string.stats_ratio, count, stats.scenesTotal));
+        }
     }
     
     private void updateCurrentProject()
@@ -268,38 +365,15 @@ public class ProjectSetupFragment extends Fragment
                     lastAuthorName = projectData.audiobookData.getAuthor();
                     lastDescriptionText = projectData.audiobookData.getDescription();
                     isProjectLoaded = true;
-    
-                    int lastBlockID = projectData.project.getLastProcessedBlockId();
-                    binding.lastProcessedBlock.setText(String.valueOf(lastBlockID));
-    
-                    if (projectData.project.getCompleted() || (lastBlockID == 0))
-                    {
-                        binding.percentCompletedLabel.setVisibility(View.VISIBLE);
-                        binding.percentCompleted.setVisibility(View.VISIBLE);
-                    } else
-                    {
-                        binding.percentCompletedLabel.setVisibility(View.GONE);
-                        binding.percentCompleted.setVisibility(View.GONE);
-                    }
-    
-                    if (lastBlockID == 0)
-                    {
-                        binding.percentCompleted.setText("0%");
-                        binding.processTxtBlockBtn.setVisibility(View.VISIBLE);
-                        binding.processTxtBlockBtn.setText(R.string.start_processing_btn_label);
-                        binding.openAudiobookBtn.setVisibility(View.GONE);
-                    } else if (projectData.project.getCompleted())
-                    {
-                        binding.percentCompleted.setText("100%");
-                        binding.processTxtBlockBtn.setVisibility(View.GONE);
-                        binding.openAudiobookBtn.setVisibility(View.VISIBLE);
-                    } else
-                    {
-                        binding.processTxtBlockBtn.setVisibility(View.VISIBLE);
-                        binding.processTxtBlockBtn.setText(R.string.continue_processing_btn_label);
-                        binding.openAudiobookBtn.setVisibility(View.GONE);
-                    }
-    
+
+                    // The player is always reachable; it shows its own empty state until
+                    // a scene page has been baked. The process button and the progress
+                    // card are driven by the LIVE stats observer (see onViewCreated) —
+                    // the legacy lastProcessedBlockId/isCompleted fields are never
+                    // written by the current pipeline.
+                    binding.openAudiobookBtn.setVisibility(View.VISIBLE);
+                    binding.processTxtBlockBtn.setVisibility(View.VISIBLE);
+
                     Date lastModifiedDate = projectData.project.getLastModified();
                     binding.lastEditedOn.setText(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(lastModifiedDate));
     
@@ -344,7 +418,9 @@ public class ProjectSetupFragment extends Fragment
     
     public void onOpenAudiobookClicked(View view)
     {
-        Toast.makeText(this.getActivity(), "Open Audiobook", Toast.LENGTH_LONG).show();
+        Bundle bundle = new Bundle();
+        bundle.putInt("projectID", getArguments().getInt("projectID"));
+        Navigation.findNavController(getView()).navigate(R.id.actionOpenPlayer, bundle);
     }
     
     @Override

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for the scene-keyed review screen (CharacterLinesFragment, Phase 3 of the
+     2026-07-04 scene-anchored plan). Kept separate from strings.xml deliberately. -->
+<resources>
+    <string name="scene_review_pov">POV: %1$s</string>
+    <string name="scene_review_atmosphere_join">" · "</string>
+    <string name="mark_scene_reviewed_btn_label">Mark scene reviewed</string>
+    <string name="scene_reviewed_btn_label">Reviewed ✓</string>
+    <string name="audio_generation_rebuilding_notice">Audio generation is being rebuilt per-scene — next phase.</string>
+    <string name="scene_review_missing_args">Missing sceneID!</string>
+    <string name="narrator_follows_pov_label">Narrator — follows the scene\'s POV character</string>
+</resources>

@@ -61,9 +61,14 @@ python tools/soundscape/generate_bundles.py --manifest-only core fantasy
 
 ## Cost (pay-as-you-go)
 Billing is ~**40 credits/sec** when `duration_seconds` is set (≈ **$0.002/sec**, i.e. **$0.12/min**);
-auto-duration is a flat **200 credits**. The two bundles as specced (full 148/150 coverage):
+auto-duration is a flat **200 credits**. The specced bundles:
 - `core` — 121 clips (64 beds ~18–24 s + 57 one-shots 1–4 s) ≈ **~65k credits (~$3.25)**.
 - `fantasy` — 32 clips (13 beds + 19 one-shots) ≈ **~14k credits (~$0.71)**.
+- `high_fantasy` — 19 clips ≈ **~11k credits (~$0.54)**. Epic/noble register (elven halls, great hosts, dragons).
+- `romantasy` — 19 clips ≈ **~10k credits (~$0.51)**. Fae courts, moonlit gardens, slow-burn, bonded dragons.
+- `heroic_warfront` — 19 clips ≈ **~10k credits (~$0.48)**. Heroic-vs-horde war fantasy (Orcs & Alliance).
+- `grimdark_war` — 19 clips ≈ **~9.5k credits (~$0.48)**. Grimdark industrial-gothic sci-fi war.
+- `gothic_hell` — 19 clips ≈ **~9.6k credits (~$0.48)**. Dark gothic action-horror (Gothic Hellscape).
 
 Generate a single bundle (or preview with `--dry-run` first) to spread the cost.
 
@@ -71,14 +76,19 @@ Run `--dry-run` for the exact per-bundle estimate. Watch the 30 s max per genera
 rate-limits (the script backs off automatically).
 
 ## Coverage vs the 150-key vocabulary
-`core` (121 clips) provides the universal physical/natural/human sounds; `fantasy` (32 clips) overrides
-the genre-variable keys (`festive_crowd`, `market`, `projectile`, `mount`, `creature_roar`, `forge`,
-`arcane_hum`, `energy_zap`, `bells`, `throne_room`, `siege`, `portal`, `airship`, …) with fantasy
-realizations and adds fantasy-unique atmospheres. A few sci-fi/modern-only keys (`reactor`,
-`scanner_ping`) are in the vocabulary but have no `core`/`fantasy` realization — they await a sci-fi /
-modern bundle. To expand, add rows to `specs/*.json` (the schema is self-documenting) and re-run. Keys
-with no asset in any owned bundle fall back to nearest-V-A at resolution time (see the plan's
-`resolveLayers`).
+`core` (121 clips) provides the universal physical/natural/human sounds; the genre bundles override the
+genre-variable keys (`festive_crowd`, `market`, `projectile`, `mount`, `creature_roar`, `forge`,
+`arcane_hum`, `energy_zap`, `bells`, `throne_room`, `siege`, `portal`, `airship`, …) with a genre-specific
+realization and add genre-unique atmospheres:
+- `fantasy` (32 clips) — rowdy tavern/market/village fantasy.
+- `high_fantasy` / `heroic_warfront` (`genre: fantasy`) — epic-noble and heroic-vs-horde registers; they
+  co-resolve with `fantasy` for a fantasy project (exact `semantic_key` wins, else nearest-V-A).
+- `romantasy` (`genre: romance`), `grimdark_war` (`genre: sci-fi`), `gothic_hell` (`genre: horror`).
+
+`grimdark_war` is the first bundle to **realize the sci-fi-only keys `reactor` and `scanner_ping`**
+(previously fallback-only). To expand, add rows to `specs/*.json` (the schema is self-documenting) and
+re-run. Keys with no asset in any owned bundle fall back to nearest-V-A at resolution time (see the
+plan's `resolveLayers`).
 
 ## Format note
 Output is `mp3_44100_128` to match the app's existing mp3 mixer inputs (`GeneralAudioInput`). If you

@@ -126,9 +126,25 @@ public final class LlmSceneAnalyzer {
                     span[0], span[1], s.valence, s.arousal, s.description, s.participants, null);
             // Carry the raw genre-neutral cues verbatim (resolved to assets later).
             draft.setSoundCuesJson(s.soundCues == null ? null : s.soundCues.toString());
+            // The wire format uses "" for third-person scenes (strict schema, no
+            // nullables); normalize so downstream only ever sees null-or-name.
+            draft.setPovCharacter(normalizePovCharacter(s.povCharacter));
             result.add(new ParsedScene(draft, s.continuesOpen, s.openAtEnd));
         }
         return result;
+    }
+
+    /**
+     * Trim the per-scene {@code pov_character} and normalize the empty string (the
+     * schema's third-person convention) — and a missing field on an old-style
+     * response — to null.
+     */
+    private static String normalizePovCharacter(String povCharacter) {
+        if (povCharacter == null) {
+            return null;
+        }
+        String trimmed = povCharacter.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static int clamp(int v, int lo, int hi) {
@@ -190,6 +206,7 @@ public final class LlmSceneAnalyzer {
                     first.getParticipantNames(), first.getParticipantIds());
             // Scene content/cues come from the current chunk's first scene; preserve them.
             merged.setSoundCuesJson(first.getSoundCuesJson());
+            merged.setPovCharacter(first.getPovCharacter());
             toPersist.set(0, merged);
         }
         // If incoming != null but the first scene does NOT continue it, the open scene
@@ -286,6 +303,8 @@ public final class LlmSceneAnalyzer {
         // semantic cues verbatim onto SceneDraft; resolved to assets in a later phase.
         @SerializedName("sound_cues")
         com.google.gson.JsonElement soundCues;
+        @SerializedName("pov_character")
+        String povCharacter;
         @SerializedName("continues_open")
         boolean continuesOpen;
         @SerializedName("open_at_end")

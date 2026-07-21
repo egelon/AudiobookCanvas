@@ -47,6 +47,12 @@ public class ProjectProcessingState implements Serializable {
     @ColumnInfo(name = "updated_at")
     private Long updatedAt;
 
+    // NULLABLE: per-language translation glossary (character-name renderings, recurring
+    // terms) carried forward scene-to-scene, as JSON — the same carry-forward pattern as
+    // the genre reasoning above. See the 2026-07-04 scene-anchored plan, amendment D.
+    @ColumnInfo(name = "translation_glossary_json")
+    private String translationGlossaryJson;
+
     public ProjectProcessingState(int projectId) {
         this.projectId = projectId;
     }
@@ -105,5 +111,13 @@ public class ProjectProcessingState implements Serializable {
 
     public void setUpdatedAt(Long updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public String getTranslationGlossaryJson() {
+        return translationGlossaryJson;
+    }
+
+    public void setTranslationGlossaryJson(String translationGlossaryJson) {
+        this.translationGlossaryJson = translationGlossaryJson;
     }
 }

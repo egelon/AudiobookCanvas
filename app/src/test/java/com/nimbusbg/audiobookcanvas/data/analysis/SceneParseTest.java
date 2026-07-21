@@ -2,6 +2,7 @@ package com.nimbusbg.audiobookcanvas.data.analysis;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.nimbusbg.audiobookcanvas.data.network.SceneDraft;
@@ -61,6 +62,8 @@ public class SceneParseTest {
         assertEquals(0.8, d0.getArousal(), 1e-9);
         assertEquals("a clash", d0.getDescription());
         assertEquals(Arrays.asList("Иван"), d0.getParticipantNames());
+        // Old-style scene without pov_character: tolerated, POV stays null.
+        assertNull(d0.getPovCharacter());
         assertFalse(p0.continuesOpen);
         assertTrue(p0.openAtEnd);
 
@@ -81,5 +84,39 @@ public class SceneParseTest {
                 "{\"characterLines\":[]}", CHUNK_START, LINES).isEmpty());
         assertTrue(LlmSceneAnalyzer.parseChunkScenes(
                 "{\"scenes\":[]}", CHUNK_START, LINES).isEmpty());
+    }
+
+    /**
+     * The per-scene {@code pov_character} maps onto the draft: a canonical name is
+     * carried (trimmed), while the schema's third-person convention — the empty
+     * string — and a blank value normalize to null, so downstream only ever sees
+     * null-or-name.
+     */
+    @Test
+    public void povCharacterIsMappedAndEmptyStringNormalizesToNull() {
+        String json =
+                "{\n" +
+                "  \"scenes\": [\n" +
+                "    {\"start_line\":0,\"end_line\":0,\"valence\":0.5,\"arousal\":0.8,\n" +
+                "     \"description\":\"a clash\",\"participants\":[\"Иван\"],\n" +
+                "     \"pov_character\":\" Ivan Petrov \",\"continues_open\":false,\"open_at_end\":false},\n" +
+                "    {\"start_line\":1,\"end_line\":1,\"valence\":0.0,\"arousal\":0.1,\n" +
+                "     \"description\":\"calm\",\"participants\":[],\n" +
+                "     \"pov_character\":\"\",\"continues_open\":false,\"open_at_end\":false},\n" +
+                "    {\"start_line\":2,\"end_line\":2,\"valence\":0.0,\"arousal\":0.1,\n" +
+                "     \"description\":\"still\",\"participants\":[],\n" +
+                "     \"pov_character\":\"   \",\"continues_open\":false,\"open_at_end\":false}\n" +
+                "  ]\n" +
+                "}";
+
+        List<LlmSceneAnalyzer.ParsedScene> parsed =
+                LlmSceneAnalyzer.parseChunkScenes(json, CHUNK_START, LINES);
+
+        assertEquals(3, parsed.size());
+        assertEquals("Ivan Petrov", parsed.get(0).draft.getPovCharacter());
+        assertNull("empty string means third person -> null",
+                parsed.get(1).draft.getPovCharacter());
+        assertNull("blank pov_character normalizes to null",
+                parsed.get(2).draft.getPovCharacter());
     }
 }

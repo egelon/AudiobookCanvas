@@ -153,6 +153,21 @@ public class TtsRepository
                 @Override
                 public void onError(String s)
                 {
+                    // A failed synthesis can leave a partial file behind; the per-line
+                    // clips are a persistent cache keyed on existence, so a leftover stub
+                    // would be treated as valid audio and never regenerated. NOTE: the
+                    // progress listener is ENGINE-GLOBAL (each speakCharacterLine call
+                    // replaces it), so this callback can fire for any in-flight utterance —
+                    // resolve the file from the callback's own utteranceId, never from the
+                    // enclosing call's captured file.
+                    if (s != null && s.startsWith("utterance_"))
+                    {
+                        File failedFile = getAudioFile(folderName, s.substring("utterance_".length()));
+                        if (failedFile != null && failedFile.isFile() && !failedFile.delete())
+                        {
+                            Log.w("TTS_REPOSITORY", "Could not delete partial utterance file " + failedFile);
+                        }
+                    }
                     listener.OnUtteranceError(s);
                 }
             });

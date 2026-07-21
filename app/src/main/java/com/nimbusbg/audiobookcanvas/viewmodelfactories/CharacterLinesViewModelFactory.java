@@ -11,21 +11,21 @@ import com.nimbusbg.audiobookcanvas.viewmodels.CharacterLinesViewModel;
 public class CharacterLinesViewModelFactory implements ViewModelProvider.Factory
 {
     private Application mApplication;
-    private int mTextBlockId;
+    private int mSceneId;
     private int mProjectId;
-    
-    
-    public CharacterLinesViewModelFactory(Application application, int textblockId, int projectId)
+
+
+    public CharacterLinesViewModelFactory(Application application, int sceneId, int projectId)
     {
         mApplication = application;
-        mTextBlockId = textblockId;
+        mSceneId = sceneId;
         mProjectId = projectId;
     }
-    
-    
+
+
     @Override
     public <T extends ViewModel> T create(Class<T> modelClass)
     {
-        return (T) new CharacterLinesViewModel(mApplication, mTextBlockId, mProjectId);
+        return (T) new CharacterLinesViewModel(mApplication, mSceneId, mProjectId);
     }
 }

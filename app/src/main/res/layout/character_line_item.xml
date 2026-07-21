@@ -21,16 +21,37 @@
             android:layout_width="124dp"
             android:layout_height="wrap_content" />
 
-        <TextView
-            android:id="@+id/character_item_line"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/space_sm"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="4"
-            android:textAppearance="@style/TextAppearance.Audiobook.Body"
-            tools:text="“Doubt you'd feel that way if something the size of this foal was coming out of you, lad.”" />
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/character_item_line"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="4"
+                android:textAppearance="@style/TextAppearance.Audiobook.Body"
+                tools:text="“Doubt you'd feel that way if something the size of this foal was coming out of you, lad.”" />
+
+            <!-- Display-only translated text (Phase 6) — shown under the original when
+                 the line has a translation row in the active target language. -->
+            <TextView
+                android:id="@+id/character_item_translation"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                android:ellipsize="end"
+                android:maxLines="4"
+                android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                android:visibility="gone"
+                tools:text="„Едва ли щеше да говориш така, ако нещо с размера на това жребче излизаше от теб, момче.“"
+                tools:visibility="visible" />
+
+        </LinearLayout>
 
     </LinearLayout>
 

@@ -37,6 +37,15 @@ public class SceneDraft implements Serializable {
      */
     private String soundCuesJson;             // optional, may be null
 
+    /**
+     * Canonical cast name of the character whose FIRST-PERSON perspective narrates
+     * this scene, or null when the scene is narrated in third person. The parser
+     * normalizes the wire format's empty-string convention to null, so downstream
+     * only ever sees null-or-name. Optional; set via {@link #setPovCharacter(String)}
+     * so existing constructors stay unchanged.
+     */
+    private String povCharacter;              // optional, may be null
+
     public SceneDraft(long startOffset, long endOffset, double valence, double arousal) {
         this(startOffset, endOffset, valence, arousal, null, null, null);
     }
@@ -92,5 +101,13 @@ public class SceneDraft implements Serializable {
 
     public void setSoundCuesJson(String soundCuesJson) {
         this.soundCuesJson = soundCuesJson;
+    }
+
+    public String getPovCharacter() {
+        return povCharacter;
+    }
+
+    public void setPovCharacter(String povCharacter) {
+        this.povCharacter = povCharacter;
     }
 }

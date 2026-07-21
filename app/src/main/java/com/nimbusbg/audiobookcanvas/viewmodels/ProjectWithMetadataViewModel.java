@@ -10,19 +10,30 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.preference.PreferenceManager;
 
+import androidx.lifecycle.MediatorLiveData;
+
 import com.nimbusbg.audiobookcanvas.BuildConfig;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.DeletedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
+import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
+import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
+import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
+import com.nimbusbg.audiobookcanvas.util.ProjectStats;
 
+import java.io.File;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class ProjectWithMetadataViewModel extends AndroidViewModel
 {
@@ -143,6 +154,17 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     {
         repository.deleteProjectsWithMetadataByIds(ids, onDeleteListener);
     }
+
+    /**
+     * Clear the project's per-line TTS clip cache (see
+     * {@code AudiobookRepository.clearLineClipCache}). Destructive for the cache only —
+     * the next Generate on any block re-requests all of its voices, so the UI must show
+     * a confirmation warning before calling this.
+     */
+    public void clearAudioCache(int id, DeletedItemListener onDeleteListener)
+    {
+        repository.clearLineClipCache(id, onDeleteListener);
+    }
     
     //TODO: do the same for the other methods of the repository
     
@@ -151,6 +173,51 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         return allProjectsWithMetadata;
     }
     
+    /** Target languages the stats card reports audio for (mirrors TranslationPreferences). */
+    private static final String[] STATS_TARGET_LANGS = {"bg_BG", "fr_FR"};
+    private final ExecutorService statsExecutor = Executors.newSingleThreadExecutor();
+
+    /**
+     * Whole-audiobook progress for the Project Setup screen: recomputed (on a background
+     * executor — the audio counts are file probes) whenever the project's blocks, scenes,
+     * characters, or metadata change, so the card stays live while processing/baking runs
+     * elsewhere. Counting rules live in the pure {@link ProjectStats#compute}.
+     */
+    public LiveData<ProjectStats> getProjectStats(int projectId)
+    {
+        AudiobookProjectDatabase database = AudiobookProjectDatabase.getInstance(getApplication());
+        MediaStorageRepository mediaStorage = new MediaStorageRepository(getApplication());
+
+        LiveData<ProjectWithMetadata> metadata = repository.getProjectWithMetadataById(projectId);
+        LiveData<List<TextBlock>> blocks = repository.getTextBlocksByProjectId(projectId);
+        LiveData<List<Scene>> scenes = database.sceneDao().getScenesByProjectId(projectId);
+        LiveData<List<StoryCharacter>> characters = repository.getAllCharactersByProjectId(projectId);
+
+        MediatorLiveData<ProjectStats> stats = new MediatorLiveData<>();
+        Runnable recompute = () -> {
+            final ProjectWithMetadata meta = metadata.getValue();
+            final List<TextBlock> blockList = blocks.getValue();
+            final List<Scene> sceneList = scenes.getValue();
+            final List<StoryCharacter> characterList = characters.getValue();
+            final File folder = (meta == null || meta.project == null) ? null
+                    : mediaStorage.makeFolderInAppStorage(meta.project.getOutput_audiobook_path());
+            statsExecutor.execute(() -> stats.postValue(ProjectStats.compute(
+                    projectId, blockList, sceneList, characterList, folder, STATS_TARGET_LANGS)));
+        };
+        stats.addSource(metadata, m -> recompute.run());
+        stats.addSource(blocks, b -> recompute.run());
+        stats.addSource(scenes, s -> recompute.run());
+        stats.addSource(characters, c -> recompute.run());
+        return stats;
+    }
+
+    @Override
+    protected void onCleared()
+    {
+        statsExecutor.shutdown();
+        super.onCleared();
+    }
+
     public LiveData<ProjectWithMetadata> getProjectWithMetadataById(int id)
     {
         return repository.getProjectWithMetadataById(id);

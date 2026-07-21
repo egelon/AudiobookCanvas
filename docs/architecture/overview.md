@@ -1,6 +1,6 @@
 # System Overview & Pipeline
 
-Audiobook Canvas (`com.nimbusbg.audiobookcanvas`) is an Android app that turns a book file into a **multi‑voice, scene‑aware audiobook**. A user imports a document (TXT, EPUB, PDF, or DOCX); the app extracts and stores the text as an immutable source, detects its language, splits it into blocks, uses a reasoning GPT model to grow a consistent character cast and attribute every line to a character (or narration), detects narrative scenes and their mood, assigns a text‑to‑speech voice per character, synthesizes each line to audio, stitches the lines into a per‑block "page," and bakes a scene‑driven ambience soundscape under the narration.
+Audiobook Canvas (`com.nimbusbg.audiobookcanvas`) is an Android app that turns a book file into a **multi‑voice, scene‑aware audiobook**. A user imports a document (TXT, EPUB, PDF, or DOCX); the app extracts and stores the text as an immutable source, detects its language, splits it into blocks, uses a reasoning GPT model to grow a consistent character cast and attribute every line to a character (or narration), detects narrative scenes and their mood, assigns a text‑to‑speech voice per character, synthesizes each line to audio, and bakes the lines into a per‑block "page" with a scene‑driven ambience soundscape under the narration — a single decode→mix→encode pass per block.
 
 This is the **entry point** for the architecture reference. Read it first, then follow the links into the per‑layer documents. Despite the `org.jetbrains.kotlin.android` plugin being applied, **all source is Java** (Java 11).
 
@@ -38,8 +38,8 @@ flowchart TD
     E --> F["Detect scenes + mood (LLM if key, else on-device)<br/>→ persist Scenes (valence/arousal → atmosphere)"]
     F --> G["Assign a TTS voice per character"]
     G --> H["Synthesize each line to .mp3<br/>(on-device TTS or OpenAI gpt-4o-mini-tts)"]
-    H --> I["Stitch line clips into a per-block page<br/>AudioMixingRepository.stitchAudioFiles"]
-    I --> J["Bake scene-aware soundscape<br/>(beds + one-shots) mixSoundscape"]
+    H --> I["Render scene-aware ambience bus<br/>(beds + one-shots) AmbienceRenderRepository"]
+    I --> J["Single-pass bake: decode clips, mix ambience, encode page<br/>PageBakeRepository.bakePage"]
     J --> K["Publish to Music dir<br/>MediaStorageRepository"]
 ```
 
@@ -70,7 +70,7 @@ flowchart TD
         SR["SceneRepository"]
         GPT["GptApiRepository"]
         TTS["TtsRepository"]
-        MIX["AudioMixingRepository"]
+        MIX["PageBakeRepository"]
         AMB["Ambience* repositories"]
         MS["MediaStorageRepository"]
     end
@@ -136,17 +136,17 @@ flowchart LR
 - **Language drives everything** — the detected ISO code selects chunking characters, TTS locale, and is persisted on `AudiobookData`.
 - **Immutable byte‑offset source of truth** — text is read from `BookSource` by byte span, not from copied strings.
 - **Pure logic in `util/`** — byte math, mood quantization, cast diffs, alias similarity, licensing are `Context`‑free and unit‑tested.
-- **Deterministic per‑line/per‑block file names** derived from ids, so stitching just globs matching files.
+- **Deterministic per‑line/per‑block file names** derived from ids, so the page bake just globs matching files.
 
 ## Interactions / dependencies
 
-Every other architecture document elaborates one slice of the diagrams above. The two orchestration hubs are `ProcessTextFileViewModel` (extract → cast → NER → scenes, under the foreground service) and `CharacterLinesViewModel` (record → stitch → soundscape → publish).
+Every other architecture document elaborates one slice of the diagrams above. The two orchestration hubs are `ProcessTextFileViewModel` (extract → cast → NER → scenes, under the foreground service) and `CharacterLinesViewModel` (record → render ambience → bake → publish).
 
 ## Gotchas & tech debt
 
 - The `Application` subclass does nothing — there is no central init; cross-cutting setup is lazy in singletons.
 - Both on‑device and OpenAI TTS paths are live and **selectable** (`VoicePreferences`); voices are now per‑character (the old random‑per‑line behavior is fixed).
-- Soundscape mixing is **"v1"** — mixer‑wide looping, no crossfade/ducking (see [Audio Pipeline](audio-pipeline.md)).
+- The soundscape has **no dynamic ducking** of ambience under speech (see [Audio Pipeline](audio-pipeline.md)).
 - Room is now **v8 with a real additive migration chain**, but it starts at `2→3` — a true v1 install still hits the destructive fallback (see [Data Persistence](data-persistence.md)).
 - `TextFileRepository` carries dead/experimental chunking code alongside the live token‑budgeted path (see [Repository Layer](repository-layer.md)).
 - Bundled CC0 ambience (~17 MB) ships under an asserted, not independently verified, license (see [Build & Tooling](build-and-tooling.md)).

@@ -41,6 +41,19 @@
         <action
             android:id="@+id/actionOpenCharacters"
             app:destination="@id/CharactersFragment" />
+        <action
+            android:id="@+id/actionOpenPlayer"
+            app:destination="@id/PlayerFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/PlayerFragment"
+        android:name="com.nimbusbg.audiobookcanvas.views.PlayerFragment"
+        android:label="@string/player_fragment_label"
+        tools:layout="@layout/fragment_player">
+        <argument
+            android:name="projectID"
+            app:argType="integer" />
     </fragment>
 
     <fragment

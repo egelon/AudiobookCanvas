@@ -8,9 +8,12 @@ import com.nimbusbg.audiobookcanvas.data.listeners.DeletedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
+import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterLineDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithMetadataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithTextBlocksDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.SceneDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
+import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -34,17 +37,21 @@ import com.nimbusbg.audiobookcanvas.data.listeners.AliasesLoadedListener;
 import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
 import com.nimbusbg.audiobookcanvas.util.AliasMatcher;
 import com.nimbusbg.audiobookcanvas.util.ChunkOffsets;
+import com.nimbusbg.audiobookcanvas.util.LineSpanMapper;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.CastOp;
 import com.nimbusbg.audiobookcanvas.util.CastReconciler;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 public class AudiobookRepository
 {
@@ -52,10 +59,15 @@ public class AudiobookRepository
     private final ProjectWithTextBlocksDao projectWithTextBlocksDao;
     private final TextBlockWithDataDao textBlockWithDataDao;
     private final CharacterAliasDao characterAliasDao;
+    private final SceneDao sceneDao;
+    private final CharacterLineDao characterLineDao;
+    // Kept for per-line clip-cache invalidation: the cached TTS clips live under
+    // getExternalFilesDir(null)/<output_audiobook_path>/ (see lineClipFolder below).
+    private final Application application;
     private LiveData<List<ProjectWithMetadata>> allProjects;
     private long lastInsertedRowID;
     private int lastInsertedProjID;
-    
+
     public AudiobookRepository(Application application)
     {
         AudiobookProjectDatabase database = AudiobookProjectDatabase.getInstance(application);
@@ -63,8 +75,76 @@ public class AudiobookRepository
         projectWithTextBlocksDao = database.projectWithTextBlocksDao();
         textBlockWithDataDao = database.textBlockWithDataDao();
         characterAliasDao = database.characterAliasDao();
+        sceneDao = database.sceneDao();
+        characterLineDao = database.characterLineDao();
+        this.application = application;
     }
-    
+
+    // ---- per-line clip cache invalidation -------------------------------------------
+    // The per-line TTS clips are a persistent CONTENT-ADDRESSED cache (Phase 4,
+    // util/AudioFileNames): stale-making DB writes need no coupled purges — a changed
+    // voice/speaker/text/emotion simply yields a different clip key, and the
+    // SceneAudioOrchestrator's GC sweep removes the orphans. The Phase-4-era purge
+    // machinery (purgeLineClips*, sameLines, the .voice_mode marker) was deleted in
+    // Phase 5; clearLineClipCache below is the one surviving (user-driven) wipe.
+
+    /** The folder holding a project's cached per-line clips, or null if the project is gone. */
+    private File lineClipFolder(int projectId)
+    {
+        AudiobookProject project = textBlockWithDataDao.getProjectByIdSync(projectId);
+        if (project == null)
+        {
+            return null;
+        }
+        return new File(application.getExternalFilesDir(null), project.getOutput_audiobook_path());
+    }
+
+    private static void deleteClip(File clip)
+    {
+        if (clip.isFile() && !clip.delete())
+        {
+            android.util.Log.w("AudiobookRepository", "Could not delete cached line clip " + clip);
+        }
+    }
+
+    /**
+     * User-driven "clear audio cache": delete EVERY cached per-line clip of the project
+     * — content-addressed ({@code clip_<hash>.mp3}) and any legacy block-named leftovers
+     * plus the obsolete voice-mode marker. After this, generating audio for ANY scene
+     * re-synthesizes all of its lines — full latency and, for network voices, full cost.
+     * Callers must confirm with the user first. Scene pages are kept.
+     */
+    public void clearLineClipCache(int projectId, final DeletedItemListener onDeleteListener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            File folder = lineClipFolder(projectId);
+            File[] files = (folder == null) ? null : folder.listFiles();
+            int purged = 0;
+            if (files != null)
+            {
+                for (File f : files)
+                {
+                    boolean isMarker = VoicePreferences.CLIP_CACHE_MODE_MARKER.equals(f.getName());
+                    if (AudioFileNames.isClipFileName(f.getName())
+                            || TextBlock.isLineAudioFileName(f.getName()) || isMarker)
+                    {
+                        deleteClip(f);
+                        if (!isMarker)
+                        {
+                            purged++;
+                        }
+                    }
+                }
+            }
+            android.util.Log.d("AudiobookRepository", "clearLineClipCache: project " + projectId
+                    + " — " + purged + " cached clip(s) deleted");
+            if (onDeleteListener != null)
+            {
+                onDeleteListener.onDelete();
+            }
+        });
+    }
+
     public void insertProjectWithMetadata(AudiobookProject project, AppInfo appInfo, AudiobookData audiobookData, final InsertedItemListener onInsertListener)
     {
         
@@ -134,6 +214,15 @@ public class AudiobookRepository
             projectWithMetadataDao.updateProjectLanguageById(id, languageISOCode);
         });
     }
+
+    /** Persist the folded book-level narration POV (first_person/third_person/mixed) on
+     *  AudiobookData — its durable home; callers write it only when the folded value changes. */
+    public void storeNarrationPovByProjectId(int projectId, String pov)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            projectWithMetadataDao.updateNarrationPovByProjectId(projectId, pov);
+        });
+    }
     
     
     public void insertTextBlocks(int projectID, ArrayList<String> textChunks, InsertedItemListener onInsertListener)
@@ -174,6 +263,15 @@ public class AudiobookRepository
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
             projectWithTextBlocksDao.setTextBlockStateById(textBlock_id, state);
+        });
+    }
+
+    // Stores the USER's review decision on a scene (e.g. REVIEWED); pipeline readiness
+    // is derived from block states via util/SceneReadiness, never written to the DB.
+    public void setSceneStateById(int sceneId, String state)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            sceneDao.setSceneStateById(sceneId, state);
         });
     }
     
@@ -266,8 +364,14 @@ public class AudiobookRepository
     }
 
     // Authoritative, single-threaded NER-result persist + canonicalization.
+    // blockStartOffset/blockText anchor every persisted line to the BookSource: the exact
+    // source text the model saw plus its absolute UTF-8 byte offset let LineSpanMapper map
+    // each echoed line back to the byte span it occupies in the book (Phase 2 of the
+    // scene-anchored domain model — container membership becomes an overlap query).
     public void persistNerResult(int projectId,
                                  int textBlockId,
+                                 long blockStartOffset,
+                                 String blockText,
                                  GptCompletion completion,
                                  VoiceNameProvider voiceProvider,
                                  boolean allowMint,
@@ -303,6 +407,20 @@ public class AudiobookRepository
                 // character that owns a voice — created here regardless of the mint policy.
                 resolveCanonical(projectId, "Unknown", "unknown", resolved, voiceProvider, true);
 
+                // Span-anchor the lines: map every NER-echoed line (in order) back to its
+                // absolute UTF-8 byte span within the block's source text. mapSpans is pure
+                // and guarantees spans.length == needles.size(), so spans[index] below is
+                // always in range.
+                ArrayList<String> needles = new ArrayList<>();
+                if (completion.getCharacterLines() != null)
+                {
+                    for (GptCharacterLine gl : completion.getCharacterLines())
+                    {
+                        needles.add(gl.getLine());
+                    }
+                }
+                long[][] spans = LineSpanMapper.mapSpans(blockStartOffset, blockText, needles);
+
                 ArrayList<CharacterLine> lines = new ArrayList<>();
                 int index = 0;
                 if (completion.getCharacterLines() != null)
@@ -330,14 +448,30 @@ public class AudiobookRepository
                                         : surface;
                         String genderHint = genderHints.get(toResolve.toLowerCase(Locale.ROOT));
                         String canonicalName = resolveCanonical(projectId, toResolve, genderHint, resolved, voiceProvider, allowMint);
-                        lines.add(new CharacterLine(textBlockId, index, canonicalName, gl.getLine()));
+                        // Book-anchored line: the span IS the identity (Phase 5 dropped the
+                        // block FK); clip staleness is handled by the content-addressed key.
+                        CharacterLine cl = new CharacterLine(projectId, canonicalName, gl.getLine());
+                        cl.setStartOffset(spans[index][0]);
+                        cl.setEndOffset(spans[index][1]);
+                        // Per-line TTS performance direction: dialogue only — the Narrator is
+                        // never directed. Blank means "no direction" and is stored as null.
+                        String emotion = gl.getEmotion();
+                        if (emotion != null && !emotion.trim().isEmpty() && !"Narrator".equals(canonicalName))
+                        {
+                            cl.setEmotion(emotion.trim());
+                        }
+                        lines.add(cl);
                         index++;
                     }
                 }
 
-                // Idempotent persist: drop any prior lines for this block first so a retry/resume
-                // replaces them instead of appending duplicates (CharacterLine PK is autogen).
-                projectWithTextBlocksDao.deleteCharacterLinesForBlock(textBlockId);
+                // Idempotent persist: drop any prior lines overlapping this block's byte
+                // range first so a retry/resume replaces them instead of appending
+                // duplicates (CharacterLine PK is autogen). No clip purge — the
+                // content-addressed cache keeps identical re-runs warm automatically.
+                long blockEndOffset = blockStartOffset + (blockText == null ? 0
+                        : blockText.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+                characterLineDao.deleteLinesInRange(projectId, blockStartOffset, blockEndOffset);
                 insertedLines = projectWithTextBlocksDao.setCharacterLines(lines);
             }
             catch (Exception e)
@@ -469,11 +603,6 @@ public class AudiobookRepository
         return Character.toTitleCase(input.charAt(0)) + input.substring(1);
     }
 
-    public LiveData<List<CharacterLine>> getCharacterLinesByTextBlockId(int id)
-    {
-        return textBlockWithDataDao.getCharacterLinesByTextBlockId(id);
-    }
-    
     public LiveData<List<StoryCharacter>> getAllCharactersByProjectId(int prjId)
     {
         return textBlockWithDataDao.getAllCharactersByProjectId(prjId);
@@ -494,18 +623,22 @@ public class AudiobookRepository
         return projectWithMetadataDao.getMetadataByProjectId(id);
     }
     
-    public void updateCharacter(String selectedCharacter, int itemIndex, int textblockId)
+    /**
+     * Reassign one line's speaker by the LINE's own row id (Phase 5 — the scene review
+     * screen addresses lines directly; no block identity, no clip purge: the old clip's
+     * content key stops being live and the orchestrator's GC removes it).
+     */
+    public void updateCharacterForLineId(int lineId, String selectedCharacter)
     {
-        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            textBlockWithDataDao.updateCharacter(selectedCharacter, itemIndex, textblockId);
-        });
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() ->
+                characterLineDao.updateCharacterNameForLine(lineId, selectedCharacter));
     }
-    
+
     public void updateCharacterVoice(String selectedCharacterName, String newVoice, int projectId)
     {
-        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            textBlockWithDataDao.updateCharacterVoice(selectedCharacterName, newVoice, projectId);
-        });
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() ->
+                // No clip purge: the voice is part of the content-addressed clip key.
+                textBlockWithDataDao.updateCharacterVoice(selectedCharacterName, newVoice, projectId));
     }
 
     /**
@@ -534,6 +667,9 @@ public class AudiobookRepository
                         StoryCharacter loser = projectWithTextBlocksDao.getCharacterById(loserId);
                         if (loser == null || loser.getId() == survivor.getId()) { continue; }
 
+                        // The loser's lines are re-pointed to the survivor (and its voice):
+                        // their cached clips still carry the loser's voice — invalidate them.
+                        // No clip purge: the loser's lines re-key to the survivor's voice.
                         MergeUndoRecord rec = projectWithTextBlocksDao.applyMergeTransaction(
                                 projectId, survivor.getId(), survivor.getName(),
                                 loser.getId(), loser.getName());
@@ -622,6 +758,8 @@ public class AudiobookRepository
                                 }
                                 case MERGE:
                                 {
+                                    // Same invalidation as mergeSelectedCharacters: the loser's
+                                    // lines move to the survivor's voice.
                                     projectWithTextBlocksDao.applyMergeTransaction(
                                             projectId, op.survivorId, op.survivorName,
                                             op.loserId, op.loserName);
@@ -700,7 +838,9 @@ public class AudiobookRepository
                 {
                     for (int i = undoRecords.size() - 1; i >= 0; i--)
                     {
-                        projectWithTextBlocksDao.undoMergeTransaction(undoRecords.get(i));
+                        MergeUndoRecord rec = undoRecords.get(i);
+                        projectWithTextBlocksDao.undoMergeTransaction(rec);
+                        // No clip purge: the reverted lines re-key to the loser's voice.
                     }
                 }
                 listener.onMergesApplied(new ArrayList<>());
