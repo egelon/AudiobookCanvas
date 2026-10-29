@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shelf (project list) pipeline status, derived by util/ShelfStatus -->
+    <string name="shelf_status_in_progress">%1$d of %2$d chunks</string>
+    <string name="shelf_status_processing">Processing · %1$d of %2$d</string>
+    <plurals name="shelf_status_failed">
+        <item quantity="one">%1$d chunk failed</item>
+        <item quantity="other">%1$d chunks failed</item>
+    </plurals>
+    <string name="shelf_status_processed">Text processed</string>
+    <string name="shelf_summary_processed">%1$d processed</string>
+    <string name="shelf_summary_needs_attention">%1$d need attention</string>
+    <string name="shelf_strip_description">%1$d of %2$d chunks processed</string>
+</resources>

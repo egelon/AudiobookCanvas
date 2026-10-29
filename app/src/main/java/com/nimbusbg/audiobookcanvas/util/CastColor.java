@@ -7,11 +7,14 @@ import androidx.core.content.ContextCompat;
 
 import com.nimbusbg.audiobookcanvas.R;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * Every character is cast a colour, and that colour follows their lines
@@ -98,12 +101,47 @@ public final class CastColor
         return characterName == null ? "" : characterName.trim().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * A copy of {@code items} with the Narrator (if present) moved to the front; everyone
+     * else keeps their order. Every cast list shows the book's neutral voice first.
+     */
+    public static <T> List<T> narratorFirst(List<T> items, Function<T, String> nameOf)
+    {
+        List<T> ordered = new ArrayList<>();
+        if (items == null)
+        {
+            return ordered;
+        }
+        ordered.addAll(items);
+        for (int i = 0; i < ordered.size(); i++)
+        {
+            T item = ordered.get(i);
+            if (item != null && isNarrator(nameOf.apply(item)))
+            {
+                ordered.add(0, ordered.remove(i));
+                break;
+            }
+        }
+        return ordered;
+    }
+
+    /** The Narrator is never cast a colour: it reads as the neutral voice of the book. */
+    public static boolean isNarrator(String characterName)
+    {
+        return NARRATOR.equals(key(characterName));
+    }
+
     @ColorInt
     public static int solid(Context context, String characterName)
     {
+        if (isNarrator(characterName))
+        {
+            return ContextCompat.getColor(context, R.color.md_surface_container_highest);
+        }
         return ContextCompat.getColor(context, SOLID[index(characterName)]);
     }
 
+    /** Text on {@link #solid}; for any cast colour, see {@link #onSolid(Context, String)}. */
     @ColorInt
     public static int onSolid(Context context)
     {
@@ -111,14 +149,32 @@ public final class CastColor
     }
 
     @ColorInt
+    public static int onSolid(Context context, String characterName)
+    {
+        if (isNarrator(characterName))
+        {
+            return ContextCompat.getColor(context, R.color.md_on_surface_variant);
+        }
+        return onSolid(context);
+    }
+
+    @ColorInt
     public static int container(Context context, String characterName)
     {
+        if (isNarrator(characterName))
+        {
+            return ContextCompat.getColor(context, R.color.md_surface_container_highest);
+        }
         return ContextCompat.getColor(context, CONTAINER[index(characterName)]);
     }
 
     @ColorInt
     public static int onContainer(Context context, String characterName)
     {
+        if (isNarrator(characterName))
+        {
+            return ContextCompat.getColor(context, R.color.md_on_surface);
+        }
         return ContextCompat.getColor(context, ON_CONTAINER[index(characterName)]);
     }
 

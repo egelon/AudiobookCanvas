@@ -6,6 +6,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -16,8 +17,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.util.BookCloth;
+import com.nimbusbg.audiobookcanvas.util.ShelfStatus;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -28,6 +31,7 @@ import java.util.Set;
 public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectHolder>
 {
     private List<ProjectWithMetadata> projects = new ArrayList<ProjectWithMetadata>();
+    private List<BlockStateSummary> blockSummaries = new ArrayList<BlockStateSummary>();
     private OnProjectClickListener listener;
     private SelectionListener selectionListener;
 
@@ -91,36 +95,16 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
         holder.meta.setText(metaLine(currentProject));
         holder.meta.setVisibility(holder.meta.getText().length() == 0 ? View.GONE : View.VISIBLE);
 
-        int inkRes;
-        int containerRes;
-        int onContainerRes;
-        int statusTextRes;
-        if (Boolean.TRUE.equals(currentProject.project.getCompleted()))
-        {
-            inkRes = R.color.status_done;
-            containerRes = R.color.status_done_container;
-            onContainerRes = R.color.status_done_on_container;
-            statusTextRes = R.string.project_status_completed;
-        }
-        else if (currentProject.project.getLastProcessedBlockId() == 0)
-        {
-            inkRes = R.color.status_idle;
-            containerRes = R.color.status_idle_container;
-            onContainerRes = R.color.status_idle_on_container;
-            statusTextRes = R.string.project_status_not_started;
-        }
-        else
-        {
-            inkRes = R.color.status_in_progress;
-            containerRes = R.color.status_in_progress_container;
-            onContainerRes = R.color.status_in_progress_on_container;
-            statusTextRes = R.string.project_status_in_progress;
-        }
-        int ink = ContextCompat.getColor(context, inkRes);
-        holder.completedText.setText(statusTextRes);
-        holder.completedText.setTextColor(ContextCompat.getColor(context, onContainerRes));
-        holder.completedText.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(context, containerRes)));
+        // Pipeline status from the chunks' persisted states (the legacy project
+        // progress fields are never written by the current pipeline).
+        ShelfStatus status = ShelfStatus.of(currentProject.project.getId(), blockSummaries);
+        int ink = ContextCompat.getColor(context, inkColor(status.kind));
+        holder.completedText.setText(statusLabel(context, status));
+        holder.completedText.setTextColor(ContextCompat.getColor(context, onContainerColor(status.kind)));
+        holder.completedText.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(context, containerColor(status.kind))));
         TextViewCompat.setCompoundDrawableTintList(holder.completedText, ColorStateList.valueOf(ink));
+        bindStrip(holder.strip, status);
 
         // Selection: the card tints to the secondary container and a check takes
         // the chevron's slot. Driven manually rather than via MaterialCardView's
@@ -135,6 +119,92 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
                     ? MaterialColors.getColor(card, com.google.android.material.R.attr.colorSecondaryContainer)
                     : ContextCompat.getColor(context, R.color.book_card));
             card.setStrokeWidth(0);
+        }
+    }
+
+    private static String statusLabel(Context context, ShelfStatus status)
+    {
+        switch (status.kind)
+        {
+            case ERROR:
+                return context.getResources().getQuantityString(
+                        R.plurals.shelf_status_failed, status.failed, status.failed);
+            case PROCESSING:
+                return context.getString(R.string.shelf_status_processing, status.processed, status.total);
+            case IN_PROGRESS:
+                return context.getString(R.string.shelf_status_in_progress, status.processed, status.total);
+            case PROCESSED:
+                return context.getString(R.string.shelf_status_processed);
+            case NOT_STARTED:
+            default:
+                return context.getString(R.string.project_status_not_started);
+        }
+    }
+
+    private static int inkColor(ShelfStatus.Kind kind)
+    {
+        switch (kind)
+        {
+            case ERROR: return R.color.status_error;
+            case PROCESSING: return R.color.status_processing;
+            case IN_PROGRESS: return R.color.status_in_progress;
+            case PROCESSED: return R.color.status_done;
+            case NOT_STARTED:
+            default: return R.color.status_idle;
+        }
+    }
+
+    private static int containerColor(ShelfStatus.Kind kind)
+    {
+        switch (kind)
+        {
+            case ERROR: return R.color.status_error_container;
+            case PROCESSING: return R.color.status_processing_container;
+            case IN_PROGRESS: return R.color.status_in_progress_container;
+            case PROCESSED: return R.color.status_done_container;
+            case NOT_STARTED:
+            default: return R.color.status_idle_container;
+        }
+    }
+
+    private static int onContainerColor(ShelfStatus.Kind kind)
+    {
+        switch (kind)
+        {
+            case ERROR: return R.color.status_error_on_container;
+            case PROCESSING: return R.color.status_processing_on_container;
+            case IN_PROGRESS: return R.color.status_in_progress_on_container;
+            case PROCESSED: return R.color.status_done_on_container;
+            case NOT_STARTED:
+            default: return R.color.status_idle_on_container;
+        }
+    }
+
+    /**
+     * The book's chunks drawn to scale by source bytes: one weighted segment per state,
+     * on the track drawable (which shows through for "not yet requested").
+     */
+    private static void bindStrip(LinearLayout strip, ShelfStatus status)
+    {
+        strip.removeAllViews();
+        if (status.total == 0)
+        {
+            strip.setVisibility(View.GONE);
+            return;
+        }
+        strip.setVisibility(View.VISIBLE);
+        strip.setClipToOutline(true);
+        strip.setContentDescription(strip.getContext().getString(
+                R.string.shelf_strip_description, status.processed, status.total));
+        for (ShelfStatus.Segment segment : status.segments)
+        {
+            View piece = new View(strip.getContext());
+            if (segment.kind != ShelfStatus.Kind.NOT_STARTED)
+            {
+                piece.setBackgroundColor(ContextCompat.getColor(strip.getContext(), inkColor(segment.kind)));
+            }
+            strip.addView(piece, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.MATCH_PARENT, (float) segment.byteLength));
         }
     }
 
@@ -172,6 +242,13 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
     {
         //how many items do we want to display
         return projects.size();
+    }
+
+    /** Live chunk-state rows for every project; re-binds so pills and strips update. */
+    public void setBlockSummaries(List<BlockStateSummary> summaries)
+    {
+        this.blockSummaries = summaries != null ? summaries : new ArrayList<BlockStateSummary>();
+        notifyDataSetChanged();
     }
 
     public void setProjects(List<ProjectWithMetadata> projects)
@@ -271,6 +348,7 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
         private final TextView projName;
         private final TextView meta;
         private final TextView completedText;
+        private final LinearLayout strip;
         private final ImageView chevron;
         private final ImageView check;
 
@@ -283,6 +361,7 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
             projName = itemView.findViewById(R.id.project_item_proj_name);
             meta = itemView.findViewById(R.id.project_item_meta);
             completedText = itemView.findViewById(R.id.project_item_proj_completed);
+            strip = itemView.findViewById(R.id.project_item_strip);
             chevron = itemView.findViewById(R.id.project_item_chevron);
             check = itemView.findViewById(R.id.project_item_check);
             itemView.setOnClickListener(new View.OnClickListener() {

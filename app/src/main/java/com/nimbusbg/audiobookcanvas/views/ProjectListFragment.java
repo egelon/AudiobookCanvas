@@ -27,8 +27,10 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectListFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.ShelfStatus;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 import java.util.ArrayList;
@@ -40,6 +42,9 @@ public class ProjectListFragment extends Fragment
     private ProjectListFragmentBinding binding;
     private ProjectWithMetadataViewModel projectWithMetadataViewModel;
     private ProjectAdapter projectAdapter;
+    // Latest emissions of the two shelf streams; the summary line needs both.
+    private List<ProjectWithMetadata> latestProjects = new ArrayList<>();
+    private List<BlockStateSummary> latestSummaries = new ArrayList<>();
     private ActionMode selectionActionMode;
     private static final String KEY_SELECTED_PROJECT_IDS = "selected_project_ids";
     private static final String DELETE_PROJECTS_REQUEST_KEY = "delete_projects_request";
@@ -203,15 +208,20 @@ public class ProjectListFragment extends Fragment
                             //show the empty state when there are no projects yet
                             boolean isEmpty = (projects == null || projects.isEmpty());
                             binding.emptyState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
-                            binding.shelfSummary.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
-                            if (!isEmpty)
-                            {
-                                binding.shelfSummary.setText(shelfSummary(projects));
-                            }
+                            latestProjects = isEmpty ? new ArrayList<>() : projects;
+                            renderShelfSummary();
                             binding.projectsRecyclerView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
                         }
                     });
     
+            // Pills, strips and the summary line follow the chunks' live states.
+            projectWithMetadataViewModel.getBlockStateSummaries().observe(getViewLifecycleOwner(),
+                    summaries -> {
+                        latestSummaries = summaries != null ? summaries : new ArrayList<>();
+                        projectAdapter.setBlockSummaries(latestSummaries);
+                        renderShelfSummary();
+                    });
+
             binding.fabAddProject.setOnClickListener(new View.OnClickListener()
             {
                 @Override
@@ -342,31 +352,50 @@ public class ProjectListFragment extends Fragment
         ).show(getChildFragmentManager(), "confirm_delete_projects");
     }
 
-    /** "3 books · 1 in progress · 1 ready to play" — zero counts are left out. */
-    private String shelfSummary(List<ProjectWithMetadata> projects)
+    private void renderShelfSummary()
     {
+        if (binding == null)
+        {
+            return;
+        }
+        boolean isEmpty = latestProjects.isEmpty();
+        binding.shelfSummary.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        if (!isEmpty)
+        {
+            binding.shelfSummary.setText(shelfSummary(latestProjects, latestSummaries));
+        }
+    }
+
+    /** "3 books · 1 need attention · 1 in progress · 1 processed" — zero counts left out. */
+    private String shelfSummary(List<ProjectWithMetadata> projects, List<BlockStateSummary> summaries)
+    {
+        int attention = 0;
         int inProgress = 0;
-        int ready = 0;
+        int processed = 0;
         for (ProjectWithMetadata p : projects)
         {
-            if (Boolean.TRUE.equals(p.project.getCompleted()))
+            switch (ShelfStatus.of(p.project.getId(), summaries).kind)
             {
-                ready++;
-            }
-            else if (p.project.getLastProcessedBlockId() != 0)
-            {
-                inProgress++;
+                case ERROR: attention++; break;
+                case PROCESSING:
+                case IN_PROGRESS: inProgress++; break;
+                case PROCESSED: processed++; break;
+                default: break;
             }
         }
         StringBuilder sb = new StringBuilder(getResources().getQuantityString(
                 R.plurals.shelf_summary_books, projects.size(), projects.size()));
+        if (attention > 0)
+        {
+            sb.append(" · ").append(getString(R.string.shelf_summary_needs_attention, attention));
+        }
         if (inProgress > 0)
         {
             sb.append(" · ").append(getString(R.string.shelf_summary_in_progress, inProgress));
         }
-        if (ready > 0)
+        if (processed > 0)
         {
-            sb.append(" · ").append(getString(R.string.shelf_summary_ready, ready));
+            sb.append(" · ").append(getString(R.string.shelf_summary_processed, processed));
         }
         return sb.toString();
     }

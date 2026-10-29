@@ -13,6 +13,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterAlias;
 import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
+import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 
 import java.util.ArrayList;
@@ -26,6 +27,15 @@ public interface ProjectWithTextBlocksDao
     @Transaction
     @Query("Select * FROM textBlock WHERE project_id = :prj_id")
     LiveData<List<TextBlock>> getTextBlocksByProjectId(int prj_id);
+
+    /**
+     * The shelf's pipeline snapshot: per project, per chunk state, how many chunks and
+     * how many source bytes. Grouped here so the project list never loads chunk text.
+     */
+    @Query("SELECT project_id AS projectId, state, COUNT(*) AS blockCount, "
+            + "SUM(end_offset - start_offset) AS byteLength "
+            + "FROM textBlock GROUP BY project_id, state")
+    LiveData<List<BlockStateSummary>> getBlockStateSummaries();
 
     /** Synchronous, ascending-id read for off-main-thread work (e.g. legacy back-fill). */
     @Query("SELECT * FROM textBlock WHERE project_id = :prj_id ORDER BY id ASC")

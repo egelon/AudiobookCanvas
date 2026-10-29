@@ -101,7 +101,7 @@
     <fragment
         android:id="@+id/CharacterSettingsFragment"
         android:name="com.nimbusbg.audiobookcanvas.views.CharacterSettingsFragment"
-        android:label="character_settings_fragment"
+        android:label="@string/characters_voices_title"
         tools:layout="@layout/character_settings_fragment" />
     <fragment
         android:id="@+id/CharactersFragment"

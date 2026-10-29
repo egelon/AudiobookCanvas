@@ -151,7 +151,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/space_xs"
-                            app:chipSpacingVertical="@dimen/space_xs" />
+                            app:chipSpacingHorizontal="6dp"
+                        app:chipSpacingVertical="6dp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

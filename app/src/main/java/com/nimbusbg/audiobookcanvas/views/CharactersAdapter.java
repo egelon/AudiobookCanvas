@@ -46,7 +46,8 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
 
     public void setRows(List<CharacterRow> newRows)
     {
-        this.rows = (newRows != null) ? newRows : new ArrayList<CharacterRow>();
+        // The Narrator, when present, leads the list; everyone else keeps their order.
+        this.rows = CastColor.narratorFirst(newRows, row -> row.character.getName());
         List<String> names = new ArrayList<String>();
         for (CharacterRow row : this.rows)
         {
@@ -81,7 +82,7 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
 
         holder.name.setText(character.getName());
         holder.avatar.setText(CastColor.initials(character.getName()));
-        holder.avatar.setTextColor(CastColor.onSolid(context));
+        holder.avatar.setTextColor(CastColor.onSolid(context, character.getName()));
         holder.avatar.setBackgroundTintList(ColorStateList.valueOf(CastColor.solid(context, character.getName())));
 
         // gender · age · role · prominence, skipping the schema's "nothing known"

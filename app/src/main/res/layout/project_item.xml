@@ -82,6 +82,19 @@
                 android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
                 tools:text="Jane Austen · English" />
 
+            <!-- The book's chunks drawn to scale by source length, coloured by state;
+                 ProjectAdapter fills it from util/ShelfStatus segments. -->
+            <LinearLayout
+                android:id="@+id/project_item_strip"
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:layout_marginTop="@dimen/space_sm"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:background="@drawable/shelf_strip_track"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
             <TextView
                 android:id="@+id/project_item_proj_completed"
                 style="@style/Widget.Audiobook.Pill"

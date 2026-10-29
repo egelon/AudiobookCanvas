@@ -23,6 +23,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
+import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
@@ -172,6 +173,12 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     public LiveData<List<ProjectWithMetadata>> getAllProjectsWithMetadata()
     {
         return allProjectsWithMetadata;
+    }
+
+    /** Live chunk-state snapshot for every project — drives the shelf's status pills. */
+    public LiveData<List<BlockStateSummary>> getBlockStateSummaries()
+    {
+        return repository.getBlockStateSummaries();
     }
     
     /** Target languages the stats card reports audio for (mirrors TranslationPreferences). */

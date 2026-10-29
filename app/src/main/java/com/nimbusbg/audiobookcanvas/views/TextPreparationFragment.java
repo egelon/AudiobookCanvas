@@ -316,10 +316,13 @@ public class TextPreparationFragment extends Fragment
 
         binding.castPanelTitle.setText("Cast so far · " + cast.size());
 
-        // Rebuild the read-only chip group.
+        // Rebuild the read-only chip group. The Narrator, when present, leads the
+        // cast; everyone else keeps their order of appearance.
+        List<StoryCharacter> ordered = CastColor.narratorFirst(cast, StoryCharacter::getName);
         binding.castChipGroup.removeAllViews();
         Context ctx = binding.castChipGroup.getContext();
-        for (StoryCharacter c : cast)
+        float chipPaddingPx = 6 * ctx.getResources().getDisplayMetrics().density;
+        for (StoryCharacter c : ordered)
         {
             if (c == null) { continue; }
             Chip chip = new Chip(ctx);
@@ -331,6 +334,11 @@ public class TextPreparationFragment extends Fragment
                     CastColor.container(ctx, c.getName())));
             chip.setTextColor(CastColor.onContainer(ctx, c.getName()));
             chip.setChipStrokeWidth(0f);
+            // Read-only label, not a control: skip the 48dp touch-target insets that
+            // otherwise double the gap between rows.
+            chip.setEnsureMinTouchTargetSize(false);
+            chip.setTextStartPadding(chipPaddingPx);
+            chip.setTextEndPadding(chipPaddingPx);
             binding.castChipGroup.addView(chip);
         }
     }
@@ -338,16 +346,20 @@ public class TextPreparationFragment extends Fragment
     private String chipLabel(StoryCharacter c)
     {
         String gender = c.getGender();
-        String symbol;
+        String symbol = null;
         if ("male".equals(gender)) { symbol = "♂"; }
         else if ("female".equals(gender)) { symbol = "♀"; }
-        else { symbol = "•"; }
 
-        StringBuilder sb = new StringBuilder(c.getName()).append(" ").append(symbol);
+        StringBuilder sb = new StringBuilder(c.getName());
+        if (symbol != null)
+        {
+            sb.append(" ").append(symbol);
+        }
         String age = c.getAge();
         if (age != null && !age.trim().isEmpty() && !"unknown".equalsIgnoreCase(age))
         {
-            sb.append(" ").append(age);
+            // No gender glyph to lean on: separate the age from the name.
+            sb.append(symbol != null ? " " : " · ").append(age);
         }
         return sb.toString();
     }

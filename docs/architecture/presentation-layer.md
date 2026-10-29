@@ -110,7 +110,7 @@ Fragments obtain their ViewModel through `ViewModelProvider`. Several scope the 
 - **Theme/shape/components** (`themes.xml`, `styles.xml`, plus per-area `styles_*.xml`): Expressive corner scale (12/20/28/32dp, pill controls, `ShapeAppearance.Audiobook.Book` squarer on the spine side), Roboto with Expressive weight contrast (`TextAppearance.Audiobook.Display/Headline/Title/BookTitle/Gilt…`), defaults for buttons (`Widget.Material3Expressive.Button*`), cards (filled tonal, no stroke), FAB/extended FAB in gilt (`colorTertiaryFixedDim`), Assist chips, wavy Expressive progress, dialogs with extra-large corners. System bars blend with `colorSurface`.
 - **Spacing/flags** (`dimens.xml` + per-area `dimens_*.xml`, `bools.xml` e.g. `is_light_system_bars`).
 
-The project list's destination label is blank on purpose: the shelf shows its own Display-weight title plus a pipeline summary under an empty toolbar.
+The project list's destination label is blank on purpose: the shelf shows its own Display-weight title plus a pipeline summary under an empty toolbar. **Shelf status comes from chunk states, never the legacy `AudiobookProject.lastProcessedBlockId`/`isCompleted` fields (the pipeline doesn't write them):** `ProjectWithTextBlocksDao.getBlockStateSummaries()` groups chunk count + source bytes per project per `BlockState` (no chunk text loaded), and the pure `util/ShelfStatus` (JVM-tested) maps them to Not started / N of M chunks / Processing / N chunks failed / Text processed — driving each card's pill, its byte-scaled chunk strip, and the summary line.
 
 ### Responsive layout — phones, unfolded foldables, tablets
 

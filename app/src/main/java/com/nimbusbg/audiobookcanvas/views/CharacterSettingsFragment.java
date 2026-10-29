@@ -268,8 +268,11 @@ public class CharacterSettingsFragment extends Fragment
         return null; // Return null if no key is found for the given value
     }
 
-    private void loadCharacters(List<StoryCharacter> storyCharacters)
+    private void loadCharacters(List<StoryCharacter> characters)
     {
+        // The Narrator, when present, leads the list. Every row below indexes THIS
+        // reordered list, so positions and characters stay paired.
+        List<StoryCharacter> storyCharacters = CastColor.narratorFirst(characters, StoryCharacter::getName);
         lastLoadedCharacters = storyCharacters;
         List<String> rosterNames = new ArrayList<>();
         if (storyCharacters != null)
@@ -399,7 +402,7 @@ public class CharacterSettingsFragment extends Fragment
             // Cast colour: the same name-keyed colour the character wears everywhere
             String castName = storyCharacters.get(i).getName();
             characterAvatar.setText(CastColor.initials(castName));
-            characterAvatar.setTextColor(CastColor.onSolid(requireContext()));
+            characterAvatar.setTextColor(CastColor.onSolid(requireContext(), castName));
             characterAvatar.setBackgroundTintList(ColorStateList.valueOf(CastColor.solid(requireContext(), castName)));
 
             // Set up the text view

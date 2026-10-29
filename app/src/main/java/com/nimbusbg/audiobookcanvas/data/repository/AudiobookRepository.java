@@ -22,6 +22,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
+import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
@@ -191,6 +192,12 @@ public class AudiobookRepository
     public LiveData<List<ProjectWithMetadata>> getAllProjectsWithMetadata()
     {
         return projectWithMetadataDao.getAllProjectWithMetadata();
+    }
+
+    /** Per-project chunk-state counts + byte lengths for the shelf (see {@code util/ShelfStatus}). */
+    public LiveData<List<BlockStateSummary>> getBlockStateSummaries()
+    {
+        return projectWithTextBlocksDao.getBlockStateSummaries();
     }
     
     public LiveData<List<TextBlockWithData>> getTextBlocksWithDataByProjectId(int proj_id)

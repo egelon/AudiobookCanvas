@@ -3,4 +3,5 @@
     <string name="characters_voice_male">Male voice</string>
     <string name="characters_voice_female">Female voice</string>
     <string name="characters_voice_general">Any voice</string>
+    <string name="characters_voices_title">Character voices</string>
 </resources>

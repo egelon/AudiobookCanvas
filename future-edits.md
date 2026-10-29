@@ -179,31 +179,6 @@ qualifier layouts already remove the stretched-phone look without touching navig
 
 ---
 
-## Bookcloth shelf: pipeline-accurate status pill + block-extent strip on book cards
-
-**Status:** deferred (2026-10-29, raised by the redesign's finish review). The current shelf
-pill reflects only what `ProjectWithMetadata` carries: *Ready to play* (`isCompleted`),
-*Not started* (`lastProcessedBlockId == 0`), *In progress* (otherwise).
-
-### What it is
-- Derive each book card's pill (and an in-place re-tint of the card) from its text blocks'
-  `BlockState`s: *Waiting on AI* (`status_processing`), *Needs review* (`status_review`),
-  *1 block failed* (`status_error`), *Ready to play* (`status_done`).
-- Under the meta line, draw a segmented strip of the book's blocks **to scale by length**,
-  each segment coloured by its state (the direction contract's "extent drawn to scale" raise;
-  see `.impeccable/mocks/decision/assigned.html` for the sketch).
-
-### Why it's a good fit
-PRODUCT.md principle 2: pipeline state should read at a glance. Right now the shelf can't
-show which book is waiting on the AI or needs review.
-
-### Why deferred
-It needs a per-project aggregate (block count/lengths/states grouped by `project_id`), which
-means a new Room query/relation and a ViewModel change in the data layer
-(`app/.../data/CLAUDE.md` contract). The redesign pass was scoped to presentation. The pill
-and strip styles already exist (`Widget.Audiobook.Pill`, `status_*` / `_container` /
-`_on_container`), so the remaining work is data plumbing plus binding in `ProjectAdapter`.
-
 ## Bookcloth: cast colours in the player + shelf→book container transform
 
 **Status:** deferred (2026-10-29).
