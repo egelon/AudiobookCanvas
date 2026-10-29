@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -45,7 +46,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.Call;
 import okhttp3.Response;
@@ -101,6 +104,14 @@ public class SceneAudioOrchestrator
     private static final String NARRATOR = "Narrator";
     private static final long PER_LINE_TIMEOUT_SECONDS = 60;
     private static final long MAX_JOB_TIMEOUT_SECONDS = 30 * 60;
+    /**
+     * Synthesis gives up only after this long with NO line starting or finishing in
+     * ANY job. Measured from the last activity, never from when a job was queued: with
+     * a slow on-device engine the second parallel job's lines legitimately wait behind
+     * the first job's, and that waiting is progress, not a stall. Comfortably above the
+     * longest legitimate quiet gap (<=60s permit wait, <=60s retry backoff).
+     */
+    private static final long SYNTHESIS_STALL_TIMEOUT_SECONDS = 5 * 60;
     /** Scene jobs allowed to run concurrently (synthesis overlaps; bakes serialize). */
     private static final int SCENE_JOB_PARALLELISM = 2;
     /** Global in-flight OpenAI TTS request budget, shared by ALL scene jobs. */
@@ -152,6 +163,8 @@ public class SceneAudioOrchestrator
      */
     private final java.util.concurrent.Semaphore ttsPermits =
             new java.util.concurrent.Semaphore(MAX_CONCURRENT_TTS, true);
+    /** Last time any line started, finished, or was dispatched/retried (elapsedRealtime). */
+    private final AtomicLong lastSynthesisActivity = new AtomicLong(SystemClock.elapsedRealtime());
     /** Serializes ambience render + page bake across the job pool. */
     private final Object bakeLock = new Object();
     /** Scene ids queued or running — a second enqueue of the same scene is a no-op. */
@@ -449,6 +462,15 @@ public class SceneAudioOrchestrator
         List<File> clipsInOrder = synthesizeMissingClips(
                 scene, lines, roster, mode, speechLang, translations,
                 audiobookName, folder, listener);
+        if (clipsInOrder == null)
+        {
+            // Lines still outstanding (stalled engine or dropped utterances): baking now
+            // would publish a page with holes that nothing ever revisits. Leave the page
+            // absent so the next enqueue retries; finished clips stay cached.
+            fireError(listener, "Line audio is incomplete for this scene - page not baked; "
+                    + "it will be retried");
+            return;
+        }
         if (clipsInOrder.isEmpty())
         {
             fireError(listener, "No line audio could be synthesized for this scene");
@@ -529,9 +551,11 @@ public class SceneAudioOrchestrator
 
     /**
      * Synthesize every line whose content-keyed clip is missing, then return the
-     * EXISTING clips in line order (a line whose synthesis failed is skipped, matching
+     * EXISTING clips in line order (a line whose synthesis FAILED is skipped, matching
      * the old glob-what-exists behavior). Blocks the job thread until all callbacks
-     * land or the timeout trips.
+     * land. Returns {@code null} when the scene is INCOMPLETE rather than failed -
+     * synthesis stalled ({@link #SYNTHESIS_STALL_TIMEOUT_SECONDS} without progress) or
+     * an utterance was dropped before finishing - so the caller must not bake.
      *
      * <p>{@code lang} is the SPEECH language (the active translation target when
      * translation is on, else the book language) and {@code translations} the matching
@@ -583,6 +607,7 @@ public class SceneAudioOrchestrator
             }
             final CountDownLatch allLines = new CountDownLatch(toSynthesize.size());
             final AtomicInteger done = new AtomicInteger(0);
+            final AtomicBoolean interrupted = new AtomicBoolean(false);
             final int total = toSynthesize.size();
             for (int j = 0; j < toSynthesize.size(); j++)
             {
@@ -592,12 +617,14 @@ public class SceneAudioOrchestrator
                 String voice = voices.get(lineIndex);
                 String spokenText = spokenTexts.get(lineIndex);
                 Runnable advance = () -> {
+                    touchSynthesis();
                     reportProgress(scene.getId(), listener, 0.5 * done.incrementAndGet() / total);
                     allLines.countDown();
                 };
                 if (mode == VoiceMode.ON_DEVICE)
                 {
-                    synthesizeOnDevice(spokenText, voice, audiobookName, clipName, advance);
+                    synthesizeOnDevice(spokenText, voice, audiobookName, clipName, advance,
+                            interrupted);
                 }
                 else
                 {
@@ -605,12 +632,20 @@ public class SceneAudioOrchestrator
                             1, advance);
                 }
             }
-            long timeout = Math.min(MAX_JOB_TIMEOUT_SECONDS,
-                    60 + PER_LINE_TIMEOUT_SECONDS * toSynthesize.size());
-            if (!awaitQuietly(allLines, timeout))
+            // Everything is queued: that is activity too, so a job that starts waiting on
+            // an idle engine isn't judged by a stale clock.
+            touchSynthesis();
+            if (!awaitWhileSynthesisProgresses(allLines))
             {
-                Log.e(TAG, "synthesis timed out with " + allLines.getCount()
-                        + " line(s) outstanding — baking what exists");
+                Log.e(TAG, "synthesis stalled for " + SYNTHESIS_STALL_TIMEOUT_SECONDS
+                        + "s with " + allLines.getCount() + " line(s) outstanding - not baking");
+                return null;
+            }
+            if (interrupted.get())
+            {
+                Log.e(TAG, "scene " + scene.getId() + ": utterance(s) dropped before "
+                        + "finishing - not baking");
+                return null;
             }
         }
         return existingClips(folder, clipNames);
@@ -724,6 +759,7 @@ public class SceneAudioOrchestrator
             advance.run();
             return;
         }
+        touchSynthesis();
         try
         {
             synthesizeOpenAi(line, spokenText, voice, folder, clipName, attempt, advance);
@@ -763,6 +799,7 @@ public class SceneAudioOrchestrator
                                 + (attempt + 1) + "/" + MAX_TTS_ATTEMPTS + ")");
                         response.close();
                         ttsPermits.release();
+                        touchSynthesis();
                         retryScheduler.schedule(
                                 () -> dispatchOpenAiWithBudget(line, spokenText, voice,
                                         folder, clipName, attempt + 1, advance),
@@ -844,7 +881,7 @@ public class SceneAudioOrchestrator
     }
 
     private void synthesizeOnDevice(String spokenText, String voice, String audiobookName,
-                                    String clipName, Runnable advance)
+                                    String clipName, Runnable advance, AtomicBoolean interrupted)
     {
         ttsRepository.speakCharacterLine(spokenText, voice, audiobookName, clipName,
                 new TtsUtteranceListener()
@@ -852,6 +889,9 @@ public class SceneAudioOrchestrator
             @Override
             public void OnUtteranceStart(String s)
             {
+                // A line starting is progress: its own stall clock starts now, not at
+                // queue time.
+                touchSynthesis();
             }
 
             @Override
@@ -864,6 +904,14 @@ public class SceneAudioOrchestrator
             public void OnUtteranceError(String s)
             {
                 Log.e(TAG, "on-device TTS error for " + clipName + ": " + s);
+                advance.run();
+            }
+
+            @Override
+            public void OnUtteranceStopped(String s)
+            {
+                Log.w(TAG, "on-device TTS dropped " + clipName + " before finishing");
+                interrupted.set(true);
                 advance.run();
             }
         });
@@ -1307,6 +1355,40 @@ public class SceneAudioOrchestrator
         catch (IOException e)
         {
             Log.w(TAG, "publishCopy failed — page keeps its previous audio: " + e.getMessage());
+        }
+    }
+
+    private void touchSynthesis()
+    {
+        lastSynthesisActivity.set(SystemClock.elapsedRealtime());
+    }
+
+    /**
+     * Waits for every line for as long as synthesis keeps making progress somewhere;
+     * false once {@link #SYNTHESIS_STALL_TIMEOUT_SECONDS} pass with no activity.
+     */
+    private boolean awaitWhileSynthesisProgresses(CountDownLatch allLines)
+    {
+        final long stallMillis = TimeUnit.SECONDS.toMillis(SYNTHESIS_STALL_TIMEOUT_SECONDS);
+        while (true)
+        {
+            try
+            {
+                if (allLines.await(5, TimeUnit.SECONDS))
+                {
+                    return true;
+                }
+            }
+            catch (InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            long quiet = SystemClock.elapsedRealtime() - lastSynthesisActivity.get();
+            if (quiet > stallMillis)
+            {
+                return false;
+            }
         }
     }
 

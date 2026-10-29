@@ -16,9 +16,12 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class TtsRepository
 {
@@ -120,10 +123,11 @@ public class TtsRepository
     
     public void speakCharacterLine(String characterLine, String voiceName, String folderName, String fileName, TtsUtteranceListener listener)
     {
-        String utteranceId = "utterance_" + fileName;
+        // Unique per request: two scenes can share a content-addressed clip name, and a
+        // shared id would let one request's callbacks swallow the other's.
+        String utteranceId = "utterance_" + UTTERANCE_SEQ.incrementAndGet() + "_" + fileName;
         try
         {
-            
             File utteranceFile = getAudioFile(folderName, fileName);
             Voice characterVoice = findVoiceByName(voiceName);
             if (characterVoice == null)
@@ -145,51 +149,127 @@ public class TtsRepository
             TtsSingleton.getInstance(context).getTts().setSpeechRate(1.0f); // Normal speed
             TtsSingleton.getInstance(context).getTts().setPitch(1.0f); // Normal pitch
     
-            TtsSingleton.getInstance(context).getTts().setOnUtteranceProgressListener(new UtteranceProgressListener()
-            {
-                @Override
-                public void onStart(String s)
-                {
-                    listener.OnUtteranceStart(s);
-                }
-        
-                @Override
-                public void onDone(String s)
-                {
-                    listener.OnUtteranceDone(s);
-                }
-        
-                @Override
-                public void onError(String s)
-                {
-                    // A failed synthesis can leave a partial file behind; the per-line
-                    // clips are a persistent cache keyed on existence, so a leftover stub
-                    // would be treated as valid audio and never regenerated. NOTE: the
-                    // progress listener is ENGINE-GLOBAL (each speakCharacterLine call
-                    // replaces it), so this callback can fire for any in-flight utterance —
-                    // resolve the file from the callback's own utteranceId, never from the
-                    // enclosing call's captured file.
-                    if (s != null && s.startsWith("utterance_"))
-                    {
-                        File failedFile = getAudioFile(folderName, s.substring("utterance_".length()));
-                        if (failedFile != null && failedFile.isFile() && !failedFile.delete())
-                        {
-                            Log.w("TTS_REPOSITORY", "Could not delete partial utterance file " + failedFile);
-                        }
-                    }
-                    listener.OnUtteranceError(s);
-                }
-            });
+            // The engine has ONE progress listener; route this utterance's callbacks to
+            // its own listener by id so concurrent scene jobs never receive each other's.
+            registerUtterance(utteranceId, listener, utteranceFile);
             TtsSingleton.getInstance(context).getTts().setVoice(characterVoice);
-            TtsSingleton.getInstance(context).getTts().synthesizeToFile(characterLine, params, utteranceFile, utteranceId);
+            int queued = TtsSingleton.getInstance(context).getTts().synthesizeToFile(characterLine, params, utteranceFile, utteranceId);
+            if (queued != TextToSpeech.SUCCESS)
+            {
+                // Never queued, so the engine will never call back — fail it now.
+                failUnqueued(utteranceId, "synthesizeToFile returned " + queued);
+            }
         }
         catch (NullPointerException ex)
         {
             Log.e("TTS_REPOSITORY", ex.getMessage());
             Log.e("TTS_REPOSITORY", "can't open audio file " + utteranceId);
+            if (pendingUtterances.containsKey(utteranceId))
+            {
+                failUnqueued(utteranceId, "exception while queueing");
+            }
+            else
+            {
+                listener.OnUtteranceError(utteranceId);
+            }
         }
     }
     
+    /** A pending utterance: who to notify, and the clip to clean up if it fails. */
+    private static final class PendingUtterance
+    {
+        final TtsUtteranceListener listener;
+        final File file;
+
+        PendingUtterance(TtsUtteranceListener listener, File file)
+        {
+            this.listener = listener;
+            this.file = file;
+        }
+    }
+
+    /**
+     * Listeners by utterance id. The engine is a process-wide singleton with ONE
+     * progress listener, so it must be this router — replacing it per call would hand
+     * every in-flight utterance's callbacks to whichever caller registered last.
+     */
+    private static final Map<String, PendingUtterance> pendingUtterances = new ConcurrentHashMap<>();
+    private static final AtomicLong UTTERANCE_SEQ = new AtomicLong();
+
+    private static final UtteranceProgressListener ROUTER = new UtteranceProgressListener()
+    {
+        @Override
+        public void onStart(String id)
+        {
+            PendingUtterance pending = pendingUtterances.get(id);
+            if (pending != null)
+            {
+                pending.listener.OnUtteranceStart(id);
+            }
+        }
+
+        @Override
+        public void onDone(String id)
+        {
+            PendingUtterance pending = pendingUtterances.remove(id);
+            if (pending != null)
+            {
+                pending.listener.OnUtteranceDone(id);
+            }
+        }
+
+        @Override
+        public void onError(String id)
+        {
+            PendingUtterance pending = pendingUtterances.remove(id);
+            if (pending == null)
+            {
+                return;
+            }
+            // A failed synthesis can leave a partial file behind; the per-line clips
+            // are a persistent cache keyed on existence, so never leave a stub.
+            deletePartial(pending.file);
+            pending.listener.OnUtteranceError(id);
+        }
+
+        @Override
+        public void onStop(String id, boolean interrupted)
+        {
+            PendingUtterance pending = pendingUtterances.remove(id);
+            if (pending == null)
+            {
+                return;
+            }
+            deletePartial(pending.file);
+            pending.listener.OnUtteranceStopped(id);
+        }
+    };
+
+    private void registerUtterance(String utteranceId, TtsUtteranceListener listener, File file)
+    {
+        pendingUtterances.put(utteranceId, new PendingUtterance(listener, file));
+        // Idempotent: always the same router instance.
+        TtsSingleton.getInstance(context).getTts().setOnUtteranceProgressListener(ROUTER);
+    }
+
+    private static void failUnqueued(String utteranceId, String reason)
+    {
+        PendingUtterance pending = pendingUtterances.remove(utteranceId);
+        if (pending != null)
+        {
+            Log.e("TTS_REPOSITORY", "utterance " + utteranceId + " not queued: " + reason);
+            pending.listener.OnUtteranceError(utteranceId);
+        }
+    }
+
+    private static void deletePartial(File file)
+    {
+        if (file != null && file.isFile() && !file.delete())
+        {
+            Log.w("TTS_REPOSITORY", "Could not delete partial utterance file " + file);
+        }
+    }
+
     public void playVoiceSample(String voiceName, String voiceSampleText)
     {
         // Set desired speech rate and pitch
@@ -213,27 +293,29 @@ public class TtsRepository
         {
             TtsSingleton.getInstance(context).getTts().setVoice(sampleVoice);
         }
-        TtsSingleton.getInstance(context).getTts().setOnUtteranceProgressListener(new UtteranceProgressListener()
+        String utteranceId = "sample_" + voiceName;
+        registerUtterance(utteranceId, new TtsUtteranceListener()
         {
             @Override
-            public void onStart(String s)
+            public void OnUtteranceStart(String s)
             {
                 Log.d("TTS_REPOSITORY", "playVoiceSample onStart: " + s);
             }
-        
+
             @Override
-            public void onDone(String s)
+            public void OnUtteranceDone(String s)
             {
                 Log.d("TTS_REPOSITORY", "playVoiceSample onDone: " + s);
             }
-        
+
             @Override
-            public void onError(String s)
+            public void OnUtteranceError(String s)
             {
                 Log.d("TTS_REPOSITORY", "playVoiceSample onError: " + s);
             }
-        });
-        String utteranceId = "utterance_" + voiceName;
+        }, null);
+        // QUEUE_FLUSH drops any queued scene lines; the router reports those as
+        // stopped, so their scene job refuses to bake a page with holes.
         TtsSingleton.getInstance(context).getTts().speak(voiceSampleText, TextToSpeech.QUEUE_FLUSH, new Bundle(), utteranceId);
     }
 }
