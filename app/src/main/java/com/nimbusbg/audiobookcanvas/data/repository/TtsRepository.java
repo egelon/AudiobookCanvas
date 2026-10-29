@@ -39,9 +39,8 @@ public class TtsRepository
             @Override
             public void OnInitSuccess()
             {
-                String[] localeData = isoLanguageCode.split("_");
-                Locale bookLocale = new Locale(localeData[0], localeData[1]);
-                
+                Locale bookLocale = toLocale(isoLanguageCode);
+
                 allVoicesForLocale = TtsSingleton.getInstance(context).getVoicesForLocale(bookLocale, Voice.QUALITY_HIGH, false);
                 listener.OnInitSuccess();
             }
@@ -55,6 +54,16 @@ public class TtsRepository
         });
     }
     
+    /**
+     * Parses a stored book language into a Locale. Accepts the detector's {@code xx_YY},
+     * a BCP-47 tag ({@code xx-YY}) and a bare language ({@code xx}) — projects whose
+     * detection never ran still carry the creation default.
+     */
+    static Locale toLocale(String isoLanguageCode)
+    {
+        return Locale.forLanguageTag(isoLanguageCode.replace('_', '-'));
+    }
+
     public ArrayList<String> getExtendedLocaleVoiceNames()
     {
         ArrayList<String> voiceNames = new ArrayList<String>();

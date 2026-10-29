@@ -60,7 +60,7 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
                 currentTime,
                 currentTime);
         newProject.appInfo = new AppInfo(0, BuildConfig.VERSION_NAME, getAndroidVersion(), getDeviceName());
-        newProject.audiobookData = new AudiobookData(0, getResourceString(R.string.defaultAudiobookTitle), "", Locale.getDefault().toLanguageTag(), "");
+        newProject.audiobookData = new AudiobookData(0, getResourceString(R.string.defaultAudiobookTitle), "", Locale.getDefault().toLanguageTag().replace('-', '_'), "");
     }
     
     public ProjectWithMetadataViewModel(@NonNull Application application)
