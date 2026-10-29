@@ -16,6 +16,11 @@
             android:singleLine="true"
             android:title="@string/openai_api_key"
             app:summary="@string/openai_api_key_summary" />
+        <Preference
+            android:key="validate_openai_API_key"
+            android:persistent="false"
+            android:title="@string/validate_api_key_title"
+            app:summary="@string/validate_api_key_summary_unvalidated" />
         <SwitchPreferenceCompat
             app:key="useHighQualityVoices"
             app:persistent="true"

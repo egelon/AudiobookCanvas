@@ -26,6 +26,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
+import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.ProjectStats;
 
 import java.io.File;
@@ -230,14 +231,16 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         repository.updateProjectWithMetadata(id, projectNameStr, newAudiobookName, bookNameStr, authorNameStr, projectDescriptionStr, currentTime);
     }
     
+    /** Whether any OpenAI key has been entered (validated or not). */
     public boolean hasApiKey()
     {
-        String API_key = preferences.getString("openai_API_key", "");
-        if(API_key.isEmpty())
-        {
-            return false;
-        }
-        return true;
+        return ApiKeyPreferences.hasApiKey(getApplication());
+    }
+
+    /** Gate for project creation: the CURRENT key has passed the Settings validation check. */
+    public boolean hasValidatedApiKey()
+    {
+        return ApiKeyPreferences.hasValidatedApiKey(getApplication());
     }
 }
 

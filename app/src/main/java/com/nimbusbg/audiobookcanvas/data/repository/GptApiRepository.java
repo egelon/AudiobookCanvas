@@ -38,6 +38,7 @@ public class GptApiRepository
 {
     private String openaiCompletionsEndpoint;
     private String openaiSpeechEndpoint;
+    private String openaiModelsEndpoint;
     private String API_key;
     private char dialogueStartChar, dialogueEndChar;
 
@@ -47,13 +48,16 @@ public class GptApiRepository
     {
         this.appContext = application.getApplicationContext();
         SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(appContext);
-        this.API_key = preferences.getString("openai_API_key", "");
+        // Trimmed exactly like ApiKeyPreferences.getApiKey, so requests use the same key the
+        // Settings validation check approved (a pasted trailing newline would otherwise 401).
+        this.API_key = preferences.getString("openai_API_key", "").trim();
         if(!API_key.isEmpty())
         {
         
         }
         this.openaiCompletionsEndpoint = application.getString(R.string.openai_completions_endpoint);
         this.openaiSpeechEndpoint = application.getString(R.string.openai_speech_endpoint);
+        this.openaiModelsEndpoint = application.getString(R.string.openai_models_endpoint);
     }
     
     public void setDialogueStartChar(char dialogueStartChar) { this.dialogueStartChar = dialogueStartChar; }
@@ -480,6 +484,31 @@ public class GptApiRepository
                 responseListener.OnError(call, e);
             }
     
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException
+            {
+                responseListener.OnResponse(call, response);
+            }
+        });
+    }
+
+    /**
+     * Checks {@code apiKey} against OpenAI with a cheap, auth-only {@code GET /v1/models}.
+     * The key is a PARAMETER (not the constructor snapshot in {@link #API_key}) so the check
+     * always tests what the user just typed in Settings. The listener gets the raw response;
+     * map its status with {@code ApiKeyPreferences.classifyStatus} and close it.
+     */
+    public void validateApiKey(String apiKey, ApiResponseListener responseListener)
+    {
+        Request request = OkHttpSingleton.getInstance(appContext).createGetRequest(openaiModelsEndpoint, apiKey);
+        OkHttpSingleton.getInstance(appContext).getGptApiClient().newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e)
+            {
+                responseListener.OnError(call, e);
+            }
+
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException
             {

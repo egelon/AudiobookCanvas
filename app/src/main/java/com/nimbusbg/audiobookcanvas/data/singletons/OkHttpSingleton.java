@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Cache;
+import okhttp3.CacheControl;
 import okhttp3.ConnectionPool;
 import okhttp3.Dispatcher;
 import okhttp3.Interceptor;
@@ -108,6 +109,20 @@ public class OkHttpSingleton
                 .build();
     }
     
+    /**
+     * Authenticated GET with no body. Forced to the network: the client carries an HTTP
+     * {@link Cache}, and a cached 200 must never vouch for a key (e.g. the API key check).
+     */
+    public Request createGetRequest(String url, String apiKey)
+    {
+        return new Request.Builder()
+                .url(url)
+                .get()
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .addHeader("Authorization", "Bearer " + apiKey)
+                .build();
+    }
+
     public void cancelAllRequests()
     {
         getGptApiClient().dispatcher().cancelAll();

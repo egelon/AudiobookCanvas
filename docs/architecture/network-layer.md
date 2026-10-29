@@ -45,6 +45,7 @@ In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the reque
 
 - **API key**: `GptApiRepository`'s constructor reads `openai_API_key` from default `SharedPreferences`; nothing is hardcoded. `hasApiKey()` gates the optional LLM scene‑detection path (and the ElevenLabs generation path) — without a key the app falls back to offline on‑device analysis.
 - **Endpoints**: `R.string.openai_completions_endpoint` (`…/v1/chat/completions` — used by NER, scene detection, cast update, **and** language ID) and `R.string.openai_speech_endpoint` (`…/v1/audio/speech`), from `res/values/strings.xml`.
+- **Key validation**: `GptApiRepository.validateApiKey(key, listener)` issues an auth-only `GET` to `R.string.openai_models_endpoint` (`…/v1/models`) via `OkHttpSingleton.createGetRequest`, which forces `CacheControl.FORCE_NETWORK` (the client has an HTTP cache — a cached 200 must never vouch for a key). The key is passed in, not read from the constructor snapshot. `util/ApiKeyPreferences.classifyStatus` maps 2xx→valid, 401→invalid, else unverified; the validated key's SHA-256 gates project creation (see `app/CLAUDE.md`).
 - **Model IDs** (hardcoded in `GptApiRepository`):
   - NER, scene detection, language ID, cast update → **`gpt-5.4`** (a *reasoning* model).
   - TTS → **`gpt-4o-mini-tts`** (response format `mp3`, speed `1.0`, optional `instructions` — a per‑line performance direction; the model was chosen over `tts-1`/`tts-1-hd` because those reject `instructions`).

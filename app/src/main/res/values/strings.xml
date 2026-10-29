@@ -33,6 +33,13 @@
     <string name="default_project_name">newAudiobookProject</string>
     <string name="openai_api_key_summary">Paste your OpenAI API key here</string>
     <string name="openai_api_key">OpenAI API Key</string>
+    <string name="validate_api_key_title">Validate API key</string>
+    <string name="validate_api_key_summary_missing">Enter your OpenAI API key above first</string>
+    <string name="validate_api_key_summary_unvalidated">Not validated yet. Tap to check the key with OpenAI</string>
+    <string name="validate_api_key_summary_checking">Checking the key with OpenAI…</string>
+    <string name="validate_api_key_summary_valid">Key is valid. You can now create audiobooks</string>
+    <string name="validate_api_key_summary_invalid">OpenAI rejected this key. Check it and try again</string>
+    <string name="validate_api_key_summary_unverified">Could not verify the key (%1$s). Tap to retry</string>
     <string name="use_high_quality_voices_title">Use high-quality voices</string>
     <string name="use_high_quality_voices_summary">Toggle between offline and network voices</string>
     <string name="use_high_quality_voices_summary_off">Using built-in Android offline voices. No internet connection needed.</string>
@@ -193,6 +200,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="billing_error">Billing error: %1$s</string>
     <string name="openai_completions_endpoint">https://api.openai.com/v1/chat/completions</string>
     <string name="openai_speech_endpoint">https://api.openai.com/v1/audio/speech</string>
+    <string name="openai_models_endpoint">https://api.openai.com/v1/models</string>
     <string name="loading_text_loading_file">Loading file...</string>
     <string name="loading_text_splitting_file">Splitting into pages...</string>
     <string name="loading_text_saved_loading_from_database">Text blocks saved. Loading...</string>
@@ -214,6 +222,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="stage_done">Audiobook page ready</string>
     <string name="stage_failed">Audio generation failed</string>
     <string name="add_api_key_text">Please, add your OpenAI API key in the Settings menu (tap the three dots in the top right)</string>
+    <string name="validate_api_key_text">Your OpenAI API key has not been validated yet. Open Settings (tap the three dots in the top right) and tap \"Validate API key\"</string>
     <string name="btn_preview_label">Preview</string>
 
     <!-- Redesign: section headers, hints & empty states -->

@@ -118,8 +118,13 @@ public class ProjectListFragment extends Fragment
         // The ViewModel is scoped to the `nav_graph` Navigation graph
         projectWithMetadataViewModel = new ViewModelProvider(NavHostFragment.findNavController(this).getViewModelStoreOwner(R.id.nav_graph)).get(ProjectWithMetadataViewModel.class);
     
-        if(!projectWithMetadataViewModel.hasApiKey())
+        // Project creation (and the project list) unlocks only once the key has passed the
+        // Settings "Validate API key" check — a merely non-empty key is not enough.
+        if(!projectWithMetadataViewModel.hasValidatedApiKey())
         {
+            binding.addApiKeyText.setText(projectWithMetadataViewModel.hasApiKey()
+                    ? R.string.validate_api_key_text
+                    : R.string.add_api_key_text);
             binding.apiKeyCard.setVisibility(View.VISIBLE);
             binding.tutorialArrow.setVisibility(View.VISIBLE);
             binding.emptyState.setVisibility(View.GONE);
