@@ -23,15 +23,20 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectSetupFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.BookCloth;
+import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.Locale;
 import java.util.Objects;
 
 public class ProjectSetupFragment extends Fragment
 {
     private ProjectSetupFragmentBinding binding;
+    // The stored source URI; textFilePath only displays its resolved file name.
+    private String inputFileUri = "";
     Context appActivityContext;
     
     String lastProjName;
@@ -354,8 +359,10 @@ public class ProjectSetupFragment extends Fragment
                         binding.authorName.setText(projectData.audiobookData.getAuthor());
                         binding.descriptionText.setText(projectData.audiobookData.getDescription());
                     }
+                    bindClothHeader(projectData);
                     binding.projFileVersion.setText(projectData.project.getProjectVersion());
-                    binding.textFilePath.setText(projectData.project.getInputFilePath());
+                    inputFileUri = projectData.project.getInputFilePath();
+                    binding.textFilePath.setText(UriDisplayName.forDisplay(requireContext().getContentResolver(), inputFileUri));
 
                     // Capture the change-detection baseline from the persisted values
                     // (now that the fields are populated). The Save action compares the
@@ -388,6 +395,42 @@ public class ProjectSetupFragment extends Fragment
         });
     }
     
+    /** The cloth header: the book in its own cloth colour, gilt monogram + title. */
+    private void bindClothHeader(ProjectWithMetadata projectData)
+    {
+        String title = projectData.audiobookData != null ? projectData.audiobookData.getBookTitle() : null;
+        if (title == null || title.trim().isEmpty())
+        {
+            title = projectData.project.getProjectName();
+        }
+        binding.setupClothHeader.setCardBackgroundColor(
+                BookCloth.forProject(requireContext(), projectData.project.getId()));
+        binding.setupMonogram.setText(BookCloth.monogram(title));
+        binding.setupHeaderTitle.setText(title);
+
+        StringBuilder meta = new StringBuilder();
+        if (projectData.audiobookData != null)
+        {
+            String author = projectData.audiobookData.getAuthor();
+            if (author != null && !author.trim().isEmpty())
+            {
+                meta.append(author.trim());
+            }
+            String language = projectData.audiobookData.getLanguage();
+            if (language != null && !language.trim().isEmpty())
+            {
+                String display = Locale.forLanguageTag(language.trim().replace('_', '-')).getDisplayLanguage();
+                if (meta.length() > 0)
+                {
+                    meta.append(" · ");
+                }
+                meta.append(display.isEmpty() ? language.trim() : display);
+            }
+        }
+        binding.setupHeaderMeta.setText(meta);
+        binding.setupHeaderMeta.setVisibility(meta.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
     public void onChangeVoicesClicked(View view)
     {
         Bundle bundle = new Bundle();
@@ -407,7 +450,7 @@ public class ProjectSetupFragment extends Fragment
         Bundle bundle = new Bundle();
         bundle.putInt("projectID", getArguments().getInt("projectID"));
         bundle.putBoolean("isNewProject", false);
-        bundle.putString("txtFileUri", binding.textFilePath.getText().toString());
+        bundle.putString("txtFileUri", inputFileUri);
         return bundle;
     }
     

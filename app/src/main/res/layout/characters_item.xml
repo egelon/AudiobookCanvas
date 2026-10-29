@@ -5,25 +5,35 @@
     android:id="@+id/character_item_card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="@dimen/screen_margin"
+    android:layout_marginStart="@dimen/list_item_margin_h"
     android:layout_marginTop="@dimen/space_xs"
-    android:layout_marginEnd="@dimen/screen_margin"
+    android:layout_marginEnd="@dimen/list_item_margin_h"
     android:clickable="true"
     android:focusable="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:baselineAligned="false"
         android:orientation="horizontal"
         android:paddingStart="@dimen/space_md"
         android:paddingTop="@dimen/space_md"
         android:paddingEnd="@dimen/space_sm"
         android:paddingBottom="@dimen/space_md">
 
+        <!-- Cast-colour avatar: util/CastColor keyed on the character's name -->
+        <TextView
+            android:id="@+id/character_item_avatar"
+            style="@style/Widget.Audiobook.CharactersAvatar"
+            android:layout_gravity="top"
+            tools:backgroundTint="@color/cast_7"
+            tools:text="AL"
+            tools:textColor="@color/on_cast" />
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_md"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -40,7 +50,8 @@
                 android:id="@+id/character_item_details"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+                android:layout_marginTop="2dp"
+                android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
                 tools:text="female · adult · protagonist · main" />
 
             <!-- Involvement counts from the extraction passes. -->
@@ -80,6 +91,7 @@
         <FrameLayout
             android:layout_width="24dp"
             android:layout_height="24dp"
+            android:layout_gravity="center_vertical"
             android:layout_marginStart="@dimen/space_sm">
 
             <ImageView

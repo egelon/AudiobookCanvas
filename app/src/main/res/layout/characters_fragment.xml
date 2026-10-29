@@ -9,6 +9,8 @@
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/characters_recycler_view"
+        android:paddingStart="@dimen/list_padding_h"
+        android:paddingEnd="@dimen/list_padding_h"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"

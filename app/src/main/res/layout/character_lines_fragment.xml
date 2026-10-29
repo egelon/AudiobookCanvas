@@ -25,14 +25,15 @@
             android:id="@+id/sceneDescription"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium"
+            android:textAppearance="@style/TextAppearance.Audiobook.Title"
             tools:text="A rain-soaked chase through the old harbor" />
 
         <TextView
             android:id="@+id/sceneAtmospheres"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+            android:textAppearance="@style/TextAppearance.Audiobook.Overline"
+            android:layout_marginTop="@dimen/space_xxs"
             android:visibility="gone"
             tools:text="rain · tension"
             tools:visibility="visible" />
@@ -99,11 +100,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/mark_scene_reviewed_btn_label"
-            app:icon="@drawable/ic_chevron_down"
+            app:icon="@drawable/ic_check_circle"
             app:iconGravity="textStart" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/generateAudioBtn"
+            style="@style/Widget.Audiobook.Button.Tonal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
@@ -114,7 +116,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/playAudioBtn"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Audiobook.Button.Outlined"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"

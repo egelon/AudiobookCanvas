@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Expanded width (unfolded foldable in landscape, tablets): two-pane screens -->
+    <!-- Fixed-width supporting pane (scene list context, scene review controls) -->
+    <dimen name="supporting_pane_width">340dp</dimen>
+</resources>

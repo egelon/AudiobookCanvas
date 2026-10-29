@@ -36,17 +36,17 @@
 
                 <com.google.android.material.progressindicator.LinearProgressIndicator
                     android:id="@+id/processingProgressIndicator"
+                    style="@style/Widget.Audiobook.LinearProgress"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:indeterminate="false"
-                    app:trackCornerRadius="4dp" />
+                    android:indeterminate="false" />
 
                 <TextView
                     android:id="@+id/progressCountText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xs"
-                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                    android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium"
                     tools:text="3 / 42 chunks processed" />
 
                 <TextView
@@ -60,6 +60,7 @@
             <!-- HALT BANNER -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/haltBanner"
+                    app:cardBackgroundColor="?attr/colorErrorContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/screen_margin"
@@ -80,7 +81,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                        android:textAppearance="@style/TextAppearance.Audiobook.Body"
+                            android:textColor="?attr/colorOnErrorContainer"
                         tools:text="Chunk 7 failed — Retry" />
 
                     <com.google.android.material.button.MaterialButton
@@ -95,6 +97,7 @@
 
             <!-- 2) CAST SO FAR PANEL (collapsible) -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Audiobook.Card.Section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/screen_margin"
@@ -121,8 +124,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
-                            android:textStyle="bold"
+                            android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium"
                             tools:text="Cast so far · 5" />
 
                         <ImageView
@@ -130,7 +132,8 @@
                             android:layout_width="24dp"
                             android:layout_height="24dp"
                             android:contentDescription="@null"
-                            android:src="@drawable/ic_chevron_down" />
+                            android:src="@drawable/ic_chevron_down"
+                                app:tint="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <com.google.android.material.chip.ChipGroup
@@ -143,12 +146,26 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!-- 3) SCENE LIST -->
+            <TextView
+                android:id="@+id/scenesEmptyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/screen_margin"
+                android:paddingTop="@dimen/space_lg"
+                android:paddingEnd="@dimen/screen_margin"
+                android:gravity="center"
+                android:text="@string/scenes_empty_text"
+                android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                android:visibility="gone" />
+
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/scenes_recycler_view"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
+                android:paddingStart="@dimen/list_padding_h"
                 android:paddingTop="@dimen/space_xs"
+                android:paddingEnd="@dimen/list_padding_h"
                 android:paddingBottom="@dimen/space_xs"
                 tools:listitem="@layout/scene_item" />
         </LinearLayout>

@@ -27,6 +27,7 @@ import android.widget.Toast;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.NewProjectFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 public class NewProjectFragment extends Fragment
@@ -205,7 +206,7 @@ public class NewProjectFragment extends Fragment
         
         if(!newProject.project.getInputFilePath().isEmpty())
         {
-            binding.textFilePath.setText(newProject.project.getInputFilePath());
+            binding.textFilePath.setText(UriDisplayName.forDisplay(requireContext().getContentResolver(), newProject.project.getInputFilePath()));
             binding.processTxtBlockBtn.setText(R.string.start_processing_btn_label);
             binding.textFileBtn.setText(R.string.change_txt_file_btn_label);
             binding.projectNameLayout.setVisibility(View.VISIBLE);
@@ -236,7 +237,7 @@ public class NewProjectFragment extends Fragment
             final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
             requireContext().getContentResolver().takePersistableUriPermission(uri, takeFlags);
     
-            binding.textFilePath.setText(uri.toString());
+            binding.textFilePath.setText(UriDisplayName.query(requireContext().getContentResolver(), uri));
             projectWithMetadataViewModel.setSelectedFileUri(uri.toString());
             
             binding.textFileBtn.setText(R.string.change_txt_file_btn_label);
@@ -248,12 +249,19 @@ public class NewProjectFragment extends Fragment
         }
     }
     
+    // The selected URI lives on the ViewModel's pending project (it survives config
+    // changes such as a fold/unfold); textFilePath only displays its file name.
+    private String selectedFileUri()
+    {
+        return projectWithMetadataViewModel.getNewProject().project.getInputFilePath();
+    }
+    
     private Bundle MakeBundleForTextProcessing()
     {
         Bundle bundle = new Bundle();
         bundle.putInt("projectID", projectId);
         bundle.putBoolean("isNewProject", true);
-        bundle.putString("txtFileUri", binding.textFilePath.getText().toString());
+        bundle.putString("txtFileUri", selectedFileUri());
         return bundle;
     }
     
@@ -264,7 +272,7 @@ public class NewProjectFragment extends Fragment
             // Snapshot the inputs before going async so the callback does not have
             // to read the (possibly destroyed) binding after the insert completes.
             final String projNameStr = binding.projName.getText().toString();
-            final String txtFileUriStr = binding.textFilePath.getText().toString();
+            final String txtFileUriStr = selectedFileUri();
             projectWithMetadataViewModel.insertNewProject(
                 projNameStr,
                 binding.bookName.getText().toString(),

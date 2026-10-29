@@ -15,7 +15,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import android.view.LayoutInflater;
@@ -30,7 +30,9 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithTextBlocks;
 import com.nimbusbg.audiobookcanvas.data.local.relations.TextBlockWithData;
+import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.databinding.TextPreparationFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.CastColor;
 import com.nimbusbg.audiobookcanvas.util.SceneReadiness;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProcessTextFileViewModel;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.ProcessTextFileViewModelFactory;
@@ -132,7 +134,8 @@ public class TextPreparationFragment extends Fragment
         toggleLoadingBarVisibility(View.VISIBLE);
 
         RecyclerView scenesRecyclerView = binding.scenesRecyclerView;
-        scenesRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
+        // One column on phones, a card grid on unfolded foldables / tablets (res/values-w*/integers.xml)
+        scenesRecyclerView.setLayoutManager(new GridLayoutManager(getActivity(), getResources().getInteger(R.integer.list_columns)));
         scenesRecyclerView.setAdapter(sceneAdapter);
 
         // Only READY (extraction done over the scene's span) or already-REVIEWED
@@ -206,13 +209,14 @@ public class TextPreparationFragment extends Fragment
     private void observeViewModel()
     {
         // 1) Progress header.
+        // The run's own counter is index-based (resume point / loop position), so it only
+        // stands in until the chunk rows load; after that the header counts the persisted
+        // chunk states — the same truth the scene list is derived from.
         processTextFileViewModel.getProgress().observe(getViewLifecycleOwner(), p -> {
-            if (binding == null || p == null) { return; }
+            if (binding == null || p == null || !latestBlocks.isEmpty()) { return; }
             int processed = p.length > 0 ? p[0] : 0;
             int total = p.length > 1 ? p[1] : 0;
-            binding.processingProgressIndicator.setMax(Math.max(total, 1));
-            binding.processingProgressIndicator.setProgress(processed);
-            binding.progressCountText.setText(processed + " / " + total + " chunks processed");
+            renderProgress(processed, total);
         });
 
         processTextFileViewModel.getEtaMillis().observe(getViewLifecycleOwner(), eta -> {
@@ -227,6 +231,7 @@ public class TextPreparationFragment extends Fragment
         processTextFileViewModel.getScenes().observe(getViewLifecycleOwner(), scenes -> {
             latestScenes = scenes != null ? scenes : new ArrayList<>();
             sceneAdapter.setScenes(latestScenes);
+            binding.scenesEmptyText.setVisibility(latestScenes.isEmpty() ? View.VISIBLE : View.GONE);
             recomputeSceneReadiness();
         });
 
@@ -237,6 +242,7 @@ public class TextPreparationFragment extends Fragment
         // 4) Chunk states — drive derived scene readiness + the processing controls.
         processTextFileViewModel.getTextBlocksWithData().observe(getViewLifecycleOwner(), blocks -> {
             latestBlocks = blocks != null ? blocks : new ArrayList<>();
+            renderProgressFromBlocks();
             recomputeSceneReadiness();
         });
 
@@ -254,6 +260,32 @@ public class TextPreparationFragment extends Fragment
                 binding.haltBanner.setVisibility(View.GONE);
             }
         });
+    }
+
+    /** Header count from persisted chunk states: NOT_REVIEWED/REVIEWED both mean "done". */
+    private void renderProgressFromBlocks()
+    {
+        if (binding == null || latestBlocks.isEmpty()) { return; }
+        int processed = 0;
+        for (TextBlockWithData data : latestBlocks)
+        {
+            if (data == null || data.textBlock == null) { continue; }
+            BlockState state = data.textBlock.getState();
+            if (state == BlockState.NOT_REVIEWED || state == BlockState.REVIEWED)
+            {
+                processed++;
+            }
+        }
+        renderProgress(processed, latestBlocks.size());
+    }
+
+    private void renderProgress(int processed, int total)
+    {
+        binding.processingProgressIndicator.setMax(Math.max(total, 1));
+        binding.processingProgressIndicator.setProgress(processed);
+        binding.progressCountText.setText(processed + " / " + total + " chunks processed");
+        // Nothing left to estimate once every chunk is done.
+        binding.etaText.setVisibility(total > 0 && processed >= total ? View.GONE : View.VISIBLE);
     }
 
     /** Derives per-scene readiness from the latest scenes + chunk states and repaints. */
@@ -275,6 +307,12 @@ public class TextPreparationFragment extends Fragment
     {
         if (binding == null) { return; }
         List<StoryCharacter> cast = characters != null ? characters : new ArrayList<>();
+        List<String> rosterNames = new ArrayList<>();
+        for (StoryCharacter c : cast)
+        {
+            if (c != null) { rosterNames.add(c.getName()); }
+        }
+        CastColor.registerRoster(rosterNames);
 
         binding.castPanelTitle.setText("Cast so far · " + cast.size());
 
@@ -288,8 +326,11 @@ public class TextPreparationFragment extends Fragment
             chip.setText(chipLabel(c));
             chip.setClickable(false);
             chip.setCheckable(false);
+            // Cast colour: the same hue follows this character into line review
             chip.setChipBackgroundColor(ColorStateList.valueOf(
-                    ContextCompat.getColor(ctx, genderColor(c.getGender()))));
+                    CastColor.container(ctx, c.getName())));
+            chip.setTextColor(CastColor.onContainer(ctx, c.getName()));
+            chip.setChipStrokeWidth(0f);
             binding.castChipGroup.addView(chip);
         }
     }
@@ -309,13 +350,6 @@ public class TextPreparationFragment extends Fragment
             sb.append(" ").append(age);
         }
         return sb.toString();
-    }
-
-    private int genderColor(String gender)
-    {
-        if ("male".equals(gender)) { return R.color.voice_male_background; }
-        if ("female".equals(gender)) { return R.color.voice_female_background; }
-        return R.color.voice_general_background;
     }
 
     private String formatEta(Long etaMillis)
@@ -350,6 +384,21 @@ public class TextPreparationFragment extends Fragment
         });
     }
 
+    // contentScroll is the whole screen on phones; the two-pane layout
+    // (layout-w840dp) adds a supporting pane + divider beside it that load with it.
+    private void setContentVisibility(int visibility)
+    {
+        binding.contentScroll.setVisibility(visibility);
+        if (binding.supportingPane != null)
+        {
+            binding.supportingPane.setVisibility(visibility);
+        }
+        if (binding.paneDivider != null)
+        {
+            binding.paneDivider.setVisibility(visibility);
+        }
+    }
+
     private void toggleLoadingBarVisibility(int loadingBarVisibility)
     {
         binding.progressBar.setVisibility(loadingBarVisibility);
@@ -357,7 +406,7 @@ public class TextPreparationFragment extends Fragment
         if(loadingBarVisibility == View.GONE)
         {
             binding.loadingGroup.setVisibility(View.GONE);
-            binding.contentScroll.setVisibility(View.VISIBLE);
+            setContentVisibility(View.VISIBLE);
 
             // Register the TTS-init observer exactly once per view lifecycle.
             // It is registered here (after the project data is loaded) so the
@@ -376,7 +425,7 @@ public class TextPreparationFragment extends Fragment
         else if(loadingBarVisibility == View.VISIBLE)
         {
             binding.loadingGroup.setVisibility(View.VISIBLE);
-            binding.contentScroll.setVisibility(View.GONE);
+            setContentVisibility(View.GONE);
             binding.stopProcessingBtn.setVisibility(View.GONE);
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);

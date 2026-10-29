@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cast-colour avatar leading every character row -->
+    <dimen name="characters_avatar_size">44dp</dimen>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sound-pack rows (SoundBundlesFragment) -->
+    <dimen name="misc_bundle_min_height">88dp</dimen>
+    <dimen name="misc_bundle_glyph">48dp</dimen>
+    <!-- New-project file card: leading icon disc -->
+    <dimen name="misc_file_glyph">48dp</dimen>
+</resources>

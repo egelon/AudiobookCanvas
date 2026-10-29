@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="characters_voice_male">Male voice</string>
+    <string name="characters_voice_female">Female voice</string>
+    <string name="characters_voice_general">Any voice</string>
+</resources>

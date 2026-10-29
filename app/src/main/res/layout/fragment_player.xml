@@ -4,190 +4,249 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
     android:fillViewport="true">
 
-    <LinearLayout
+    <!-- The player column is capped at content_max_width and centered, so the
+         transport stays a thumb-sized cluster on an unfolded / tablet screen. -->
+    <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:gravity="center_horizontal"
-        android:padding="@dimen/space_lg">
+        android:layout_height="wrap_content">
 
-        <TextView
-            android:id="@+id/bookTitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xl"
-            android:gravity="center"
-            android:textAppearance="?attr/textAppearanceHeadlineSmall"
-            android:textColor="?attr/colorOnSurface"
-            tools:text="The Enchanted Duel" />
-
-        <TextView
-            android:id="@+id/bookAuthor"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xxs"
-            android:gravity="center"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            tools:text="A. Writer" />
-
-        <TextView
-            android:id="@+id/blockIndicator"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_md"
-            android:gravity="center"
-            android:textAppearance="?attr/textAppearanceLabelLarge"
-            android:textColor="?attr/colorPrimary"
-            tools:text="Part 3 of 12" />
-
-        <!-- Listening-language picker: shown when more than one language has baked pages. -->
-        <Spinner
-            android:id="@+id/playerLanguageSpinner"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_sm"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <!-- Empty state: no baked pages to play yet -->
         <LinearLayout
-            android:id="@+id/emptyState"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xl"
-            android:orientation="vertical"
             android:gravity="center_horizontal"
-            android:visibility="gone"
-            tools:visibility="visible">
+            android:orientation="vertical"
+            android:paddingStart="@dimen/screen_margin"
+            android:paddingTop="@dimen/space_xs"
+            android:paddingEnd="@dimen/screen_margin"
+            android:paddingBottom="@dimen/space_lg"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:layout_constraintWidth_max="@dimen/content_max_width">
+
+            <!-- The cover: the book's cloth with its gilt monogram, title and author.
+                 Tinted per project in PlayerFragment via util/BookCloth. -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/playerCover"
+                style="@style/Widget.Audiobook.ClothHeader"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/player_cover_height">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <TextView
+                        android:id="@+id/playerMonogram"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:importantForAccessibility="no"
+                        android:includeFontPadding="false"
+                        android:textAppearance="@style/TextAppearance.Audiobook.Gilt"
+                        android:textSize="@dimen/player_cover_monogram"
+                        tools:text="P" />
+
+                    <View
+                        android:layout_width="48dp"
+                        android:layout_height="2dp"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:background="@color/cloth_gilt_muted" />
+
+                    <View
+                        android:layout_width="48dp"
+                        android:layout_height="2dp"
+                        android:layout_marginTop="3dp"
+                        android:background="@color/cloth_gilt_muted" />
+
+                    <TextView
+                        android:id="@+id/bookTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:textAppearance="@style/TextAppearance.Audiobook.ClothTitle"
+                        tools:text="The Enchanted Duel" />
+
+                    <TextView
+                        android:id="@+id/bookAuthor"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xxs"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textAppearance="@style/TextAppearance.Audiobook.ClothMeta"
+                        tools:text="A. Writer" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/blockIndicator"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/player_no_audio_title"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textColor="?attr/colorOnSurface" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
+                android:layout_marginTop="@dimen/space_lg"
                 android:gravity="center"
-                android:text="@string/player_no_audio_body"
-                android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
+                android:textAppearance="@style/TextAppearance.Audiobook.Overline"
+                tools:text="Part 3 of 12" />
 
-        <SeekBar
-            android:id="@+id/playerSeekBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xl" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/elapsedTime"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/player_time_placeholder"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
-            <TextView
-                android:id="@+id/totalTime"
+            <!-- Listening-language picker: shown when more than one language has baked pages. -->
+            <Spinner
+                android:id="@+id/playerLanguageSpinner"
+                style="@style/Widget.Audiobook.Spinner"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/player_time_placeholder"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
+                android:layout_marginTop="@dimen/space_sm"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
-        <!-- Transport: |< prev scene / -10s / play-pause / +10s / next scene >| -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_lg"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+            <!-- Empty state: no baked pages to play yet -->
+            <LinearLayout
+                android:id="@+id/emptyState"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_lg"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/previousSceneBtn"
-                style="?attr/materialIconButtonStyle"
-                android:layout_width="@dimen/touch_target"
-                android:layout_height="@dimen/touch_target"
-                android:contentDescription="@string/player_previous_scene"
-                app:icon="@drawable/ic_skip_previous"
-                app:iconTint="?attr/colorOnSurface" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/player_no_audio_title"
+                    android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/rewindBtn"
-                style="?attr/materialIconButtonStyle"
-                android:layout_width="@dimen/touch_target"
-                android:layout_height="@dimen/touch_target"
-                android:contentDescription="@string/player_rewind_10"
-                app:icon="@drawable/ic_replay_10"
-                app:iconTint="?attr/colorOnSurface" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:gravity="center"
+                    android:text="@string/player_no_audio_body"
+                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted" />
+            </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/playPauseBtn"
-                style="?attr/materialIconButtonFilledStyle"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:layout_marginStart="@dimen/space_lg"
-                android:layout_marginEnd="@dimen/space_lg"
-                android:contentDescription="@string/player_play_pause"
-                app:icon="@drawable/ic_play_arrow"
-                app:iconSize="36dp" />
+            <SeekBar
+                android:id="@+id/playerSeekBar"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="@dimen/space_md"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
+                android:progressDrawable="@drawable/player_seek_track"
+                android:splitTrack="true"
+                android:thumb="@drawable/player_seek_thumb"
+                android:thumbOffset="2dp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/forwardBtn"
-                style="?attr/materialIconButtonStyle"
-                android:layout_width="@dimen/touch_target"
-                android:layout_height="@dimen/touch_target"
-                android:contentDescription="@string/player_forward_10"
-                app:icon="@drawable/ic_forward_10"
-                app:iconTint="?attr/colorOnSurface" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/nextSceneBtn"
-                style="?attr/materialIconButtonStyle"
-                android:layout_width="@dimen/touch_target"
-                android:layout_height="@dimen/touch_target"
-                android:contentDescription="@string/player_next_scene"
-                app:icon="@drawable/ic_skip_next"
-                app:iconTint="?attr/colorOnSurface" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/elapsedTime"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFeatureSettings="tnum"
+                    android:text="@string/player_time_placeholder"
+                    android:textAppearance="@style/TextAppearance.Audiobook.Caption" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_lg"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
+                <TextView
+                    android:id="@+id/totalTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="@string/player_time_placeholder"
+                    android:textAppearance="@style/TextAppearance.Audiobook.Caption" />
+            </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/stopBtn"
-                style="@style/Widget.Audiobook.Button.Outlined"
+            <!-- Transport: |< prev scene / -10s / play-pause / +10s / next scene >| -->
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/player_stop_btn_label"
-                app:icon="@drawable/ic_stop"
-                app:iconGravity="textStart" />
+                android:layout_marginTop="@dimen/space_md"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/speedBtn"
-                style="@style/Widget.Audiobook.Button.Tonal"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/previousSceneBtn"
+                    style="@style/Widget.Audiobook.Player.Skip"
+                    android:layout_width="@dimen/touch_target"
+                    android:layout_height="@dimen/touch_target"
+                    android:contentDescription="@string/player_previous_scene"
+                    app:icon="@drawable/ic_skip_previous" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/rewindBtn"
+                    style="@style/Widget.Audiobook.Player.Seek"
+                    android:layout_width="@dimen/player_seek_size"
+                    android:layout_height="@dimen/player_seek_size"
+                    android:layout_marginStart="@dimen/space_xs"
+                    android:contentDescription="@string/player_rewind_10"
+                    app:icon="@drawable/ic_replay_10" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/playPauseBtn"
+                    style="@style/Widget.Audiobook.Player.Play"
+                    android:layout_width="@dimen/player_play_size"
+                    android:layout_height="@dimen/player_play_size"
+                    android:layout_marginStart="@dimen/space_md"
+                    android:layout_marginEnd="@dimen/space_md"
+                    android:contentDescription="@string/player_play_pause"
+                    app:icon="@drawable/ic_play_arrow" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/forwardBtn"
+                    style="@style/Widget.Audiobook.Player.Seek"
+                    android:layout_width="@dimen/player_seek_size"
+                    android:layout_height="@dimen/player_seek_size"
+                    android:layout_marginEnd="@dimen/space_xs"
+                    android:contentDescription="@string/player_forward_10"
+                    app:icon="@drawable/ic_forward_10" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/nextSceneBtn"
+                    style="@style/Widget.Audiobook.Player.Skip"
+                    android:layout_width="@dimen/touch_target"
+                    android:layout_height="@dimen/touch_target"
+                    android:contentDescription="@string/player_next_scene"
+                    app:icon="@drawable/ic_skip_next" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_md"
-                tools:text="1.0×" />
+                android:layout_marginTop="@dimen/space_lg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/stopBtn"
+                    style="@style/Widget.Audiobook.Button.Outlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/player_stop_btn_label"
+                    app:icon="@drawable/ic_stop"
+                    app:iconGravity="textStart" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/speedBtn"
+                    style="@style/Widget.Audiobook.Button.Tonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_sm"
+                    tools:text="1.0×" />
+            </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
 </ScrollView>

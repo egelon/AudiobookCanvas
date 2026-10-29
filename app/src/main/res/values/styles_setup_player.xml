@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cloth header / player cover: a field of the book's cloth colour (tinted in code
+         via util/BookCloth) with gilt lettering. Shared by Project setup and the Player. -->
+    <style name="Widget.Audiobook.ClothHeader" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">@color/cloth_green</item>
+        <item name="cardCornerRadius">@dimen/cloth_header_corner</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <style name="TextAppearance.Audiobook.ClothTitle" parent="TextAppearance.Audiobook.Gilt">
+        <item name="android:textSize">26sp</item>
+        <item name="android:lineSpacingMultiplier">1.05</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+
+    <style name="TextAppearance.Audiobook.ClothMeta" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">@color/cloth_gilt_muted</item>
+    </style>
+
+    <!-- Player transport: one big gilt play button (the screen's single warm accent),
+         tonal ±10s, quiet skip-scene icons. -->
+    <style name="Widget.Audiobook.Player.Play" parent="Widget.Material3Expressive.Button.IconButton.Filled">
+        <item name="backgroundTint">?attr/colorTertiaryFixedDim</item>
+        <item name="iconTint">?attr/colorOnTertiaryFixed</item>
+        <item name="iconSize">@dimen/player_play_icon</item>
+        <!-- Icon-only at a fixed size: no text-slot padding, icon dead centre -->
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+    </style>
+
+    <style name="Widget.Audiobook.Player.Seek" parent="Widget.Material3Expressive.Button.IconButton.Tonal">
+        <item name="iconSize">28dp</item>
+        <!-- Icon-only at a fixed size: no text-slot padding, icon dead centre -->
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+    </style>
+
+    <style name="Widget.Audiobook.Player.Skip" parent="Widget.Material3Expressive.Button.IconButton.Standard">
+        <item name="iconTint">?attr/colorOnSurfaceVariant</item>
+        <!-- Icon-only at a fixed size: no text-slot padding, icon dead centre -->
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetLeft">0dp</item>
+        <item name="android:insetRight">0dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+    </style>
+</resources>

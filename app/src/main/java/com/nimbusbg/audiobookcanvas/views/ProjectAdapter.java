@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.views;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,15 +10,19 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.TextViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
+import com.nimbusbg.audiobookcanvas.util.BookCloth;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectHolder>
@@ -73,55 +78,93 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
     {
         //here we set the values to each recycler view item
         ProjectWithMetadata currentProject = projects.get(position);
-        holder.projId.setText(String.valueOf(currentProject.project.getId()));
-        holder.projName.setText(currentProject.project.getProjectName());
-        boolean isCompleted = currentProject.project.getCompleted();
-
         Context context = holder.itemView.getContext();
-        int completedColor;
-        String statusText;
-        if(isCompleted)
+        String title = BookCloth.displayTitle(
+                currentProject.audiobookData != null ? currentProject.audiobookData.getBookTitle() : null,
+                currentProject.project.getProjectName());
+        holder.projName.setText(title);
+
+        // Spine: the book's cloth colour + gilt monogram
+        holder.spine.setBackgroundColor(BookCloth.forProject(context, currentProject.project.getId()));
+        holder.monogram.setText(BookCloth.monogram(title));
+
+        holder.meta.setText(metaLine(currentProject));
+        holder.meta.setVisibility(holder.meta.getText().length() == 0 ? View.GONE : View.VISIBLE);
+
+        int inkRes;
+        int containerRes;
+        int onContainerRes;
+        int statusTextRes;
+        if (Boolean.TRUE.equals(currentProject.project.getCompleted()))
         {
-            //User completed this project
-            completedColor = ContextCompat.getColor(context, R.color.status_done);
-            statusText = "Completed";
+            inkRes = R.color.status_done;
+            containerRes = R.color.status_done_container;
+            onContainerRes = R.color.status_done_on_container;
+            statusTextRes = R.string.project_status_completed;
         }
-        else if(currentProject.project.getLastProcessedBlockId() == 0)
+        else if (currentProject.project.getLastProcessedBlockId() == 0)
         {
-            //User has created, but hasn't started this project yet
-            completedColor = ContextCompat.getColor(context, R.color.status_idle);
-            statusText = "Not started";
+            inkRes = R.color.status_idle;
+            containerRes = R.color.status_idle_container;
+            onContainerRes = R.color.status_idle_on_container;
+            statusTextRes = R.string.project_status_not_started;
         }
         else
         {
-            //User has started this project
-            completedColor = ContextCompat.getColor(context, R.color.status_in_progress);
-            statusText = "In progress";
+            inkRes = R.color.status_in_progress;
+            containerRes = R.color.status_in_progress_container;
+            onContainerRes = R.color.status_in_progress_on_container;
+            statusTextRes = R.string.project_status_in_progress;
         }
-        holder.completedText.setText(statusText);
-        holder.completedTelltale.setColorFilter(completedColor);
+        int ink = ContextCompat.getColor(context, inkRes);
+        holder.completedText.setText(statusTextRes);
+        holder.completedText.setTextColor(ContextCompat.getColor(context, onContainerRes));
+        holder.completedText.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(context, containerRes)));
+        TextViewCompat.setCompoundDrawableTintList(holder.completedText, ColorStateList.valueOf(ink));
 
-        // Reflect selection state. We drive the visuals manually (stroke + a dedicated
-        // check icon) rather than via MaterialCardView's built-in checked overlay, which
-        // could get visually stuck when toggled off. In selection mode the trailing
-        // chevron is hidden and a check appears in its slot for selected items.
+        // Selection: the card tints to the secondary container and a check takes
+        // the chevron's slot. Driven manually rather than via MaterialCardView's
+        // checked overlay, which could get visually stuck when toggled off.
         boolean isSelected = selectionMode && selectedProjectIds.contains(currentProject.project.getId());
         holder.chevron.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
         holder.check.setVisibility(isSelected ? View.VISIBLE : View.GONE);
         if (holder.itemView instanceof MaterialCardView)
         {
             MaterialCardView card = (MaterialCardView) holder.itemView;
-            if (isSelected)
+            card.setCardBackgroundColor(isSelected
+                    ? MaterialColors.getColor(card, com.google.android.material.R.attr.colorSecondaryContainer)
+                    : ContextCompat.getColor(context, R.color.book_card));
+            card.setStrokeWidth(0);
+        }
+    }
+
+    /** "Author · Language", either half optional. */
+    private static String metaLine(ProjectWithMetadata project)
+    {
+        StringBuilder sb = new StringBuilder();
+        if (project.audiobookData != null)
+        {
+            String author = project.audiobookData.getAuthor();
+            if (author != null && !author.trim().isEmpty())
             {
-                card.setStrokeColor(ContextCompat.getColor(context, R.color.md_primary));
-                card.setStrokeWidth(Math.round(2 * context.getResources().getDisplayMetrics().density));
+                sb.append(author.trim());
             }
-            else
+            String language = project.audiobookData.getLanguage();
+            if (language != null && !language.trim().isEmpty())
             {
-                card.setStrokeColor(ContextCompat.getColor(context, R.color.md_outline_variant));
-                card.setStrokeWidth(Math.round(context.getResources().getDisplayMetrics().density));
+                String display = Locale.forLanguageTag(language.trim().replace('_', '-')).getDisplayLanguage();
+                if (display == null || display.isEmpty())
+                {
+                    display = language.trim();
+                }
+                if (sb.length() > 0)
+                {
+                    sb.append(" · ");
+                }
+                sb.append(display);
             }
         }
+        return sb.toString();
     }
 
     @Override
@@ -223,10 +266,11 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
 
     class ProjectHolder extends RecyclerView.ViewHolder
     {
-        private final TextView projId;
+        private final View spine;
+        private final TextView monogram;
         private final TextView projName;
+        private final TextView meta;
         private final TextView completedText;
-        private final ImageView completedTelltale;
         private final ImageView chevron;
         private final ImageView check;
 
@@ -234,10 +278,11 @@ public class ProjectAdapter extends RecyclerView.Adapter<ProjectAdapter.ProjectH
         {
             //binds views from our item layout xml to variables, so we can use them in onBindViewHolder
             super(itemView);
-            projId = itemView.findViewById(R.id.project_item_proj_id);
+            spine = itemView.findViewById(R.id.project_item_spine);
+            monogram = itemView.findViewById(R.id.project_item_monogram);
             projName = itemView.findViewById(R.id.project_item_proj_name);
+            meta = itemView.findViewById(R.id.project_item_meta);
             completedText = itemView.findViewById(R.id.project_item_proj_completed);
-            completedTelltale = itemView.findViewById(R.id.project_item_proj_completed_telltale);
             chevron = itemView.findViewById(R.id.project_item_chevron);
             check = itemView.findViewById(R.id.project_item_check);
             itemView.setOnClickListener(new View.OnClickListener() {

@@ -21,6 +21,7 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
@@ -28,6 +29,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.LineTranslation;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterLinesFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.CastColor;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.CharacterLinesViewModelFactory;
 import com.nimbusbg.audiobookcanvas.viewmodels.CharacterLinesViewModel;
 
@@ -314,6 +316,7 @@ public class CharacterLinesFragment extends Fragment
     
     private void populateList(List<CharacterLine> characterLines, List<String> characterNames)
     {
+        CastColor.registerRoster(characterNames);
         binding.CharacterLineLayout.removeAllViews();
         for (CharacterLine line : characterLines)
         {
@@ -321,8 +324,24 @@ public class CharacterLinesFragment extends Fragment
             Spinner spinner = itemView.findViewById(R.id.character_item_name);
             TextView textView = itemView.findViewById(R.id.character_item_line);
 
-            // Set up the spinner with an ArrayAdapter
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_item, characterNames);
+            // Set up the spinner with an ArrayAdapter; the collapsed view takes the
+            // speaker's cast colour (on-container text on the container fill)
+            ArrayAdapter<String> adapter = new ArrayAdapter<String>(getContext(), android.R.layout.simple_spinner_item, characterNames)
+            {
+                @NonNull
+                @Override
+                public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent)
+                {
+                    View view = super.getView(position, convertView, parent);
+                    if (view instanceof TextView)
+                    {
+                        TextView label = (TextView) view;
+                        label.setTextAppearance(R.style.TextAppearance_Audiobook_Label);
+                        label.setTextColor(speakerOnContainer(getItem(position)));
+                    }
+                    return view;
+                }
+            };
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             spinner.setAdapter(adapter);
 
@@ -339,6 +358,7 @@ public class CharacterLinesFragment extends Fragment
                     else
                     {
                         String selectedCharacter = (String) parent.getItemAtPosition(position);
+                        applySpeakerColours(itemView, spinner, selectedCharacter);
                         // Reassign by the LINE's own identity (rows come from a scene-wide
                         // overlap query, so a positional index would be meaningless here).
                         characterLinesViewModel.updateCharacterForLine(selectedCharacter, line);
@@ -355,6 +375,8 @@ public class CharacterLinesFragment extends Fragment
             // Set the pre-selected value for the spinner
             int spinnerPosition = adapter.getPosition(line.getCharacterName());
             spinner.setSelection(spinnerPosition);
+
+            applySpeakerColours(itemView, spinner, line.getCharacterName());
 
             // Set up the text view
             textView.setText(line.getLine());
@@ -379,6 +401,67 @@ public class CharacterLinesFragment extends Fragment
         }
     }
     
+    private static boolean isNarrator(String speaker)
+    {
+        return speaker == null || "Narrator".equalsIgnoreCase(speaker.trim());
+    }
+
+    /** Text colour on the speaker picker: the cast on-container, neutral for the Narrator. */
+    private int speakerOnContainer(String speaker)
+    {
+        if (isNarrator(speaker))
+        {
+            return MaterialColors.getColor(requireContext(),
+                    com.google.android.material.R.attr.colorOnSurface, 0);
+        }
+        return CastColor.onContainer(requireContext(), speaker);
+    }
+
+    /**
+     * Cast-colour signature on one line row: avatar = solid/onSolid with initials,
+     * picker = container/onContainer. The Narrator stays neutral (surface container,
+     * no avatar colour) so characters' voices stand out from narration.
+     */
+    private void applySpeakerColours(View itemView, Spinner spinner, String speaker)
+    {
+        android.content.Context ctx = itemView.getContext();
+        TextView avatar = itemView.findViewById(R.id.character_item_avatar);
+        int fill;
+        int ink;
+        int avatarFill;
+        int avatarInk;
+        if (isNarrator(speaker))
+        {
+            fill = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorSurfaceContainerHighest, 0);
+            ink = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurface, 0);
+            avatarFill = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorSurfaceContainerHighest, 0);
+            avatarInk = MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, 0);
+        }
+        else
+        {
+            fill = CastColor.container(ctx, speaker);
+            ink = CastColor.onContainer(ctx, speaker);
+            avatarFill = CastColor.solid(ctx, speaker);
+            avatarInk = CastColor.onSolid(ctx);
+        }
+        avatar.setText(isNarrator(speaker) ? "N" : CastColor.initials(speaker));
+        avatar.setBackgroundTintList(ColorStateList.valueOf(avatarFill));
+        avatar.setTextColor(avatarInk);
+
+        if (spinner.getBackground() instanceof android.graphics.drawable.LayerDrawable)
+        {
+            android.graphics.drawable.LayerDrawable bg =
+                    (android.graphics.drawable.LayerDrawable) spinner.getBackground().mutate();
+            bg.getDrawable(0).mutate().setTint(fill);
+            bg.getDrawable(1).mutate().setTint(ink);
+        }
+        View selected = spinner.getSelectedView();
+        if (selected instanceof TextView)
+        {
+            ((TextView) selected).setTextColor(ink);
+        }
+    }
+
     /**
      * Safely updates the generate-audio progress bar from a (possibly background)
      * mixing callback. The audio mixing lives in the ViewModel, which survives

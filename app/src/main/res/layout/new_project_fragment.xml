@@ -8,12 +8,15 @@
     tools:context=".views.NewProjectFragment">
 
     <androidx.core.widget.NestedScrollView
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="0dp"
         android:clipToPadding="false"
         android:paddingBottom="@dimen/space_md"
         app:layout_constraintBottom_toTopOf="@+id/processTxtBlockBtn"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="@dimen/content_max_width">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -32,6 +35,7 @@
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/textFileLayout"
+                style="@style/Widget.Audiobook.Card.Section"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_xs">
@@ -40,7 +44,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="@dimen/space_md">
+                    android:padding="@dimen/space_lg">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -48,23 +52,30 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <ImageView
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_open_new_file"
-                            app:tint="?attr/colorPrimary" />
+                        <FrameLayout
+                            android:layout_width="@dimen/misc_file_glyph"
+                            android:layout_height="@dimen/misc_file_glyph"
+                            android:background="@drawable/misc_file_glyph_bg">
+
+                            <ImageView
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:layout_gravity="center"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_open_new_file"
+                                app:tint="?attr/colorOnPrimaryContainer" />
+                        </FrameLayout>
 
                         <TextView
                             android:id="@+id/textFilePath"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="@dimen/space_sm"
+                            android:layout_marginStart="@dimen/space_md"
                             android:layout_weight="1"
                             android:ellipsize="middle"
                             android:maxLines="2"
                             android:text="@string/no_text_file_selected_label"
-                            android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted" />
+                            android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
@@ -72,7 +83,7 @@
                         style="@style/Widget.Audiobook.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="@dimen/space_sm"
+                        android:layout_marginTop="@dimen/space_md"
                         android:text="@string/select_file_btn_label"
                         app:icon="@drawable/ic_open_new_file"
                         app:iconGravity="textStart" />
@@ -83,7 +94,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_lg"
+                android:layout_marginTop="@dimen/space_xl"
                 android:text="@string/section_details"
                 android:textAppearance="@style/TextAppearance.Audiobook.Overline" />
 
@@ -153,16 +164,19 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/processTxtBlockBtn"
+        style="@style/Widget.Audiobook.Button"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/screen_margin"
         android:layout_marginEnd="@dimen/screen_margin"
         android:layout_marginBottom="@dimen/space_md"
+        android:minHeight="56dp"
         android:text="@string/start_processing_btn_label"
         app:icon="@drawable/ic_chevron_right"
         app:iconGravity="textEnd"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintWidth_max="@dimen/content_max_width" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -8,8 +8,11 @@
     tools:context=".views.CharacterSettingsFragment">
 
     <androidx.core.widget.NestedScrollView
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="match_parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintWidth_max="@dimen/content_max_width"
         android:clipToPadding="false"
         android:paddingTop="@dimen/space_xs"
         android:paddingBottom="@dimen/space_lg">
@@ -24,9 +27,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/screen_margin"
                 android:layout_marginTop="@dimen/space_xs"
-                android:layout_marginBottom="@dimen/space_xxs"
+                android:layout_marginEnd="@dimen/screen_margin"
+                android:layout_marginBottom="@dimen/space_xs"
                 android:text="@string/voices_section_hint"
-                android:textAppearance="@style/TextAppearance.Audiobook.Overline" />
+                android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted" />
 
             <LinearLayout
                 android:id="@+id/character_settings_layout"

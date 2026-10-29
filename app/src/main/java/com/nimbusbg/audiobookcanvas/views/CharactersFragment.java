@@ -15,7 +15,7 @@ import androidx.appcompat.view.ActionMode;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -63,7 +63,8 @@ public class CharactersFragment extends Fragment
         ).get(CharactersViewModel.class);
 
         RecyclerView recyclerView = binding.charactersRecyclerView;
-        recyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
+        // One column on phones, a card grid on unfolded foldables / tablets (res/values-w*/integers.xml)
+        recyclerView.setLayoutManager(new GridLayoutManager(getActivity(), getResources().getInteger(R.integer.list_columns)));
         recyclerView.setHasFixedSize(true);
 
         adapter = new CharactersAdapter();

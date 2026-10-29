@@ -1,0 +1,514 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Medium/expanded width (unfolded foldable, tablet): the editable details and the
+     actions on the start column, the read-only progress + history beside them.
+     Same view ids and types as layout/project_setup_fragment.xml (shared ViewBinding). -->
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
+    tools:context=".views.ProjectSetupFragment">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="@dimen/space_lg"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintWidth_max="@dimen/two_column_max_width">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/screen_margin"
+            android:paddingTop="@dimen/space_md"
+            android:paddingEnd="@dimen/screen_margin">
+
+            <!-- ============ Cloth header: the book, bound in its own colour ============ -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/setupClothHeader"
+                style="@style/Widget.Audiobook.ClothHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_lg">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/space_lg">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/setupMonogram"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:importantForAccessibility="no"
+                            android:textAppearance="@style/TextAppearance.Audiobook.Gilt"
+                            android:textSize="@dimen/setup_monogram_size"
+                            tools:text="P" />
+
+                        <View
+                            android:layout_width="28dp"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="4dp"
+                            android:background="@color/cloth_gilt_muted" />
+
+                        <View
+                            android:layout_width="28dp"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="3dp"
+                            android:background="@color/cloth_gilt_muted" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_lg"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/setupHeaderTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="3"
+                            android:textAppearance="@style/TextAppearance.Audiobook.ClothTitle"
+                            tools:text="Pride and Prejudice" />
+
+                        <TextView
+                            android:id="@+id/setupHeaderMeta"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xxs"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textAppearance="@style/TextAppearance.Audiobook.ClothMeta"
+                            tools:text="Jane Austen · English" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_md"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <!-- ============ Details ============ -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/section_details"
+                    android:textAppearance="@style/TextAppearance.Audiobook.Overline" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/projNameLayout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:hint="@string/hint_project_name">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/projName"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:hint="@string/hint_book_name">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/bookName"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:hint="@string/hint_author_name">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/authorName"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:hint="@string/hint_description">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/descriptionText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="top"
+                        android:inputType="textMultiLine"
+                        android:minLines="2" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- ============ Actions ============ -->
+                <!-- One filled primary (the pipeline's next step); listening and cast
+                     editing are tonal secondaries; destructive actions sit apart, outlined. -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/processTxtBlockBtn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:text="@string/continue_processing_btn_label"
+                    app:icon="@drawable/ic_chevron_right"
+                    app:iconGravity="textEnd" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/openAudiobookBtn"
+                    style="@style/Widget.Audiobook.Button.Tonal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:text="@string/open_audiobook_btn_label"
+                    app:icon="@drawable/ic_volume_up"
+                    app:iconGravity="textStart" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/changeVoicesBtn"
+                        style="@style/Widget.Audiobook.Button.Tonal"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_xxs"
+                        android:layout_weight="1"
+                        android:text="@string/pick_voices_label" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/charactersBtn"
+                        style="@style/Widget.Audiobook.Button.Tonal"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_xxs"
+                        android:layout_weight="1"
+                        android:text="@string/characters_btn_label" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/clearAudioCacheBtn"
+                    style="@style/Widget.Audiobook.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xl"
+                    android:text="@string/clear_audio_cache_btn_label"
+                    app:icon="@drawable/ic_clear_cache"
+                    app:iconGravity="textStart" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/deleteProjectBtn"
+                    style="@style/Widget.Audiobook.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:text="@string/delete_project_btn_label"
+                    android:textColor="?attr/colorError"
+                    app:icon="@drawable/ic_delete_project"
+                    app:iconGravity="textStart"
+                    app:iconTint="?attr/colorError"
+                    app:rippleColor="?attr/colorError"
+                    app:strokeColor="?attr/colorError" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_md"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <!-- ============ Progress ============ -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/section_progress"
+                    android:textAppearance="@style/TextAppearance.Audiobook.Overline" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="@dimen/space_md"
+                        android:paddingTop="@dimen/space_xs"
+                        android:paddingEnd="@dimen/space_md"
+                        android:paddingBottom="@dimen/space_xs">
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/file_label" />
+
+                            <TextView
+                                android:id="@+id/textFilePath"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="book.txt" 
+                            android:maxLines="1"
+                            android:ellipsize="middle"/>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/proj_file_version_label" />
+
+                            <TextView
+                                android:id="@+id/projFileVersion"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                android:text="1.0" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/stats_chunks_label" />
+
+                            <TextView
+                                android:id="@+id/statsChunks"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="3 / 12" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/stats_scenes_label" />
+
+                            <TextView
+                                android:id="@+id/statsScenes"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="17 (5 reviewed)" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/stats_characters_label" />
+
+                            <TextView
+                                android:id="@+id/statsCharacters"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="8" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/stats_audio_label" />
+
+                            <TextView
+                                android:id="@+id/statsAudio"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="9 / 17" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/statsAudioBgRow"
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone"
+                            tools:visibility="visible">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/stats_audio_bg_label" />
+
+                            <TextView
+                                android:id="@+id/statsAudioBg"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="4 / 17" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/statsAudioFrRow"
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone"
+                            tools:visibility="visible">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/stats_audio_fr_label" />
+
+                            <TextView
+                                android:id="@+id/statsAudioFr"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="0 / 17" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- ============ Project & device ============ -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:text="@string/section_history"
+                    android:textAppearance="@style/TextAppearance.Audiobook.Overline" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingStart="@dimen/space_md"
+                        android:paddingTop="@dimen/space_xs"
+                        android:paddingEnd="@dimen/space_md"
+                        android:paddingBottom="@dimen/space_xs">
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/created_on_label" />
+
+                            <TextView
+                                android:id="@+id/createdOn"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="01/01/26" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/last_edited_on_label" />
+
+                            <TextView
+                                android:id="@+id/lastEditedOn"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="01/01/26" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/app_version_label" />
+
+                            <TextView
+                                android:id="@+id/appVersion"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="1.0.0" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/os_version_label" />
+
+                            <TextView
+                                android:id="@+id/osVersion"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="Android 14" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            style="@style/Widget.Audiobook.InfoRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                style="@style/Widget.Audiobook.InfoLabel"
+                                android:text="@string/device_name_label" />
+
+                            <TextView
+                                android:id="@+id/deviceName"
+                                style="@style/Widget.Audiobook.InfoValue"
+                                tools:text="Pixel" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+            </LinearLayout>
+
+        </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

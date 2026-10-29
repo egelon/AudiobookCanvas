@@ -154,3 +154,65 @@ Deliberately deferred:
   products exist in Play Console and their product ids are stamped into the bundle's
   `bundle.json` `sku` field (and the release is signed/uploaded to a testing track —
   billing does not work on debug sideloads without a license-tester account).
+
+---
+
+## True list-detail navigation on unfolded foldables (scene list | scene review)
+
+**Status:** deferred. Current approach = width-qualified layouts: grids, capped columns, and
+in-screen supporting panes (`layout-w840dp/` for TextPreparation and CharacterLines), with
+navigation unchanged.
+
+### What it is
+On expanded width, show the scene list (`TextPreparationFragment`) and the selected scene's
+review (`CharacterLinesFragment`) side by side, with the divider on the Fold hinge. Shape:
+`androidx.slidingpanelayout:slidingpanelayout:1.2.0` (FoldingFeature-aware) +
+`AbstractListDetailFragment`; the detail pane gets a nested nav graph and
+`actionProcessedTextBlockSelected` routes through the detail pane's NavController on expanded
+width, behaving as today on compact.
+
+### Why deferred
+It restructures the nav graph and both fragments' menu / back / action-bar behaviour, and the
+build declares two navigation versions (2.9.8 and 2.3.5) that should be reconciled first. The
+qualifier layouts already remove the stretched-phone look without touching navigation.
+
+
+---
+
+## Bookcloth shelf: pipeline-accurate status pill + block-extent strip on book cards
+
+**Status:** deferred (2026-10-29, raised by the redesign's finish review). The current shelf
+pill reflects only what `ProjectWithMetadata` carries: *Ready to play* (`isCompleted`),
+*Not started* (`lastProcessedBlockId == 0`), *In progress* (otherwise).
+
+### What it is
+- Derive each book card's pill (and an in-place re-tint of the card) from its text blocks'
+  `BlockState`s: *Waiting on AI* (`status_processing`), *Needs review* (`status_review`),
+  *1 block failed* (`status_error`), *Ready to play* (`status_done`).
+- Under the meta line, draw a segmented strip of the book's blocks **to scale by length**,
+  each segment coloured by its state (the direction contract's "extent drawn to scale" raise;
+  see `.impeccable/mocks/decision/assigned.html` for the sketch).
+
+### Why it's a good fit
+PRODUCT.md principle 2: pipeline state should read at a glance. Right now the shelf can't
+show which book is waiting on the AI or needs review.
+
+### Why deferred
+It needs a per-project aggregate (block count/lengths/states grouped by `project_id`), which
+means a new Room query/relation and a ViewModel change in the data layer
+(`app/.../data/CLAUDE.md` contract). The redesign pass was scoped to presentation. The pill
+and strip styles already exist (`Widget.Audiobook.Pill`, `status_*` / `_container` /
+`_on_container`), so the remaining work is data plumbing plus binding in `ProjectAdapter`.
+
+## Bookcloth: cast colours in the player + shelf→book container transform
+
+**Status:** deferred (2026-10-29).
+- **Player speakers:** the user's steer is that cast colours follow characters "through review
+  and playback". Baked scene pages have no speaker timeline, so `PlaybackService` can't know
+  who is speaking at a given position. Showing the scene's cast as cast-colour avatars under
+  the player cover would need the queue to expose the current scene id plus a characters-in-scene
+  lookup.
+- **Motion:** the M3 container transform from a shelf book card into the Project Setup cloth
+  header (cross-fade when animations are off) is the natural signature transition. It's
+  deferred because Navigation-component shared-element transitions across the fragment's
+  async LiveData load need postponed-enter handling.

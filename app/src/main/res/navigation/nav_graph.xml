@@ -8,7 +8,7 @@
     <fragment
         android:id="@+id/ProjectListFragment"
         android:name="com.nimbusbg.audiobookcanvas.views.ProjectListFragment"
-        android:label="@string/project_list_fragment_label"
+        android:label=""
         tools:layout="@layout/project_list_fragment">
         <action
             android:id="@+id/actionProjectAdded"

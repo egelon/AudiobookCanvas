@@ -2,11 +2,10 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 import android.content.ContentResolver;
-import android.database.Cursor;
 import android.net.Uri;
-import android.provider.OpenableColumns;
 
 import com.nimbusbg.audiobookcanvas.data.listeners.DocumentExtractionListener;
+import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 
 public class DocumentImportRepository
 {
@@ -71,21 +70,6 @@ public class DocumentImportRepository
 
     private String queryDisplayName(Uri uri)
     {
-        try (Cursor cursor = contentResolver.query(uri, null, null, null, null))
-        {
-            if (cursor != null && cursor.moveToFirst())
-            {
-                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (index >= 0)
-                {
-                    return cursor.getString(index);
-                }
-            }
-        }
-        catch (Exception ignored)
-        {
-            // Fall through to the last path segment.
-        }
-        return uri.getLastPathSegment();
+        return UriDisplayName.query(contentResolver, uri);
     }
 }

@@ -1,5 +1,7 @@
 package com.nimbusbg.audiobookcanvas.views;
 
+import android.content.Context;
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -7,8 +9,12 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+import androidx.core.widget.TextViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 
@@ -90,11 +96,27 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
             holder.scenePov.setVisibility(View.GONE);
         }
 
-        holder.statusTelltale.setColorFilter(
-                holder.itemView.getResources().getColor(telltaleColor(scene)));
-
         // Audio job actively running for this scene -> determinate progress bar.
         Double fraction = generatingProgress.get(scene.getId());
+
+        // State re-tints the row in place: pill (ink dot + container + on-container
+        // text) and, for scenes waiting on the user, a warmer card ground.
+        Context context = holder.itemView.getContext();
+        StatusStyle status = statusStyle(scene, fraction != null);
+        int ink = ContextCompat.getColor(context, status.ink);
+        holder.statusPill.setText(status.label);
+        holder.statusPill.setTextColor(ContextCompat.getColor(context, status.onContainer));
+        holder.statusPill.setBackgroundTintList(
+                ColorStateList.valueOf(ContextCompat.getColor(context, status.container)));
+        TextViewCompat.setCompoundDrawableTintList(holder.statusPill, ColorStateList.valueOf(ink));
+        holder.statusTelltale.setColorFilter(ink);
+        if (holder.itemView instanceof MaterialCardView)
+        {
+            MaterialCardView card = (MaterialCardView) holder.itemView;
+            card.setCardBackgroundColor(status.needsUser
+                    ? ContextCompat.getColor(context, R.color.book_card)
+                    : MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurfaceContainerLow));
+        }
         if (fraction != null)
         {
             holder.generatingProgress.setProgress((int) (fraction * 100));
@@ -128,18 +150,45 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
         return "";
     }
 
-    /** REVIEWED → done; ready-but-unreviewed → review; still processing → waiting. */
-    private int telltaleColor(Scene scene)
+    /** Colour roles + label for one scene state. */
+    private static final class StatusStyle
     {
+        final int ink;
+        final int container;
+        final int onContainer;
+        final int label;
+        final boolean needsUser;
+
+        StatusStyle(int ink, int container, int onContainer, int label, boolean needsUser)
+        {
+            this.ink = ink;
+            this.container = container;
+            this.onContainer = onContainer;
+            this.label = label;
+            this.needsUser = needsUser;
+        }
+    }
+
+    /** Generating → in progress; REVIEWED → done; ready-but-unreviewed → review; else processing. */
+    private StatusStyle statusStyle(Scene scene, boolean generating)
+    {
+        if (generating)
+        {
+            return new StatusStyle(R.color.status_in_progress, R.color.status_in_progress_container,
+                    R.color.status_in_progress_on_container, R.string.review_scene_status_generating, false);
+        }
         if ("REVIEWED".equals(scene.getState()))
         {
-            return R.color.textblock_done;
+            return new StatusStyle(R.color.status_done, R.color.status_done_container,
+                    R.color.status_done_on_container, R.string.review_scene_status_reviewed, false);
         }
         if (readyIds.contains(scene.getId()))
         {
-            return R.color.textblock_not_reviewed;
+            return new StatusStyle(R.color.status_review, R.color.status_review_container,
+                    R.color.status_review_on_container, R.string.review_scene_status_needs_review, true);
         }
-        return R.color.textblock_waiting_api;
+        return new StatusStyle(R.color.status_processing, R.color.status_processing_container,
+                R.color.status_processing_on_container, R.string.review_scene_status_extracting, false);
     }
 
     @Override
@@ -177,6 +226,7 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
         private final TextView sceneAtmosphere;
         private final TextView scenePov;
         private final ImageView statusTelltale;
+        private final TextView statusPill;
         private final com.google.android.material.progressindicator.LinearProgressIndicator generatingProgress;
 
         public SceneHolder(@NonNull View itemView)
@@ -187,6 +237,7 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
             sceneAtmosphere = itemView.findViewById(R.id.scene_atmosphere);
             scenePov = itemView.findViewById(R.id.scene_pov);
             statusTelltale = itemView.findViewById(R.id.scene_status_telltale);
+            statusPill = itemView.findViewById(R.id.scene_status_pill);
             generatingProgress = itemView.findViewById(R.id.scene_generating_progress);
             itemView.setOnClickListener(v -> {
                 int position = getBindingAdapterPosition();

@@ -21,6 +21,78 @@
             android:paddingTop="@dimen/space_md"
             android:paddingEnd="@dimen/screen_margin">
 
+            <!-- ============ Cloth header: the book, bound in its own colour ============ -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/setupClothHeader"
+                style="@style/Widget.Audiobook.ClothHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_lg">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/space_lg">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/setupMonogram"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:importantForAccessibility="no"
+                            android:textAppearance="@style/TextAppearance.Audiobook.Gilt"
+                            android:textSize="@dimen/setup_monogram_size"
+                            tools:text="P" />
+
+                        <View
+                            android:layout_width="28dp"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="4dp"
+                            android:background="@color/cloth_gilt_muted" />
+
+                        <View
+                            android:layout_width="28dp"
+                            android:layout_height="2dp"
+                            android:layout_marginTop="3dp"
+                            android:background="@color/cloth_gilt_muted" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_lg"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/setupHeaderTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="3"
+                            android:textAppearance="@style/TextAppearance.Audiobook.ClothTitle"
+                            tools:text="Pride and Prejudice" />
+
+                        <TextView
+                            android:id="@+id/setupHeaderMeta"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xxs"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textAppearance="@style/TextAppearance.Audiobook.ClothMeta"
+                            tools:text="Jane Austen · English" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <!-- ============ Details ============ -->
             <TextView
                 android:layout_width="wrap_content"
@@ -117,7 +189,9 @@
                         <TextView
                             android:id="@+id/textFilePath"
                             style="@style/Widget.Audiobook.InfoValue"
-                            tools:text="book.txt" />
+                            tools:text="book.txt" 
+                            android:maxLines="1"
+                            android:ellipsize="middle"/>
                     </LinearLayout>
 
                     <LinearLayout
@@ -333,6 +407,8 @@
             </com.google.android.material.card.MaterialCardView>
 
             <!-- ============ Actions ============ -->
+            <!-- One filled primary (the pipeline's next step); listening and cast
+                 editing are tonal secondaries; destructive actions sit apart, outlined. -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/processTxtBlockBtn"
                 android:layout_width="match_parent"
@@ -344,35 +420,46 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/openAudiobookBtn"
+                style="@style/Widget.Audiobook.Button.Tonal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_lg"
+                android:layout_marginTop="@dimen/space_sm"
                 android:text="@string/open_audiobook_btn_label"
                 app:icon="@drawable/ic_volume_up"
                 app:iconGravity="textStart" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/changeVoicesBtn"
-                style="@style/Widget.Audiobook.Button.Tonal"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_sm"
-                android:text="@string/pick_voices_label" />
+                android:baselineAligned="false"
+                android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/charactersBtn"
-                style="@style/Widget.Audiobook.Button.Tonal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_sm"
-                android:text="@string/characters_btn_label" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/changeVoicesBtn"
+                    style="@style/Widget.Audiobook.Button.Tonal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_xxs"
+                    android:layout_weight="1"
+                    android:text="@string/pick_voices_label" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/charactersBtn"
+                    style="@style/Widget.Audiobook.Button.Tonal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_xxs"
+                    android:layout_weight="1"
+                    android:text="@string/characters_btn_label" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/clearAudioCacheBtn"
                 style="@style/Widget.Audiobook.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_lg"
+                android:layout_marginTop="@dimen/space_xl"
                 android:text="@string/clear_audio_cache_btn_label"
                 app:icon="@drawable/ic_clear_cache"
                 app:iconGravity="textStart" />
@@ -384,12 +471,12 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_sm"
                 android:text="@string/delete_project_btn_label"
-                android:textColor="@color/md_error"
+                android:textColor="?attr/colorError"
                 app:icon="@drawable/ic_delete_project"
                 app:iconGravity="textStart"
-                app:iconTint="@color/md_error"
-                app:rippleColor="@color/md_error"
-                app:strokeColor="@color/md_error" />
+                app:iconTint="?attr/colorError"
+                app:rippleColor="?attr/colorError"
+                app:strokeColor="?attr/colorError" />
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

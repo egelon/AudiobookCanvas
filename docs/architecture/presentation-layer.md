@@ -1,6 +1,6 @@
 # Presentation Layer (Views & Navigation)
 
-The UI is a **single Activity** (`MainActivity`) hosting a stack of Fragments driven by the AndroidX **Navigation component** (`res/navigation/nav_graph.xml`). Fragments use **view binding**, observe `LiveData` from their ViewModels, and navigate by triggering graph actions. The visual language is the custom Material 3 **"Indigo"** design system.
+The UI is a **single Activity** (`MainActivity`) hosting a stack of Fragments driven by the AndroidX **Navigation component** (`res/navigation/nav_graph.xml`). Fragments use **view binding**, observe `LiveData` from their ViewModels, and navigate by triggering graph actions. The visual language is the custom Material 3 Expressive **"Bookcloth"** design system.
 
 ## Responsibilities
 
@@ -99,13 +99,27 @@ Fragments obtain their ViewModel through `ViewModelProvider`. Several scope the 
 - **`CharactersAdapter`** (`characters_item.xml`) — a `CharacterRow` (canonical name + aliases + gender chip) with selection state for merges.
 - **`SoundBundlesAdapter`** (`sound_bundle_item.xml`) — a card per bundle (display name falling back to `bundle_id`, genre caption) in one of **four states**: non‑`IAP` tier → status **"Included with the app"**; owned `IAP` → **"Owned"**; unowned with a loaded Play price → enabled **"Buy · \<price\>"** tonal button; unowned without a price (query pending or billing unavailable) → the same button disabled as **"Unavailable"**. Bundles and the sku‑keyed price map arrive separately (`setBundles`/`setPrices`), each triggering a full rebind.
 
-### Design system — "Indigo" Material 3
+### Design system — "Bookcloth" Material 3 Expressive
 
-`Theme.AudiobookCanvas` extends `Theme.Material3.DayNight`. Tokens live in `res/values/` (with `values-night/` dark overrides):
+`Theme.AudiobookCanvas` extends `Theme.Material3Expressive.DayNight` (MDC **1.14.0**). Wallpaper Dynamic Color is deliberately **not** applied: the cloth/cast/status palettes are tuned against these exact roles. Tokens live in `res/values/` with `values-night/` overrides under the **same names**:
 
-- **Color** (`colors.xml`): brand seed `brand_indigo #6366F1`, a full M3 scheme (`md_primary #4F46E5`, secondary/tertiary/error, surfaces, tonal `md_surface_container_*`, outline, inverse, scrim), semantic **status colors** (`status_idle/in_progress/processing/review/done/error`) with legacy `textblock_*` aliases used by the adapters, translucent **voice chip** tints, and the **character‑role chip** colors (`role_protagonist/villain/background_background`).
-- **Theme/shape/components** (`themes.xml`, `styles.xml`): maps M3 color attrs, sets `shapeAppearance{Small,Medium,Large}Component` → `ShapeAppearance.Audiobook.*`, and default component styles (`Widget.Audiobook.Button/Card/TextInputLayout/Fab/Toolbar/AppBarLayout`). System bars blend with `colorSurface`.
-- **Spacing/flags** (`dimens.xml`, `bools.xml` e.g. `is_light_system_bars`).
+- **Color roles** (`colors.xml`): a full M3 scheme generated from HCT tonal palettes — bottle-green buckram primary (hue 168), low-chroma secondary from the same hue, **gilt** tertiary (hue 81), cool grey-green neutrals (never cream); all `md_surface_container_*`, dim/bright and the Fixed roles are mapped onto the theme attrs. `book_card` is the raised card ground (lowest in light, one step *up* in dark so cards never sink below the ground).
+- **Book cloth** (`cloth_*`, `cloth_gilt`, `cloth_gilt_muted`): eight dark cloth colours, identical in both themes. `util/BookCloth.forProject(ctx, projectId)` picks one deterministically; it colours the shelf card spine (`project_item.xml`), the Project Setup cloth header, and the Player cover. Gilt lettering on every cloth.
+- **Cast colours** (`cast_0..9`, `_container`, `_on_container`, `on_cast`): ten harmonised hues per theme. `util/CastColor` keys a character's colour on its **name** (no schema change): `solid/onSolid` for avatars, `container/onContainer` for per-character tints (speaker picker on a review line, cast chips). Don't introduce another mapping.
+- **Status** (`status_*` ink for dots/bars, `status_*_container` + `status_*_on_container` for pill fill/text at ≥4.5:1): idle / in_progress / processing / review / done / error. The status pill is `Widget.Audiobook.Pill` + `@drawable/status_dot_small`, tinted in code (`ProjectAdapter`, `SceneAdapter`).
+- **Theme/shape/components** (`themes.xml`, `styles.xml`, plus per-area `styles_*.xml`): Expressive corner scale (12/20/28/32dp, pill controls, `ShapeAppearance.Audiobook.Book` squarer on the spine side), Roboto with Expressive weight contrast (`TextAppearance.Audiobook.Display/Headline/Title/BookTitle/Gilt…`), defaults for buttons (`Widget.Material3Expressive.Button*`), cards (filled tonal, no stroke), FAB/extended FAB in gilt (`colorTertiaryFixedDim`), Assist chips, wavy Expressive progress, dialogs with extra-large corners. System bars blend with `colorSurface`.
+- **Spacing/flags** (`dimens.xml` + per-area `dimens_*.xml`, `bools.xml` e.g. `is_light_system_bars`).
+
+The project list's destination label is blank on purpose: the shelf shows its own Display-weight title plus a pipeline summary under an empty toolbar.
+
+### Responsive layout — phones, unfolded foldables, tablets
+
+Structure follows the **window width**, via resource qualifiers only (never device-model or `sw` checks — an unfolded inner screen split to phone width must fall back to compact). Breakpoints are the M3 window size classes: compact = default, medium = `-w600dp`, expanded = `-w840dp` (a Galaxy Z Fold inner screen is ≈933×704dp → expanded in landscape, medium in portrait; the cover screen ≈475dp → compact).
+
+- **Card lists become grids:** `ProjectList`, `TextPreparation` (scenes), `Characters`, `SoundBundles` use `GridLayoutManager` with `@integer/list_columns` (1 / 2 at w600 / 3 at w1240). Item cards use `@dimen/list_item_margin_h` and the RecyclerView `@dimen/list_padding_h`, which sum to the screen gutter and halve the inter-column gap.
+- **Form / reading screens are column-capped**, not stretched: `NewProject`, `Player`, `CharacterSettings` constrain their content to `@dimen/content_max_width` (640dp) with `app:layout_constraintWidth_max`.
+- **Alternate layouts for real restructuring** — each keeps the same view ids and types as the base layout so the shared ViewBinding stays valid: `layout-w600dp/project_setup_fragment.xml` (editable details + actions beside progress/history, capped at `two_column_max_width`), `layout-w840dp/text_preparation_fragment.xml` (progress/cast/actions supporting pane | scene grid; the extra `supportingPane`/`paneDivider` are nullable binding fields that `TextPreparationFragment.setContentVisibility` toggles with `contentScroll`), and `layout-w840dp/character_lines_fragment.xml` (scene header + review/generation controls pane | the lines).
+- Unfolding/folding is a normal config change (no `configChanges`); state lives in ViewModels. Don't keep state in views — e.g. the source-file rows display `util/UriDisplayName` names while the URI itself lives on the ViewModel/fragment field.
 
 ## Conventions & patterns
 

@@ -1,70 +1,161 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ============================================================
-         Audiobook Canvas — "Indigo" design system  (LIGHT / default)
-         Material 3 color tokens. The dark equivalents live in
-         values-night/colors.xml and use the SAME names, so every
-         layout/theme reference resolves per-configuration.
+         Audiobook Canvas — "Bookcloth" design system  (LIGHT / default)
+         Material 3 roles generated with HCT tonal palettes:
+           primary   = bottle-green buckram  (hue 168, chroma 32)
+           secondary = the same cloth, low chroma
+           tertiary  = gilt foil             (hue 81, chroma 48)
+           neutrals  = cool grey-green tint  (chroma 5 / 9) — never cream
+         Dark equivalents live in values-night/colors.xml under the SAME
+         names, so every layout/theme reference resolves per-configuration.
          ============================================================ -->
 
-    <!-- Neutrals -->
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
 
-    <!-- Brand seed -->
-    <color name="brand_indigo">#6366F1</color>
-
-    <!--- Material 3 light scheme -->
-    <color name="md_primary">#4F46E5</color>
+    <!-- Material 3 light scheme -->
+    <color name="md_primary">#2B6952</color>
     <color name="md_on_primary">#FFFFFF</color>
-    <color name="md_primary_container">#E2E0FF</color>
-    <color name="md_on_primary_container">#15138B</color>
+    <color name="md_primary_container">#B0F0D2</color>
+    <color name="md_on_primary_container">#0C513B</color>
+    <color name="md_inverse_primary">#95D4B7</color>
 
-    <color name="md_secondary">#585A8C</color>
+    <color name="md_secondary">#4F6359</color>
     <color name="md_on_secondary">#FFFFFF</color>
-    <color name="md_secondary_container">#E2E0F9</color>
-    <color name="md_on_secondary_container">#151634</color>
+    <color name="md_secondary_container">#D2E8DB</color>
+    <color name="md_on_secondary_container">#384B42</color>
 
-    <color name="md_tertiary">#006A66</color>
+    <color name="md_tertiary">#7C5800</color>
     <color name="md_on_tertiary">#FFFFFF</color>
-    <color name="md_tertiary_container">#9CF2EA</color>
-    <color name="md_on_tertiary_container">#00201E</color>
+    <color name="md_tertiary_container">#FFDEA8</color>
+    <color name="md_on_tertiary_container">#5E4200</color>
 
     <color name="md_error">#BA1A1A</color>
     <color name="md_on_error">#FFFFFF</color>
     <color name="md_error_container">#FFDAD6</color>
-    <color name="md_on_error_container">#410002</color>
+    <color name="md_on_error_container">#93000A</color>
 
-    <color name="md_background">#FBFAFF</color>
-    <color name="md_on_background">#1A1B22</color>
-    <color name="md_surface">#FBFAFF</color>
-    <color name="md_on_surface">#1A1B22</color>
-    <color name="md_surface_variant">#E4E1EC</color>
-    <color name="md_on_surface_variant">#46464F</color>
+    <color name="md_background">#F7FAF6</color>
+    <color name="md_on_background">#181D1A</color>
+    <color name="md_surface">#F7FAF6</color>
+    <color name="md_on_surface">#181D1A</color>
+    <color name="md_surface_variant">#DAE5DD</color>
+    <color name="md_on_surface_variant">#3F4943</color>
+    <color name="md_surface_dim">#D7DBD7</color>
+    <color name="md_surface_bright">#F7FAF6</color>
 
-    <color name="md_outline">#787680</color>
-    <color name="md_outline_variant">#C9C5D0</color>
+    <color name="md_outline">#6F7A73</color>
+    <color name="md_outline_variant">#BEC9C2</color>
 
-    <!-- Tonal surface containers (used directly by layouts; M3 1.9 lacks the attrs) -->
     <color name="md_surface_container_lowest">#FFFFFF</color>
-    <color name="md_surface_container_low">#F5F3FC</color>
-    <color name="md_surface_container">#EFEDF7</color>
-    <color name="md_surface_container_high">#E9E7F1</color>
-    <color name="md_surface_container_highest">#E4E1EB</color>
+    <color name="md_surface_container_low">#F1F5F0</color>
+    <color name="md_surface_container">#EBEFEA</color>
+    <color name="md_surface_container_high">#E5E9E5</color>
+    <color name="md_surface_container_highest">#DFE4DF</color>
 
-    <color name="md_inverse_surface">#2F303A</color>
-    <color name="md_inverse_on_surface">#F2EFF9</color>
+    <color name="md_inverse_surface">#2D312F</color>
+    <color name="md_inverse_on_surface">#EEF2ED</color>
     <color name="md_scrim">#000000</color>
 
+    <!-- Book card ground: brightest tone in light, one step UP in dark so books never sink below the shelf -->
+    <color name="book_card">@color/md_surface_container_lowest</color>
+
+    <!-- Fixed roles: identical in light & dark (the gilt never changes) -->
+    <color name="md_primary_fixed">#B0F0D2</color>
+    <color name="md_primary_fixed_dim">#95D4B7</color>
+    <color name="md_on_primary_fixed">#002115</color>
+    <color name="md_on_primary_fixed_variant">#0C513B</color>
+    <color name="md_secondary_fixed">#D2E8DB</color>
+    <color name="md_secondary_fixed_dim">#B6CBBF</color>
+    <color name="md_on_secondary_fixed">#0D1F17</color>
+    <color name="md_on_secondary_fixed_variant">#384B42</color>
+    <color name="md_tertiary_fixed">#FFDEA8</color>
+    <color name="md_tertiary_fixed_dim">#F8BD49</color>
+    <color name="md_on_tertiary_fixed">#271900</color>
+    <color name="md_on_tertiary_fixed_variant">#5E4200</color>
+
     <!-- ============================================================
-         App status colors (project & text-block telltales)
+         Book cloth — one per project (picked deterministically from the
+         project id by util/BookCloth). Dark cloths, the same in both
+         themes: a spine is a physical object, it doesn't invert.
+         Gilt lettering on every cloth: @color/cloth_gilt.
          ============================================================ -->
-    <color name="status_idle">#8A8CA6</color>          <!-- not started / not requested -->
-    <color name="status_in_progress">#EFA426</color>   <!-- started, partway through -->
-    <color name="status_processing">#6366F1</color>    <!-- waiting on the AI -->
-    <color name="status_review">#8B5CF6</color>        <!-- generated, not reviewed -->
-    <color name="status_done">#1FA463</color>          <!-- finished -->
-    <color name="status_error">#E0413E</color>         <!-- error -->
+    <color name="cloth_green">#205D46</color>
+    <color name="cloth_oxblood">#90323C</color>
+    <color name="cloth_navy">#325385</color>
+    <color name="cloth_ochre">#714B00</color>
+    <color name="cloth_plum">#694479</color>
+    <color name="cloth_teal">#015C63</color>
+    <color name="cloth_rust">#8A3A13</color>
+    <color name="cloth_slate">#49545F</color>
+    <color name="cloth_gilt">#FFDEA8</color>
+    <color name="cloth_gilt_muted">#D9C9A6</color>
+
+    <!-- ============================================================
+         Cast colours — one per character (util/CastColor picks by name).
+         solid = avatar fill (on it: on_cast), container = speaker tint,
+         on_container = text on the tint. Ten harmonised hues, chroma 44.
+         ============================================================ -->
+    <color name="cast_0">#98453C</color>
+    <color name="cast_1">#914C0D</color>
+    <color name="cast_2">#795900</color>
+    <color name="cast_3">#5D6300</color>
+    <color name="cast_4">#266B35</color>
+    <color name="cast_5">#006A60</color>
+    <color name="cast_6">#00677C</color>
+    <color name="cast_7">#2D5F9E</color>
+    <color name="cast_8">#62539E</color>
+    <color name="cast_9">#834886</color>
+    <color name="on_cast">#FFFFFF</color>
+
+    <color name="cast_0_container">#FFDAD6</color>
+    <color name="cast_1_container">#FFDCC5</color>
+    <color name="cast_2_container">#FFDEA0</color>
+    <color name="cast_3_container">#E2EA7F</color>
+    <color name="cast_4_container">#AAF4AF</color>
+    <color name="cast_5_container">#84F6E4</color>
+    <color name="cast_6_container">#B1EBFF</color>
+    <color name="cast_7_container">#D5E3FF</color>
+    <color name="cast_8_container">#E6DEFF</color>
+    <color name="cast_9_container">#FFD6FB</color>
+
+    <color name="cast_0_on_container">#3F0303</color>
+    <color name="cast_1_on_container">#301400</color>
+    <color name="cast_2_on_container">#261900</color>
+    <color name="cast_3_on_container">#1B1D00</color>
+    <color name="cast_4_on_container">#002108</color>
+    <color name="cast_5_on_container">#00201C</color>
+    <color name="cast_6_on_container">#001F27</color>
+    <color name="cast_7_on_container">#001C3B</color>
+    <color name="cast_8_on_container">#1D0857</color>
+    <color name="cast_9_on_container">#36003D</color>
+
+    <!-- ============================================================
+         Pipeline status colours (project & text-block telltales).
+         Each has a strong ink and a pale container for pills.
+         ============================================================ -->
+    <color name="status_idle">#636D67</color>          <!-- not started / not requested -->
+    <color name="status_in_progress">#006A60</color>   <!-- started, partway through -->
+    <color name="status_processing">#0F6FAF</color>    <!-- waiting on the AI -->
+    <color name="status_review">#896500</color>        <!-- generated, needs review -->
+    <color name="status_done">#2A793C</color>          <!-- finished -->
+    <color name="status_error">#BA1A1A</color>         <!-- error -->
+
+    <color name="status_idle_container">#E1EBE3</color>
+    <color name="status_in_progress_container">#C9F2EA</color>
+    <color name="status_processing_container">#D9EAFF</color>
+    <color name="status_review_container">#FFE5B6</color>
+    <color name="status_done_container">#C8F5CC</color>
+    <color name="status_error_container">#FFDAD6</color>
+
+    <!-- Text on a status container (≥4.5:1); the strong ink above is for dots/bars -->
+    <color name="status_idle_on_container">#353D38</color>
+    <color name="status_in_progress_on_container">#00443C</color>
+    <color name="status_processing_on_container">#003E66</color>
+    <color name="status_review_on_container">#4E3800</color>
+    <color name="status_done_on_container">#004619</color>
+    <color name="status_error_on_container">#771411</color>
 
     <!-- Legacy aliases referenced by adapters / drawables (resolve per-config) -->
     <color name="textblock_not_requested">@color/status_idle</color>
@@ -73,23 +164,16 @@
     <color name="textblock_not_reviewed">@color/status_review</color>
     <color name="textblock_error">@color/status_error</color>
 
-    <!-- Legacy theme refs kept pointing at the new palette -->
     <color name="main_nav_bar">@color/md_surface</color>
     <color name="popup_menu_item">@color/md_primary</color>
 
-    <!-- ============================================================
-         Voice chip tints — translucent, so they read on both themes
-         (the character name keeps the normal on-surface text color)
-         ============================================================ -->
-    <color name="voice_male_background">#336366F1</color>      <!-- indigo  ~20% -->
-    <color name="voice_female_background">#33EC4899</color>    <!-- pink    ~20% -->
-    <color name="voice_general_background">#3314B8A6</color>   <!-- teal    ~20% -->
+    <!-- Voice chip tints — drawn from the cast hues so they sit in one family -->
+    <color name="voice_male_background">@color/cast_7_container</color>
+    <color name="voice_female_background">@color/cast_9_container</color>
+    <color name="voice_general_background">@color/cast_5_container</color>
 
-    <!-- ============================================================
-         Character role chip tints — translucent (read on both themes),
-         mirroring the voice chip pattern above.
-         ============================================================ -->
-    <color name="role_protagonist_background">#331FA463</color> <!-- green  ~20% -->
-    <color name="role_villain_background">#33E0413E</color>     <!-- red    ~20% -->
-    <color name="role_background_background">#338A8CA6</color>  <!-- grey   ~20% -->
+    <!-- Character role chip tints -->
+    <color name="role_protagonist_background">@color/md_tertiary_container</color>
+    <color name="role_villain_background">@color/cast_0_container</color>
+    <color name="role_background_background">@color/md_surface_container_highest</color>
 </resources>

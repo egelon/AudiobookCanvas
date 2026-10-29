@@ -99,18 +99,18 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="defaultAudiobookTitle">New Audiobook</string>
     <string name="action_save_project">Save</string>
     <string name="project_name_label">Project name:</string>
-    <string name="proj_file_version_label">Project file version:</string>
+    <string name="proj_file_version_label">Project file version</string>
     <string name="no_text_file_selected_label">No Text File Selected</string>
     <string name="select_file_btn_label">Select book file</string>
     <string name="book_name_label">Book Name:</string>
     <string name="author_name_label">Author Name:</string>
     <string name="project_description_label">Description:</string>
     <string name="export_as_xml_file_label">XML file name for export:</string>
-    <string name="last_edited_on_label">Last edited on:</string>
+    <string name="last_edited_on_label">Last edited</string>
     <string name="last_processed_block_label">Last processed text block:</string>
     <string name="percent_completed_label">Percent of book text processed:</string>
-    <string name="pick_voices_label">Change Voices</string>
-    <string name="start_processing_btn_label">Start Processing</string>
+    <string name="pick_voices_label">Change voices</string>
+    <string name="start_processing_btn_label">Start processing</string>
     <string name="continue_processing_btn_label">Continue processing</string>
     <string name="edit_project_title">Edit Project</string>
     <string name="menu_item_about">About</string>
@@ -120,11 +120,11 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="about_text">Version 1.0.0</string>
     <string name="about_tagline">Turn any book into a multi-voice audiobook.</string>
     <string name="project_info_label">Project information</string>
-    <string name="created_on_label">Project created on:</string>
+    <string name="created_on_label">Created</string>
     <string name="device_info_label">Device information</string>
-    <string name="app_version_label">Application version:</string>
-    <string name="os_version_label">Android version:</string>
-    <string name="device_name_label">Device name:</string>
+    <string name="app_version_label">Application version</string>
+    <string name="os_version_label">Android version</string>
+    <string name="device_name_label">Device name</string>
     <string name="book_name_hint">Read at start of audiobook</string>
     <string name="author_name_hint">Read at start of audiobook</string>
     <string name="description_hint">You can add a description</string>
@@ -151,7 +151,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="clear_audio_cache_dialog_message">This deletes every cached voice line for this audiobook. The next time you generate audio for any scene, ALL of its voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
     <string name="action_clear_cache">Clear cache</string>
     <string name="audio_cache_cleared_toast">Audio cache cleared</string>
-    <string name="open_audiobook_btn_label">Open Audiobook</string>
+    <string name="open_audiobook_btn_label">Open audiobook</string>
     <!-- Audiobook player -->
     <string name="player_fragment_label">Listen</string>
     <string name="playback_notification_channel_name">Audiobook playback</string>
@@ -236,8 +236,18 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="hint_author_name">Author</string>
     <string name="hint_description">Description</string>
     <string name="add_api_key_title">Connect your OpenAI key</string>
+    <string name="action_import_book">Import book</string>
+    <plurals name="shelf_summary_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="shelf_summary_in_progress">%1$d in progress</string>
+    <string name="shelf_summary_ready">%1$d ready to play</string>
+    <string name="project_status_completed">Ready to play</string>
+    <string name="project_status_not_started">Not started</string>
+    <string name="project_status_in_progress">In progress</string>
     <string name="empty_projects_title">No audiobooks yet</string>
-    <string name="empty_projects_body">Tap the + button to turn a .txt book into a multi-voice audiobook.</string>
+    <string name="empty_projects_body">Tap Import book to turn a book into a multi-voice audiobook.</string>
     <string name="voices_section_hint">Pick a voice for each character, then preview</string>
 
     <!-- Foreground processing service -->

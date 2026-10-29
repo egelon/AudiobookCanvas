@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.views;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,8 +13,10 @@ import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.color.MaterialColors;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
+import com.nimbusbg.audiobookcanvas.util.CastColor;
 import com.nimbusbg.audiobookcanvas.viewmodels.CharactersViewModel.CharacterRow;
 
 import java.util.ArrayList;
@@ -44,6 +47,12 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
     public void setRows(List<CharacterRow> newRows)
     {
         this.rows = (newRows != null) ? newRows : new ArrayList<CharacterRow>();
+        List<String> names = new ArrayList<String>();
+        for (CharacterRow row : this.rows)
+        {
+            names.add(row.character.getName());
+        }
+        CastColor.registerRoster(names);
         // Drop ids that no longer exist (e.g. just-merged losers became tombstoned).
         if (!selectedIds.isEmpty())
         {
@@ -71,6 +80,9 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
         Context context = holder.itemView.getContext();
 
         holder.name.setText(character.getName());
+        holder.avatar.setText(CastColor.initials(character.getName()));
+        holder.avatar.setTextColor(CastColor.onSolid(context));
+        holder.avatar.setBackgroundTintList(ColorStateList.valueOf(CastColor.solid(context, character.getName())));
 
         // gender · age · role · prominence, skipping the schema's "nothing known"
         // placeholder values so the line only says things the LLM actually concluded.
@@ -110,18 +122,12 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
         holder.check.setVisibility(isSelected ? View.VISIBLE : View.GONE);
         if (holder.itemView instanceof MaterialCardView)
         {
+            // Selection tints the card (no stroke), matching the project shelf.
             MaterialCardView card = (MaterialCardView) holder.itemView;
-            float density = context.getResources().getDisplayMetrics().density;
-            if (isSelected)
-            {
-                card.setStrokeColor(ContextCompat.getColor(context, R.color.md_primary));
-                card.setStrokeWidth(Math.round(2 * density));
-            }
-            else
-            {
-                card.setStrokeColor(ContextCompat.getColor(context, R.color.md_outline_variant));
-                card.setStrokeWidth(Math.round(density));
-            }
+            card.setStrokeWidth(0);
+            card.setCardBackgroundColor(MaterialColors.getColor(card,
+                    isSelected ? com.google.android.material.R.attr.colorSecondaryContainer
+                               : com.google.android.material.R.attr.colorSurfaceContainerLow));
         }
     }
 
@@ -197,6 +203,7 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
 
     class CharacterHolder extends RecyclerView.ViewHolder
     {
+        private final TextView avatar;
         private final TextView name;
         private final TextView details;
         private final TextView stats;
@@ -207,6 +214,7 @@ public class CharactersAdapter extends RecyclerView.Adapter<CharactersAdapter.Ch
         CharacterHolder(@NonNull View itemView)
         {
             super(itemView);
+            avatar = itemView.findViewById(R.id.character_item_avatar);
             name = itemView.findViewById(R.id.character_item_name);
             details = itemView.findViewById(R.id.character_item_details);
             stats = itemView.findViewById(R.id.character_item_stats);

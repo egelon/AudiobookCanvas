@@ -446,6 +446,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             // the last chunk's scene persist completed before this path runs (chunk
             // advancement is driven from persistScenesAndCarry's completion).
             progress.postValue(new int[]{totalChunks, totalChunks});
+            etaMillis.postValue(null);
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;

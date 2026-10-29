@@ -2,6 +2,7 @@
 <!-- Strings for the scene-keyed review screen (CharacterLinesFragment, Phase 3 of the
      2026-07-04 scene-anchored plan). Kept separate from strings.xml deliberately. -->
 <resources>
+    <string name="scenes_empty_text">Scenes appear here as the book is analysed.</string>
     <string name="scene_review_pov">POV: %1$s</string>
     <string name="scene_review_atmosphere_join">" · "</string>
     <string name="mark_scene_reviewed_btn_label">Mark scene reviewed</string>

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One character's voice assignment: cast-colour avatar + name + voice kind,
+     a preview button, and the voice picker underneath at full width. -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -11,43 +13,69 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="@dimen/space_sm">
+        android:orientation="vertical"
+        android:paddingStart="@dimen/space_md"
+        android:paddingTop="@dimen/space_sm"
+        android:paddingEnd="@dimen/space_sm"
+        android:paddingBottom="@dimen/space_md">
 
-        <TextView
-            android:id="@+id/characterSettingsName"
-            android:layout_width="88dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:gravity="center"
-            android:maxLines="1"
-            android:minHeight="40dp"
-            android:paddingStart="@dimen/space_xs"
-            android:paddingTop="@dimen/space_xs"
-            android:paddingEnd="@dimen/space_xs"
-            android:paddingBottom="@dimen/space_xs"
-            android:textAppearance="@style/TextAppearance.Audiobook.Label"
-            tools:background="@drawable/chip_voice_male"
-            tools:text="Jorum" />
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/characterSettingsAvatar"
+                style="@style/Widget.Audiobook.CharactersAvatar"
+                tools:backgroundTint="@color/cast_2"
+                tools:text="J"
+                tools:textColor="@color/on_cast" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_md"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/characterSettingsName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium"
+                    tools:text="Jorum" />
+
+                <TextView
+                    android:id="@+id/characterSettingsGender"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                    tools:text="Male voice" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/playSampleVoiceBtn"
+                style="@style/Widget.Audiobook.Button.Icon"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="@dimen/space_xs"
+                android:contentDescription="@string/btn_preview_label"
+                app:icon="@drawable/ic_volume_up"
+                app:iconGravity="textStart" />
+        </LinearLayout>
 
         <Spinner
             android:id="@+id/characterSettingsVoice"
             style="@style/Widget.Audiobook.Spinner"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_sm"
-            android:layout_weight="1" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/playSampleVoiceBtn"
-            style="@style/Widget.Audiobook.Button.Icon"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="@dimen/space_xs"
-            android:contentDescription="@string/btn_preview_label"
-            app:icon="@drawable/ic_volume_up"
-            app:iconGravity="textStart" />
+            android:layout_marginTop="@dimen/space_sm"
+            android:layout_marginEnd="@dimen/space_xxs" />
 
     </LinearLayout>
 

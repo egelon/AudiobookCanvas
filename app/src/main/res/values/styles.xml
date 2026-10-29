@@ -2,7 +2,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- ============================================================
-         SHAPES — one consistent corner language
+         SHAPES — Material 3 Expressive corner scale. Containers get
+         generous corners; buttons/chips selected states go pill.
          ============================================================ -->
     <style name="ShapeAppearance.Audiobook.Small" parent="ShapeAppearance.Material3.SmallComponent">
         <item name="cornerFamily">rounded</item>
@@ -11,12 +12,17 @@
 
     <style name="ShapeAppearance.Audiobook.Medium" parent="ShapeAppearance.Material3.MediumComponent">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">16dp</item>
+        <item name="cornerSize">20dp</item>
     </style>
 
     <style name="ShapeAppearance.Audiobook.Large" parent="ShapeAppearance.Material3.LargeComponent">
         <item name="cornerFamily">rounded</item>
-        <item name="cornerSize">24dp</item>
+        <item name="cornerSize">28dp</item>
+    </style>
+
+    <style name="ShapeAppearance.Audiobook.ExtraLarge" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">32dp</item>
     </style>
 
     <style name="ShapeAppearance.Audiobook.Pill" parent="">
@@ -24,23 +30,57 @@
         <item name="cornerSize">50%</item>
     </style>
 
+    <!-- Book card: the spine side is squarer than the fore edge, like a bound volume -->
+    <style name="ShapeAppearance.Audiobook.Book" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">10dp</item>
+        <item name="cornerSizeBottomLeft">10dp</item>
+        <item name="cornerSizeTopRight">28dp</item>
+        <item name="cornerSizeBottomRight">28dp</item>
+    </style>
+
     <!-- ============================================================
-         TYPOGRAPHY — system fonts, tuned. (Drop in Inter/Manrope later
-         by overriding android:fontFamily here.)
+         TYPOGRAPHY — Roboto (the system face), set with Expressive
+         weight contrast: heavy, slightly tightened headlines over
+         regular body. textFontWeight needs API 28; minSdk is 29.
          ============================================================ -->
+    <style name="TextAppearance.Audiobook.Display" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">800</item>
+        <item name="fontWeight">800</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+
     <style name="TextAppearance.Audiobook.Headline" parent="TextAppearance.Material3.HeadlineSmall">
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="fontWeight">700</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
 
     <style name="TextAppearance.Audiobook.Title" parent="TextAppearance.Material3.TitleLarge">
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="fontWeight">700</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
     <style name="TextAppearance.Audiobook.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="fontWeight">600</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <!-- Book titles in lists: emphasized title, one step up from TitleMedium -->
+    <style name="TextAppearance.Audiobook.BookTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="fontWeight">700</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:letterSpacing">-0.005</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
@@ -55,7 +95,9 @@
     </style>
 
     <style name="TextAppearance.Audiobook.Label" parent="TextAppearance.Material3.LabelLarge">
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="fontWeight">600</item>
     </style>
 
     <style name="TextAppearance.Audiobook.Caption" parent="TextAppearance.Material3.LabelMedium">
@@ -63,21 +105,33 @@
         <item name="android:textAllCaps">false</item>
     </style>
 
-    <style name="TextAppearance.Audiobook.Overline" parent="TextAppearance.Material3.LabelSmall">
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
-        <item name="android:textAllCaps">true</item>
-        <item name="android:letterSpacing">0.12</item>
+    <!-- Section label above a group of controls -->
+    <style name="TextAppearance.Audiobook.Overline" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">700</item>
+        <item name="fontWeight">700</item>
+        <item name="android:letterSpacing">0.01</item>
+    </style>
+
+    <!-- Gilt lettering on a cloth spine / cloth header -->
+    <style name="TextAppearance.Audiobook.Gilt" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">800</item>
+        <item name="fontWeight">800</item>
+        <item name="android:textColor">@color/cloth_gilt</item>
     </style>
 
     <!-- ============================================================
          APP BAR
          ============================================================ -->
-    <style name="Widget.Audiobook.AppBarLayout" parent="Widget.Material3.AppBarLayout">
+    <style name="Widget.Audiobook.AppBarLayout" parent="Widget.Material3Expressive.AppBarLayout">
         <item name="android:background">?attr/colorSurface</item>
         <item name="liftOnScroll">true</item>
     </style>
 
-    <style name="Widget.Audiobook.Toolbar" parent="Widget.Material3.Toolbar">
+    <style name="Widget.Audiobook.Toolbar" parent="Widget.Material3Expressive.Toolbar">
         <item name="android:background">?attr/colorSurface</item>
         <item name="titleTextColor">?attr/colorOnSurface</item>
         <item name="titleTextAppearance">@style/TextAppearance.Audiobook.Title</item>
@@ -86,95 +140,105 @@
     </style>
 
     <!-- ============================================================
-         BUTTONS
+         BUTTONS — Expressive: pill at rest (squares up on press)
          ============================================================ -->
-    <style name="Widget.Audiobook.Button" parent="Widget.Material3.Button">
+    <style name="Widget.Audiobook.Button" parent="Widget.Material3Expressive.Button">
         <item name="android:minHeight">52dp</item>
-        <item name="android:paddingTop">12dp</item>
-        <item name="android:paddingBottom">12dp</item>
         <item name="android:paddingLeft">24dp</item>
         <item name="android:paddingRight">24dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
-        <item name="android:letterSpacing">0.01</item>
-        <item name="shapeAppearance">@style/ShapeAppearance.Audiobook.Small</item>
     </style>
 
-    <style name="Widget.Audiobook.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
+    <style name="Widget.Audiobook.Button.Tonal" parent="Widget.Material3Expressive.Button.TonalButton">
         <item name="android:minHeight">52dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
-        <item name="shapeAppearance">@style/ShapeAppearance.Audiobook.Small</item>
     </style>
 
-    <style name="Widget.Audiobook.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+    <style name="Widget.Audiobook.Button.Outlined" parent="Widget.Material3Expressive.Button.OutlinedButton">
         <item name="android:minHeight">52dp</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
-        <item name="shapeAppearance">@style/ShapeAppearance.Audiobook.Small</item>
     </style>
 
-    <style name="Widget.Audiobook.Button.Text" parent="Widget.Material3.Button.TextButton">
+    <style name="Widget.Audiobook.Button.Text" parent="Widget.Material3Expressive.Button.TextButton">
         <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
-        <item name="shapeAppearance">@style/ShapeAppearance.Audiobook.Small</item>
     </style>
 
     <!-- Compact circular icon button (e.g. play voice sample) -->
-    <style name="Widget.Audiobook.Button.Icon" parent="Widget.Material3.Button.TonalButton">
-        <item name="iconGravity">textStart</item>
-        <item name="iconPadding">0dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+    <style name="Widget.Audiobook.Button.Icon" parent="Widget.Material3Expressive.Button.IconButton.Tonal">
         <item name="android:minWidth">48dp</item>
-        <item name="android:paddingLeft">0dp</item>
-        <item name="android:paddingRight">0dp</item>
-        <item name="shapeAppearance">@style/ShapeAppearance.Audiobook.Pill</item>
+        <item name="android:minHeight">48dp</item>
     </style>
 
     <!-- ============================================================
-         CARDS
+         CARDS — filled tonal, no stroke; elevation by surface tone
          ============================================================ -->
     <style name="Widget.Audiobook.Card" parent="Widget.Material3.CardView.Filled">
-        <item name="cardBackgroundColor">@color/md_surface_container_low</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
         <item name="cardCornerRadius">@dimen/card_corner</item>
         <item name="cardElevation">0dp</item>
-        <item name="rippleColor">?attr/colorPrimary</item>
-        <item name="strokeColor">@color/md_outline_variant</item>
-        <item name="strokeWidth">1dp</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <!-- A grouped section on a form screen: one step up in tone -->
+    <style name="Widget.Audiobook.Card.Section">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+    </style>
+
+    <!-- Project "book" card on the shelf -->
+    <style name="Widget.Audiobook.Card.Book">
+        <item name="cardBackgroundColor">@color/book_card</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.Audiobook.Book</item>
+        <item name="checkedIconTint">?attr/colorPrimary</item>
     </style>
 
     <!-- ============================================================
          TEXT FIELDS
          ============================================================ -->
     <style name="Widget.Audiobook.TextInputLayout" parent="Widget.Material3.TextInputLayout.OutlinedBox">
-        <item name="boxCornerRadiusTopStart">12dp</item>
-        <item name="boxCornerRadiusTopEnd">12dp</item>
-        <item name="boxCornerRadiusBottomStart">12dp</item>
-        <item name="boxCornerRadiusBottomEnd">12dp</item>
+        <item name="boxCornerRadiusTopStart">16dp</item>
+        <item name="boxCornerRadiusTopEnd">16dp</item>
+        <item name="boxCornerRadiusBottomStart">16dp</item>
+        <item name="boxCornerRadiusBottomEnd">16dp</item>
         <item name="hintTextColor">?attr/colorPrimary</item>
-        <item name="boxStrokeColor">?attr/colorPrimary</item>
+        <item name="boxStrokeColor">@color/text_field_stroke</item>
     </style>
 
     <!-- ============================================================
-         FLOATING ACTION BUTTON
+         FLOATING ACTION BUTTONS — gilt, the one warm accent on screen
          ============================================================ -->
-    <style name="Widget.Audiobook.Fab" parent="Widget.Material3.FloatingActionButton.Primary">
-        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
-        <item name="tint">?attr/colorOnPrimaryContainer</item>
-        <item name="elevation">6dp</item>
+    <style name="Widget.Audiobook.Fab" parent="Widget.Material3Expressive.FloatingActionButton">
+        <item name="backgroundTint">?attr/colorTertiaryFixedDim</item>
+        <item name="tint">?attr/colorOnTertiaryFixed</item>
+    </style>
+
+    <style name="Widget.Audiobook.ExtendedFab" parent="Widget.Material3Expressive.ExtendedFloatingActionButton.Small">
+        <item name="backgroundTint">?attr/colorTertiaryFixedDim</item>
+        <item name="iconTint">?attr/colorOnTertiaryFixed</item>
+        <item name="android:textColor">?attr/colorOnTertiaryFixed</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
     </style>
 
     <!-- ============================================================
-         PROGRESS INDICATORS
+         CHIPS
          ============================================================ -->
-    <style name="Widget.Audiobook.CircularProgress" parent="Widget.Material3.CircularProgressIndicator">
+    <style name="Widget.Audiobook.Chip" parent="Widget.Material3.Chip.Assist">
+        <item name="chipCornerRadius">10dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
+    </style>
+
+    <!-- ============================================================
+         PROGRESS INDICATORS — Expressive wavy while active
+         ============================================================ -->
+    <style name="Widget.Audiobook.CircularProgress" parent="Widget.Material3Expressive.CircularProgressIndicator.Wavy">
         <item name="indicatorColor">?attr/colorPrimary</item>
-        <item name="trackColor">@color/md_surface_container_highest</item>
-        <item name="indicatorSize">52dp</item>
-        <item name="trackThickness">4dp</item>
+        <item name="trackColor">?attr/colorSecondaryContainer</item>
+        <item name="indicatorSize">56dp</item>
         <item name="android:indeterminate">true</item>
     </style>
 
-    <style name="Widget.Audiobook.LinearProgress" parent="Widget.Material3.LinearProgressIndicator">
+    <style name="Widget.Audiobook.LinearProgress" parent="Widget.Material3Expressive.LinearProgressIndicator">
         <item name="indicatorColor">?attr/colorPrimary</item>
-        <item name="trackColor">@color/md_surface_container_highest</item>
+        <item name="trackColor">?attr/colorSecondaryContainer</item>
         <item name="trackThickness">8dp</item>
         <item name="trackCornerRadius">4dp</item>
     </style>
@@ -187,7 +251,7 @@
         <item name="android:popupBackground">@drawable/bg_spinner_popup</item>
         <item name="android:paddingLeft">12dp</item>
         <item name="android:paddingRight">8dp</item>
-        <item name="android:minHeight">44dp</item>
+        <item name="android:minHeight">48dp</item>
         <item name="overlapAnchor">false</item>
     </style>
 
@@ -202,16 +266,18 @@
         <item name="android:baselineAligned">false</item>
     </style>
 
+    <!-- Label sizes to its text; the value takes the remaining width and ellipsizes,
+         so a long value (file name, device string) can never squeeze the label away. -->
     <style name="Widget.Audiobook.InfoLabel" parent="">
-        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
         <item name="android:textAppearance">@style/TextAppearance.Audiobook.BodyMuted</item>
     </style>
 
     <style name="Widget.Audiobook.InfoValue" parent="">
-        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
         <item name="android:layout_marginStart">12dp</item>
         <item name="android:maxLines">2</item>
         <item name="android:ellipsize">end</item>
@@ -219,14 +285,15 @@
         <item name="android:textAppearance">@style/TextAppearance.Audiobook.Body</item>
     </style>
 
-    <!-- Pill that displays a numeric id / overline label -->
+    <!-- Status pill: tinted container + matching ink; colours set per state in code -->
     <style name="Widget.Audiobook.Pill" parent="">
         <item name="android:background">@drawable/bg_pill</item>
         <item name="android:paddingLeft">10dp</item>
         <item name="android:paddingRight">10dp</item>
-        <item name="android:paddingTop">3dp</item>
-        <item name="android:paddingBottom">3dp</item>
-        <item name="android:textAppearance">@style/TextAppearance.Audiobook.Overline</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 

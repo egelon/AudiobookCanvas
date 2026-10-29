@@ -1,90 +1,122 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A project on the shelf: a bound volume. The spine (leading edge) is the
+     book's cloth colour with a gilt monogram; ProjectAdapter tints it via
+     util/BookCloth. -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.Audiobook.Card.Book"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="@dimen/screen_margin"
+    android:layout_marginStart="@dimen/list_item_margin_h"
     android:layout_marginTop="@dimen/list_item_spacing"
-    android:layout_marginEnd="@dimen/screen_margin"
+    android:layout_marginEnd="@dimen/list_item_margin_h"
     android:clickable="true"
     android:focusable="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/space_md"
-        android:paddingTop="@dimen/space_md"
-        android:paddingEnd="@dimen/space_sm"
-        android:paddingBottom="@dimen/space_md">
+        android:baselineAligned="false"
+        android:minHeight="@dimen/book_min_height"
+        android:orientation="horizontal">
 
-        <ImageView
-            android:id="@+id/project_item_proj_completed_telltale"
-            android:layout_width="@dimen/status_dot"
-            android:layout_height="@dimen/status_dot"
-            android:contentDescription="@null"
-            android:src="@drawable/status_dot" />
+        <!-- Spine -->
+        <LinearLayout
+            android:id="@+id/project_item_spine"
+            android:layout_width="@dimen/book_spine_width"
+            android:layout_height="match_parent"
+            android:background="@color/cloth_green"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/project_item_monogram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:importantForAccessibility="no"
+                android:textAppearance="@style/TextAppearance.Audiobook.Gilt"
+                android:textSize="24sp"
+                tools:text="P" />
+
+            <View
+                android:layout_width="18dp"
+                android:layout_height="2dp"
+                android:layout_marginTop="6dp"
+                android:background="@color/cloth_gilt_muted" />
+
+            <View
+                android:layout_width="18dp"
+                android:layout_height="2dp"
+                android:layout_marginTop="3dp"
+                android:background="@color/cloth_gilt_muted" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_sm"
+            android:layout_gravity="center_vertical"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingStart="@dimen/space_md"
+            android:paddingTop="@dimen/space_md"
+            android:paddingEnd="@dimen/space_xs"
+            android:paddingBottom="@dimen/space_md">
 
             <TextView
                 android:id="@+id/project_item_proj_name"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.Audiobook.BookTitle"
+                tools:text="Pride and Prejudice" />
+
+            <TextView
+                android:id="@+id/project_item_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
                 android:maxLines="1"
-                android:text="The Lich King"
-                android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium" />
+                android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                tools:text="Jane Austen · English" />
 
             <TextView
                 android:id="@+id/project_item_proj_completed"
+                style="@style/Widget.Audiobook.Pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="Not started"
-                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+                android:layout_marginTop="@dimen/space_sm"
+                android:drawablePadding="6dp"
+                app:drawableStartCompat="@drawable/status_dot_small"
                 tools:text="In progress" />
-
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/project_item_proj_id"
-            style="@style/Widget.Audiobook.Pill"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_xs"
-            android:text="1" />
-
-        <!-- Fixed-width trailing slot: the chevron (normal) and the selection check
-             share it so the chunk-count pill never shifts and the check can't overlap it. -->
+        <!-- Fixed-width trailing slot: chevron (normal) or the selection check -->
         <FrameLayout
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginStart="@dimen/space_xxs">
+            android:layout_width="40dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="@dimen/space_xxs">
 
             <ImageView
                 android:id="@+id/project_item_chevron"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
+                android:layout_gravity="center"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_chevron_right" />
+                android:src="@drawable/ic_chevron_right"
+                app:tint="?attr/colorOnSurfaceVariant" />
 
             <ImageView
                 android:id="@+id/project_item_check"
                 android:layout_width="24dp"
                 android:layout_height="24dp"
+                android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_check_circle"
                 android:visibility="gone"
                 app:tint="?attr/colorPrimary" />
-
         </FrameLayout>
 
     </LinearLayout>

@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.views;
 
+import android.content.res.ColorStateList;
 import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.util.Log;
@@ -25,6 +26,7 @@ import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterSettingsFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.CastColor;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.CharacterSettingsViewModelFactory;
@@ -269,6 +271,15 @@ public class CharacterSettingsFragment extends Fragment
     private void loadCharacters(List<StoryCharacter> storyCharacters)
     {
         lastLoadedCharacters = storyCharacters;
+        List<String> rosterNames = new ArrayList<>();
+        if (storyCharacters != null)
+        {
+            for (StoryCharacter c : storyCharacters)
+            {
+                rosterNames.add(c.getName());
+            }
+        }
+        CastColor.registerRoster(rosterNames);
         VoiceMode voiceMode = characterSettingsViewModel.getVoiceMode();
 
         // Build the spinner contents and bidirectional friendly<->voiceId maps for
@@ -324,6 +335,8 @@ public class CharacterSettingsFragment extends Fragment
             View itemView = getLayoutInflater().inflate(R.layout.character_settings_item, binding.characterSettingsLayout, false);
             final Spinner voicePicker = itemView.findViewById(R.id.characterSettingsVoice);
             TextView characterName = itemView.findViewById(R.id.characterSettingsName);
+            TextView characterAvatar = itemView.findViewById(R.id.characterSettingsAvatar);
+            TextView characterGender = itemView.findViewById(R.id.characterSettingsGender);
             Button playVoiceSampleButton = itemView.findViewById(R.id.playSampleVoiceBtn);
 
             // Attach all voices to the spinner
@@ -371,17 +384,23 @@ public class CharacterSettingsFragment extends Fragment
                 currentVoiceId = 0;
             }
             voicePicker.setSelection(currentVoiceId);
-            int chipBackground = R.drawable.chip_voice_general;
+            int genderLabel = R.string.characters_voice_general;
             String gender = storyCharacters.get(i).getGender();
             if("male".equals(gender))
             {
-                chipBackground = R.drawable.chip_voice_male;
+                genderLabel = R.string.characters_voice_male;
             }
             else if("female".equals(gender))
             {
-                chipBackground = R.drawable.chip_voice_female;
+                genderLabel = R.string.characters_voice_female;
             }
-            characterName.setBackgroundResource(chipBackground);
+            characterGender.setText(genderLabel);
+
+            // Cast colour: the same name-keyed colour the character wears everywhere
+            String castName = storyCharacters.get(i).getName();
+            characterAvatar.setText(CastColor.initials(castName));
+            characterAvatar.setTextColor(CastColor.onSolid(requireContext()));
+            characterAvatar.setBackgroundTintList(ColorStateList.valueOf(CastColor.solid(requireContext(), castName)));
 
             // Set up the text view
             characterName.setText(storyCharacters.get(i).getName());

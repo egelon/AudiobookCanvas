@@ -77,7 +77,7 @@ flowchart LR
 | JSON | `gson:2.10.1` |
 | **Document ingestion** | `org.jsoup:jsoup:1.17.2` (EPUB/HTML parsing), `com.tom-roush:pdfbox-android:2.0.27.0` (PDF text), `org.apache.commons:commons-text:1.12.0` (DOCX/text cleanup) |
 | **Tokenisation** | `com.knuddels:jtokkit:1.1.0` (GPT token counting for chunk sizing) |
-| UI | `material:1.9.0`, `appcompat:1.6.1`, `cardview:1.0.0`, `recyclerview:1.2.1`, `constraintlayout:2.1.4`, `preference:1.2.0`, `legacy-support-v4:1.0.0` |
+| UI | `material:1.14.0` (Material 3 Expressive themes for Views), `appcompat:1.6.1`, `cardview:1.0.0`, `recyclerview:1.2.1`, `constraintlayout:2.1.4`, `preference:1.2.0`, `legacy-support-v4:1.0.0` |
 | **Playback** | `androidx.media3:media3-exoplayer:1.5.1`, `media3-session:1.5.1` (background audiobook player — `PlaybackService`; playback only, the bake stays raw `MediaCodec`/`MediaMuxer`) |
 | Test | `junit:4.13.2`, `robolectric:4.11.1` (`testImplementation`), `androidx.test:core:1.5.0`, `androidx.arch.core:core-testing:2.2.0`, `androidx.test.ext:junit:1.1.5`, `espresso-core:3.5.1` |
 

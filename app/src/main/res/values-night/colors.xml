@@ -1,57 +1,110 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ============================================================
-         Audiobook Canvas — "Indigo" design system  (DARK)
-         Same token names as values/colors.xml.
+         Audiobook Canvas — "Bookcloth" design system  (DARK)
+         Same token names as values/colors.xml. Cloth colours and the
+         Fixed roles are not redefined: they're the same in both themes.
          ============================================================ -->
 
-    <!-- Material 3 dark scheme -->
-    <color name="md_primary">#BFC2FF</color>
-    <color name="md_on_primary">#1A1B8F</color>
-    <color name="md_primary_container">#3A3CB0</color>
-    <color name="md_on_primary_container">#E2E0FF</color>
+    <color name="md_primary">#95D4B7</color>
+    <color name="md_on_primary">#003827</color>
+    <color name="md_primary_container">#0C513B</color>
+    <color name="md_on_primary_container">#B0F0D2</color>
+    <color name="md_inverse_primary">#2B6952</color>
 
-    <color name="md_secondary">#C2C2EC</color>
-    <color name="md_on_secondary">#2B2D49</color>
-    <color name="md_secondary_container">#414360</color>
-    <color name="md_on_secondary_container">#E2E0F9</color>
+    <color name="md_secondary">#B6CBBF</color>
+    <color name="md_on_secondary">#22342C</color>
+    <color name="md_secondary_container">#384B42</color>
+    <color name="md_on_secondary_container">#D2E8DB</color>
 
-    <color name="md_tertiary">#80D5CD</color>
-    <color name="md_on_tertiary">#003734</color>
-    <color name="md_tertiary_container">#00504C</color>
-    <color name="md_on_tertiary_container">#9CF2EA</color>
+    <color name="md_tertiary">#F8BD49</color>
+    <color name="md_on_tertiary">#422D00</color>
+    <color name="md_tertiary_container">#5E4200</color>
+    <color name="md_on_tertiary_container">#FFDEA8</color>
 
     <color name="md_error">#FFB4AB</color>
     <color name="md_on_error">#690005</color>
     <color name="md_error_container">#93000A</color>
     <color name="md_on_error_container">#FFDAD6</color>
 
-    <color name="md_background">#0F1220</color>
-    <color name="md_on_background">#E8EAF2</color>
-    <color name="md_surface">#0F1220</color>
-    <color name="md_on_surface">#E8EAF2</color>
-    <color name="md_surface_variant">#45464F</color>
-    <color name="md_on_surface_variant">#C7C5D2</color>
+    <color name="md_background">#101412</color>
+    <color name="md_on_background">#DFE4DF</color>
+    <color name="md_surface">#101412</color>
+    <color name="md_on_surface">#DFE4DF</color>
+    <color name="md_surface_variant">#3F4943</color>
+    <color name="md_on_surface_variant">#BEC9C2</color>
+    <color name="md_surface_dim">#101412</color>
+    <color name="md_surface_bright">#363A37</color>
 
-    <color name="md_outline">#918F9C</color>
-    <color name="md_outline_variant">#45464F</color>
+    <color name="md_outline">#88938C</color>
+    <color name="md_outline_variant">#3F4943</color>
 
-    <!-- Tonal surface containers (dark) -->
-    <color name="md_surface_container_lowest">#090B16</color>
-    <color name="md_surface_container_low">#161928</color>
-    <color name="md_surface_container">#1A1E2E</color>
-    <color name="md_surface_container_high">#242838</color>
-    <color name="md_surface_container_highest">#2E3242</color>
+    <color name="md_surface_container_lowest">#0B0F0D</color>
+    <color name="md_surface_container_low">#181D1A</color>
+    <color name="md_surface_container">#1C211E</color>
+    <color name="md_surface_container_high">#262B28</color>
+    <color name="md_surface_container_highest">#313633</color>
 
-    <color name="md_inverse_surface">#E8EAF2</color>
-    <color name="md_inverse_on_surface">#2F303A</color>
+    <color name="book_card">@color/md_surface_container</color>
+
+    <color name="md_inverse_surface">#DFE4DF</color>
+    <color name="md_inverse_on_surface">#2D312F</color>
     <color name="md_scrim">#000000</color>
 
-    <!-- App status colors (slightly brighter for dark surfaces) -->
-    <color name="status_idle">#828499</color>
-    <color name="status_in_progress">#F2B44A</color>
-    <color name="status_processing">#8A8CFF</color>
-    <color name="status_review">#A78BFA</color>
-    <color name="status_done">#34C77B</color>
-    <color name="status_error">#FF6B66</color>
+    <!-- Cast colours (dark): light solids carry dark text -->
+    <color name="cast_0">#FFB4AB</color>
+    <color name="cast_1">#FFB783</color>
+    <color name="cast_2">#F0BF55</color>
+    <color name="cast_3">#C6CD66</color>
+    <color name="cast_4">#8FD795</color>
+    <color name="cast_5">#66D9C8</color>
+    <color name="cast_6">#6BD4F3</color>
+    <color name="cast_7">#A6C8FF</color>
+    <color name="cast_8">#CBBEFF</color>
+    <color name="cast_9">#F6AFF4</color>
+    <color name="on_cast">#101412</color>
+
+    <color name="cast_0_container">#7A2E27</color>
+    <color name="cast_1_container">#703700</color>
+    <color name="cast_2_container">#5C4300</color>
+    <color name="cast_3_container">#464A00</color>
+    <color name="cast_4_container">#035320</color>
+    <color name="cast_5_container">#005048</color>
+    <color name="cast_6_container">#004E5E</color>
+    <color name="cast_7_container">#074785</color>
+    <color name="cast_8_container">#493B85</color>
+    <color name="cast_9_container">#69306C</color>
+
+    <color name="cast_0_on_container">#FFDAD6</color>
+    <color name="cast_1_on_container">#FFDCC5</color>
+    <color name="cast_2_on_container">#FFDEA0</color>
+    <color name="cast_3_on_container">#E2EA7F</color>
+    <color name="cast_4_on_container">#AAF4AF</color>
+    <color name="cast_5_on_container">#84F6E4</color>
+    <color name="cast_6_on_container">#B1EBFF</color>
+    <color name="cast_7_on_container">#D5E3FF</color>
+    <color name="cast_8_on_container">#E6DEFF</color>
+    <color name="cast_9_on_container">#FFD6FB</color>
+
+    <!-- Pipeline status (dark) -->
+    <color name="status_idle">#B2BBB4</color>
+    <color name="status_in_progress">#66D9C8</color>
+    <color name="status_processing">#7BBEFF</color>
+    <color name="status_review">#E4B13B</color>
+    <color name="status_done">#7ACA84</color>
+    <color name="status_error">#FFB4AB</color>
+
+    <color name="status_idle_container">#353D38</color>
+    <color name="status_in_progress_container">#005048</color>
+    <color name="status_processing_container">#003E66</color>
+    <color name="status_review_container">#4E3800</color>
+    <color name="status_done_container">#004619</color>
+    <color name="status_error_container">#93000A</color>
+
+    <color name="status_idle_on_container">#DBE5DE</color>
+    <color name="status_in_progress_on_container">#84F6E4</color>
+    <color name="status_processing_on_container">#CFE5FF</color>
+    <color name="status_review_on_container">#FFDEA0</color>
+    <color name="status_done_on_container">#A3F5AA</color>
+    <color name="status_error_on_container">#FFDAD6</color>
 </resources>

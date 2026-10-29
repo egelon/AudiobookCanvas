@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speaker picker pill; the fill is tinted per character (CastColor.container) in code.
+     The chevron follows the text colour via its own tint set in code. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/white" />
+            <corners android:radius="100dp" />
+        </shape>
+    </item>
+    <item
+        android:width="18dp"
+        android:height="18dp"
+        android:drawable="@drawable/ic_chevron_down"
+        android:end="12dp"
+        android:gravity="center_vertical|end" />
+</layer-list>

@@ -1,86 +1,101 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A scene row. State re-tints the row in place (SceneAdapter): the card ground
+     and the status pill change, the grid never shifts. -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="@dimen/screen_margin"
+    android:layout_marginStart="@dimen/list_item_margin_h"
     android:layout_marginTop="@dimen/list_item_spacing"
-    android:layout_marginEnd="@dimen/screen_margin"
+    android:layout_marginEnd="@dimen/list_item_margin_h"
     android:clickable="true"
     android:focusable="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/space_sm"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/space_md"
         android:paddingTop="@dimen/space_md"
         android:paddingEnd="@dimen/space_md"
         android:paddingBottom="@dimen/space_md">
 
-        <ImageView
-            android:id="@+id/scene_status_telltale"
-            android:layout_width="5dp"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:src="@drawable/text_block_status_telltale" />
-
+        <!-- Scene number (title weight) + status pill on the trailing edge -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_md"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- Kept for ViewBinding/adapter compatibility; the pill's dot carries the ink now -->
+            <ImageView
+                android:id="@+id/scene_status_telltale"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:contentDescription="@null"
+                android:src="@drawable/status_dot"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/scene_number"
-                style="@style/Widget.Audiobook.Pill"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium"
                 tools:text="Scene 12" />
 
             <TextView
-                android:id="@+id/scene_description"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                android:ellipsize="end"
-                android:maxLines="3"
-                android:textAppearance="@style/TextAppearance.Audiobook.Body"
-                tools:text="Jorum and the stable lad argue over the newborn foal while a storm builds outside the keep." />
-
-            <TextView
-                android:id="@+id/scene_atmosphere"
+                android:id="@+id/scene_status_pill"
+                style="@style/Widget.Audiobook.Pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
-                tools:text="calm · tender" />
-
-            <TextView
-                android:id="@+id/scene_pov"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
-                android:visibility="gone"
-                tools:text="POV: Elena"
-                tools:visibility="visible" />
-
-            <!-- Determinate audio-generation progress for this scene (synthesis fills
-                 the first half, the bake the second). Visible only while its job runs. -->
-            <com.google.android.material.progressindicator.LinearProgressIndicator
-                android:id="@+id/scene_generating_progress"
-                style="@style/Widget.Audiobook.LinearProgress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                android:max="100"
-                android:visibility="gone"
-                tools:progress="42"
-                tools:visibility="visible" />
-
+                android:layout_marginStart="@dimen/space_xs"
+                android:drawablePadding="6dp"
+                app:drawableStartCompat="@drawable/status_dot_small"
+                tools:text="Needs review" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/scene_description"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:ellipsize="end"
+            android:maxLines="3"
+            android:textAppearance="@style/TextAppearance.Audiobook.Body"
+            tools:text="Jorum and the stable lad argue over the newborn foal while a storm builds outside the keep." />
+
+        <TextView
+            android:id="@+id/scene_atmosphere"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+            tools:text="calm · tender" />
+
+        <TextView
+            android:id="@+id/scene_pov"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+            android:visibility="gone"
+            tools:text="POV: Elena"
+            tools:visibility="visible" />
+
+        <!-- Determinate audio-generation progress for this scene (synthesis fills
+             the first half, the bake the second). Visible only while its job runs. -->
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/scene_generating_progress"
+            style="@style/Widget.Audiobook.LinearProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:max="100"
+            android:visibility="gone"
+            tools:progress="42"
+            tools:visibility="visible" />
 
     </LinearLayout>
 

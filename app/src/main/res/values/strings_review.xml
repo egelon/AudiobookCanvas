@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bookcloth restyle: strings for the review screens (scene list, character lines).
+     Kept separate from strings.xml deliberately. -->
+<resources>
+    <string name="review_scene_status_extracting">Analysing</string>
+    <string name="review_scene_status_needs_review">Needs review</string>
+    <string name="review_scene_status_reviewed">Reviewed</string>
+    <string name="review_scene_status_generating">Generating audio</string>
+</resources>

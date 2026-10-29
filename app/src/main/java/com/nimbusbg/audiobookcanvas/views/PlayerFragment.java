@@ -32,6 +32,7 @@ import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.FragmentPlayerBinding;
 import com.nimbusbg.audiobookcanvas.services.PlaybackService;
+import com.nimbusbg.audiobookcanvas.util.BookCloth;
 import com.nimbusbg.audiobookcanvas.util.PlaybackPositionStore;
 import com.nimbusbg.audiobookcanvas.util.PlaybackQueue;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.PlayerViewModelFactory;
@@ -162,8 +163,15 @@ public class PlayerFragment extends Fragment
                 metadata = projectWithMetadata;
                 if (metadata != null && binding != null)
                 {
-                    binding.bookTitle.setText(metadata.audiobookData.getBookTitle());
+                    String title = metadata.audiobookData.getBookTitle();
+                    if (title == null || title.trim().isEmpty())
+                    {
+                        title = metadata.project.getProjectName();
+                    }
+                    binding.bookTitle.setText(title);
                     binding.bookAuthor.setText(metadata.audiobookData.getAuthor());
+                    binding.playerCover.setCardBackgroundColor(BookCloth.forProject(requireContext(), projectId));
+                    binding.playerMonogram.setText(BookCloth.monogram(title));
                 }
                 maybeSubmitQueue();
             }

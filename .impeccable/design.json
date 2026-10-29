@@ -1,0 +1,895 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-29T00:00:00Z",
+  "title": "Design System: Audiobook Canvas",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Bottle-Green Buckram",
+        "canonical": "#2B6952",
+        "dark": "#95D4B7",
+        "tonalRamp": [
+          "#002115",
+          "#003827",
+          "#0C513B",
+          "#2B6952",
+          "#95D4B7",
+          "#B0F0D2"
+        ]
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "On Buckram",
+        "canonical": "#FFFFFF",
+        "dark": "#003827",
+        "tonalRamp": [
+          "#002115",
+          "#003827",
+          "#0C513B",
+          "#2B6952",
+          "#95D4B7",
+          "#B0F0D2"
+        ]
+      },
+      "primary-container": {
+        "role": "primary",
+        "displayName": "Pale Jade Container",
+        "canonical": "#B0F0D2",
+        "dark": "#0C513B",
+        "tonalRamp": [
+          "#002115",
+          "#003827",
+          "#0C513B",
+          "#2B6952",
+          "#95D4B7",
+          "#B0F0D2"
+        ]
+      },
+      "on-primary-container": {
+        "role": "primary",
+        "displayName": "On Pale Jade",
+        "canonical": "#0C513B",
+        "dark": "#B0F0D2",
+        "tonalRamp": [
+          "#002115",
+          "#003827",
+          "#0C513B",
+          "#2B6952",
+          "#95D4B7",
+          "#B0F0D2"
+        ]
+      },
+      "secondary-container": {
+        "role": "secondary",
+        "displayName": "Quiet Cloth",
+        "canonical": "#D2E8DB",
+        "dark": "#384B42",
+        "tonalRamp": [
+          "#0D1F17",
+          "#22342C",
+          "#384B42",
+          "#4F6359",
+          "#B6CBBF",
+          "#D2E8DB"
+        ]
+      },
+      "on-secondary-container": {
+        "role": "secondary",
+        "displayName": "On Quiet Cloth",
+        "canonical": "#384B42",
+        "dark": "#D2E8DB",
+        "tonalRamp": [
+          "#0D1F17",
+          "#22342C",
+          "#384B42",
+          "#4F6359",
+          "#B6CBBF",
+          "#D2E8DB"
+        ]
+      },
+      "tertiary": {
+        "role": "tertiary",
+        "displayName": "Gilt Foil",
+        "canonical": "#7C5800",
+        "dark": "#F8BD49",
+        "tonalRamp": [
+          "#271900",
+          "#422D00",
+          "#5E4200",
+          "#7C5800",
+          "#F8BD49",
+          "#FFDEA8"
+        ]
+      },
+      "tertiary-fixed-dim": {
+        "role": "tertiary",
+        "displayName": "Gilt Foil (fixed)",
+        "canonical": "#F8BD49",
+        "dark": "#F8BD49",
+        "tonalRamp": [
+          "#271900",
+          "#422D00",
+          "#5E4200",
+          "#7C5800",
+          "#F8BD49",
+          "#FFDEA8"
+        ]
+      },
+      "on-tertiary-fixed": {
+        "role": "tertiary",
+        "displayName": "On Gilt",
+        "canonical": "#271900",
+        "dark": "#271900",
+        "tonalRamp": [
+          "#271900",
+          "#422D00",
+          "#5E4200",
+          "#7C5800",
+          "#F8BD49",
+          "#FFDEA8"
+        ]
+      },
+      "tertiary-container": {
+        "role": "tertiary",
+        "displayName": "Gilt Container",
+        "canonical": "#FFDEA8",
+        "dark": "#5E4200",
+        "tonalRamp": [
+          "#271900",
+          "#422D00",
+          "#5E4200",
+          "#7C5800",
+          "#F8BD49",
+          "#FFDEA8"
+        ]
+      },
+      "error": {
+        "role": "error",
+        "displayName": "Error",
+        "canonical": "#BA1A1A",
+        "dark": "#FFB4AB"
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Cool Grey-Green Ground",
+        "canonical": "#F7FAF6",
+        "dark": "#101412",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "on-surface": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#181D1A",
+        "dark": "#DFE4DF",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "on-surface-variant": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#3F4943",
+        "dark": "#BEC9C2",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "surface-container-lowest": {
+        "role": "neutral",
+        "displayName": "Surface Container Lowest",
+        "canonical": "#FFFFFF",
+        "dark": "#0B0F0D",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "surface-container-low": {
+        "role": "neutral",
+        "displayName": "Surface Container Low",
+        "canonical": "#F1F5F0",
+        "dark": "#181D1A",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "surface-container": {
+        "role": "neutral",
+        "displayName": "Surface Container",
+        "canonical": "#EBEFEA",
+        "dark": "#1C211E",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "surface-container-high": {
+        "role": "neutral",
+        "displayName": "Surface Container High",
+        "canonical": "#E5E9E5",
+        "dark": "#262B28",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "surface-container-highest": {
+        "role": "neutral",
+        "displayName": "Surface Container Highest",
+        "canonical": "#DFE4DF",
+        "dark": "#313633",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "outline": {
+        "role": "neutral",
+        "displayName": "Outline",
+        "canonical": "#6F7A73",
+        "dark": "#88938C",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "outline-variant": {
+        "role": "neutral",
+        "displayName": "Outline Variant",
+        "canonical": "#BEC9C2",
+        "dark": "#3F4943",
+        "tonalRamp": [
+          "#101412",
+          "#181D1A",
+          "#2D312F",
+          "#3F4943",
+          "#6F7A73",
+          "#BEC9C2",
+          "#DFE4DF",
+          "#EBEFEA",
+          "#F1F5F0",
+          "#F7FAF6"
+        ]
+      },
+      "cloth-green": {
+        "role": "cloth",
+        "displayName": "Cloth Green",
+        "canonical": "#205D46",
+        "dark": "#205D46",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-oxblood": {
+        "role": "cloth",
+        "displayName": "Cloth Oxblood",
+        "canonical": "#90323C",
+        "dark": "#90323C",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-navy": {
+        "role": "cloth",
+        "displayName": "Cloth Navy",
+        "canonical": "#325385",
+        "dark": "#325385",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-ochre": {
+        "role": "cloth",
+        "displayName": "Cloth Ochre",
+        "canonical": "#714B00",
+        "dark": "#714B00",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-plum": {
+        "role": "cloth",
+        "displayName": "Cloth Plum",
+        "canonical": "#694479",
+        "dark": "#694479",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-teal": {
+        "role": "cloth",
+        "displayName": "Cloth Teal",
+        "canonical": "#015C63",
+        "dark": "#015C63",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-rust": {
+        "role": "cloth",
+        "displayName": "Cloth Rust",
+        "canonical": "#8A3A13",
+        "dark": "#8A3A13",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-slate": {
+        "role": "cloth",
+        "displayName": "Cloth Slate",
+        "canonical": "#49545F",
+        "dark": "#49545F",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-gilt": {
+        "role": "cloth",
+        "displayName": "Gilt",
+        "canonical": "#FFDEA8",
+        "dark": "#FFDEA8",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cloth-gilt-muted": {
+        "role": "cloth",
+        "displayName": "Muted Gilt",
+        "canonical": "#D9C9A6",
+        "dark": "#D9C9A6",
+        "note": "Identical in light and dark (The Physical Cloth Rule)."
+      },
+      "cast-0": {
+        "role": "cast",
+        "displayName": "Cast 0",
+        "canonical": "#98453C",
+        "dark": "#FFB4AB",
+        "container": "#FFDAD6",
+        "onContainer": "#3F0303",
+        "darkContainer": "#7A2E27",
+        "darkOnContainer": "#FFDAD6",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#3F0303",
+          "#7A2E27",
+          "#98453C",
+          "#FFB4AB",
+          "#FFDAD6"
+        ]
+      },
+      "cast-1": {
+        "role": "cast",
+        "displayName": "Cast 1",
+        "canonical": "#914C0D",
+        "dark": "#FFB783",
+        "container": "#FFDCC5",
+        "onContainer": "#301400",
+        "darkContainer": "#703700",
+        "darkOnContainer": "#FFDCC5",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#301400",
+          "#703700",
+          "#914C0D",
+          "#FFB783",
+          "#FFDCC5"
+        ]
+      },
+      "cast-2": {
+        "role": "cast",
+        "displayName": "Cast 2",
+        "canonical": "#795900",
+        "dark": "#F0BF55",
+        "container": "#FFDEA0",
+        "onContainer": "#261900",
+        "darkContainer": "#5C4300",
+        "darkOnContainer": "#FFDEA0",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#261900",
+          "#5C4300",
+          "#795900",
+          "#F0BF55",
+          "#FFDEA0"
+        ]
+      },
+      "cast-3": {
+        "role": "cast",
+        "displayName": "Cast 3",
+        "canonical": "#5D6300",
+        "dark": "#C6CD66",
+        "container": "#E2EA7F",
+        "onContainer": "#1B1D00",
+        "darkContainer": "#464A00",
+        "darkOnContainer": "#E2EA7F",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#1B1D00",
+          "#464A00",
+          "#5D6300",
+          "#C6CD66",
+          "#E2EA7F"
+        ]
+      },
+      "cast-4": {
+        "role": "cast",
+        "displayName": "Cast 4",
+        "canonical": "#266B35",
+        "dark": "#8FD795",
+        "container": "#AAF4AF",
+        "onContainer": "#002108",
+        "darkContainer": "#035320",
+        "darkOnContainer": "#AAF4AF",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#002108",
+          "#035320",
+          "#266B35",
+          "#8FD795",
+          "#AAF4AF"
+        ]
+      },
+      "cast-5": {
+        "role": "cast",
+        "displayName": "Cast 5",
+        "canonical": "#006A60",
+        "dark": "#66D9C8",
+        "container": "#84F6E4",
+        "onContainer": "#00201C",
+        "darkContainer": "#005048",
+        "darkOnContainer": "#84F6E4",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#00201C",
+          "#005048",
+          "#006A60",
+          "#66D9C8",
+          "#84F6E4"
+        ]
+      },
+      "cast-6": {
+        "role": "cast",
+        "displayName": "Cast 6",
+        "canonical": "#00677C",
+        "dark": "#6BD4F3",
+        "container": "#B1EBFF",
+        "onContainer": "#001F27",
+        "darkContainer": "#004E5E",
+        "darkOnContainer": "#B1EBFF",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#001F27",
+          "#004E5E",
+          "#00677C",
+          "#6BD4F3",
+          "#B1EBFF"
+        ]
+      },
+      "cast-7": {
+        "role": "cast",
+        "displayName": "Cast 7",
+        "canonical": "#2D5F9E",
+        "dark": "#A6C8FF",
+        "container": "#D5E3FF",
+        "onContainer": "#001C3B",
+        "darkContainer": "#074785",
+        "darkOnContainer": "#D5E3FF",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#001C3B",
+          "#074785",
+          "#2D5F9E",
+          "#A6C8FF",
+          "#D5E3FF"
+        ]
+      },
+      "cast-8": {
+        "role": "cast",
+        "displayName": "Cast 8",
+        "canonical": "#62539E",
+        "dark": "#CBBEFF",
+        "container": "#E6DEFF",
+        "onContainer": "#1D0857",
+        "darkContainer": "#493B85",
+        "darkOnContainer": "#E6DEFF",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#1D0857",
+          "#493B85",
+          "#62539E",
+          "#CBBEFF",
+          "#E6DEFF"
+        ]
+      },
+      "cast-9": {
+        "role": "cast",
+        "displayName": "Cast 9",
+        "canonical": "#834886",
+        "dark": "#F6AFF4",
+        "container": "#FFD6FB",
+        "onContainer": "#36003D",
+        "darkContainer": "#69306C",
+        "darkOnContainer": "#FFD6FB",
+        "onSolid": "#FFFFFF",
+        "darkOnSolid": "#101412",
+        "tonalRamp": [
+          "#36003D",
+          "#69306C",
+          "#834886",
+          "#F6AFF4",
+          "#FFD6FB"
+        ]
+      },
+      "status-idle": {
+        "role": "status",
+        "displayName": "Status Idle",
+        "canonical": "#636D67",
+        "dark": "#B2BBB4",
+        "container": "#E1EBE3",
+        "onContainer": "#353D38",
+        "darkContainer": "#353D38",
+        "darkOnContainer": "#DBE5DE"
+      },
+      "status-in-progress": {
+        "role": "status",
+        "displayName": "Status In Progress",
+        "canonical": "#006A60",
+        "dark": "#66D9C8",
+        "container": "#C9F2EA",
+        "onContainer": "#00443C",
+        "darkContainer": "#005048",
+        "darkOnContainer": "#84F6E4"
+      },
+      "status-processing": {
+        "role": "status",
+        "displayName": "Status Processing",
+        "canonical": "#0F6FAF",
+        "dark": "#7BBEFF",
+        "container": "#D9EAFF",
+        "onContainer": "#003E66",
+        "darkContainer": "#003E66",
+        "darkOnContainer": "#CFE5FF"
+      },
+      "status-review": {
+        "role": "status",
+        "displayName": "Status Review",
+        "canonical": "#896500",
+        "dark": "#E4B13B",
+        "container": "#FFE5B6",
+        "onContainer": "#4E3800",
+        "darkContainer": "#4E3800",
+        "darkOnContainer": "#FFDEA0"
+      },
+      "status-done": {
+        "role": "status",
+        "displayName": "Status Done",
+        "canonical": "#2A793C",
+        "dark": "#7ACA84",
+        "container": "#C8F5CC",
+        "onContainer": "#004619",
+        "darkContainer": "#004619",
+        "darkOnContainer": "#A3F5AA"
+      },
+      "status-error": {
+        "role": "status",
+        "displayName": "Status Error",
+        "canonical": "#BA1A1A",
+        "dark": "#FFB4AB",
+        "container": "#FFDAD6",
+        "onContainer": "#771411",
+        "darkContainer": "#93000A",
+        "darkOnContainer": "#FFDAD6"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Shelf title only, under a blank top bar."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Screen-level headings."
+      },
+      "cloth-title": {
+        "displayName": "Cloth Title",
+        "purpose": "Gilt book title on a cloth header or player cover."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Toolbar, empty-state and scene-description headings."
+      },
+      "book-title": {
+        "displayName": "Book Title",
+        "purpose": "Book titles on shelf cards, two lines max."
+      },
+      "title-medium": {
+        "displayName": "Title Medium",
+        "purpose": "Scene numbers and row titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Book text and values; review lines open to x1.3 leading."
+      },
+      "body-muted": {
+        "displayName": "Body Muted",
+        "purpose": "Meta lines, shelf summary, info-row labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Buttons, chips, pills (12sp in pills)."
+      },
+      "section-label": {
+        "displayName": "Section Label",
+        "purpose": "Heading over a group of controls on a form screen; sentence case, primary."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Scene atmosphere and POV notes."
+      }
+    },
+    "shadows": [
+      {
+        "name": "none",
+        "value": "none",
+        "purpose": "Cards, cloth headers and toolbar: 0dp elevation; depth is the surface-container ladder."
+      },
+      {
+        "name": "fab-resting",
+        "value": "Material 3 Expressive FAB default resting elevation (platform-rendered)",
+        "purpose": "FAB and extended FAB only."
+      },
+      {
+        "name": "dialog-dim",
+        "value": "backgroundDimAmount 0.4",
+        "purpose": "Behind dialogs."
+      }
+    ],
+    "motion": [
+      {
+        "name": "expressive-press-morph",
+        "value": "MDC 1.14 Expressive button default",
+        "purpose": "Pill buttons square up on press."
+      },
+      {
+        "name": "wavy-progress",
+        "value": "Widget.Material3Expressive.CircularProgressIndicator.Wavy, 56dp, indeterminate",
+        "purpose": "Waiting on the AI and other long work."
+      },
+      {
+        "name": "app-bar-lift",
+        "value": "liftOnScroll",
+        "purpose": "App bar tone lifts when content scrolls under it."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "0dp",
+        "note": "single column, 16dp gutter"
+      },
+      {
+        "name": "medium",
+        "value": "600dp (values-w600dp)",
+        "note": "2-column card grid, 24dp gutter, speaker picker 160dp"
+      },
+      {
+        "name": "expanded",
+        "value": "840dp (values-w840dp)",
+        "note": "two-pane, 340dp supporting pane"
+      },
+      {
+        "name": "content-max-width",
+        "value": "640dp"
+      },
+      {
+        "name": "two-column-max-width",
+        "value": "1040dp"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Filled pill, 52dp tall; primary action on form screens.",
+      "html": "<button class=\"ds-btn-primary\">Start processing</button>",
+      "css": ".ds-btn-primary{font-family:Roboto,sans-serif;background:#2B6952;color:#FFFFFF;min-height:52px;padding:0 24px;border:none;border-radius:999px;font-size:14px;font-weight:600;transition:border-radius .2s,background .2s;cursor:pointer}.ds-btn-primary:hover{background:#245C47}.ds-btn-primary:active{border-radius:16px}.ds-btn-primary:focus-visible{outline:3px solid #95D4B7;outline-offset:2px}"
+    },
+    {
+      "name": "Tonal Button",
+      "kind": "button",
+      "refersTo": "button-tonal",
+      "description": "Secondary-container pill for supporting actions.",
+      "html": "<button class=\"ds-btn-tonal\">Preview voice</button>",
+      "css": ".ds-btn-tonal{font-family:Roboto,sans-serif;background:#D2E8DB;color:#384B42;min-height:52px;padding:0 24px;border:none;border-radius:999px;font-size:14px;font-weight:600;transition:border-radius .2s,background .2s;cursor:pointer}.ds-btn-tonal:hover{background:#C6DCCF}.ds-btn-tonal:active{border-radius:16px}.ds-btn-tonal:focus-visible{outline:3px solid #2B6952;outline-offset:2px}"
+    },
+    {
+      "name": "Gilt Extended FAB",
+      "kind": "button",
+      "refersTo": "fab-gilt",
+      "description": "The single warm accent on the shelf: Import book.",
+      "html": "<button class=\"ds-fab-gilt\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.5V9h5.5L13 3.5z\"/></svg>Import book</button>",
+      "css": ".ds-fab-gilt{font-family:Roboto,sans-serif;display:inline-flex;align-items:center;gap:12px;background:#F8BD49;color:#271900;height:56px;padding:0 20px;border:none;border-radius:16px;font-size:14px;font-weight:600;box-shadow:0 3px 6px rgba(0,0,0,.18);cursor:pointer;transition:box-shadow .2s}.ds-fab-gilt:hover{box-shadow:0 6px 12px rgba(0,0,0,.22)}.ds-fab-gilt:focus-visible{outline:3px solid #2B6952;outline-offset:2px}"
+    },
+    {
+      "name": "Book Card",
+      "kind": "card",
+      "refersTo": "card-book",
+      "description": "A shelf volume: cloth spine with gilt monogram and rules, title, meta, status pill, chevron. Spine side 10dp, fore edge 28dp.",
+      "html": "<a class=\"ds-book\" href=\"#\"><span class=\"ds-book-spine\"><b>P</b><i></i><i></i></span><span class=\"ds-book-body\"><strong>Pride and Prejudice</strong><small>Jane Austen · English</small><em class=\"ds-book-pill\">In progress</em></span><svg class=\"ds-book-chev\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M10 6 8.6 7.4 13.2 12l-4.6 4.6L10 18l6-6z\"/></svg></a>",
+      "css": ".ds-book{font-family:Roboto,sans-serif;display:flex;align-items:stretch;min-height:112px;max-width:420px;background:#FFFFFF;border-radius:10px 28px 28px 10px;overflow:hidden;text-decoration:none;color:#181D1A;transition:background .2s}.ds-book:hover{background:#F1F5F0}.ds-book:focus-visible{outline:3px solid #2B6952;outline-offset:2px}.ds-book-spine{width:56px;background:#90323C;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.ds-book-spine b{color:#FFDEA8;font-size:24px;font-weight:800;margin-bottom:3px}.ds-book-spine i{display:block;width:18px;height:2px;background:#D9C9A6}.ds-book-body{flex:1;display:flex;flex-direction:column;padding:16px 8px 16px 16px}.ds-book-body strong{font-size:19px;font-weight:700;letter-spacing:-.005em}.ds-book-body small{font-size:14px;color:#3F4943;margin-top:2px}.ds-book-pill{align-self:flex-start;margin-top:12px;font-style:normal;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#C9F2EA;color:#00443C}.ds-book-pill::before{content:\"\";display:inline-block;width:8px;height:8px;border-radius:50%;background:#006A60;margin-right:6px}.ds-book-chev{align-self:center;margin:0 12px 0 4px;color:#3F4943}"
+    },
+    {
+      "name": "Cloth Header",
+      "kind": "custom",
+      "refersTo": "cloth-header",
+      "description": "The book bound in its own cloth: setup header and player cover.",
+      "html": "<div class=\"ds-cloth\"><div class=\"ds-cloth-mono\"><b>P</b><i></i><i></i></div><div><strong>Pride and Prejudice</strong><small>Jane Austen · English</small></div></div>",
+      "css": ".ds-cloth{font-family:Roboto,sans-serif;display:flex;align-items:center;gap:24px;padding:24px;background:#205D46;border-radius:32px;max-width:520px}.ds-cloth-mono{display:flex;flex-direction:column;align-items:center;gap:3px}.ds-cloth-mono b{color:#FFDEA8;font-size:44px;font-weight:800;line-height:1}.ds-cloth-mono i{display:block;width:28px;height:2px;background:#D9C9A6}.ds-cloth strong{display:block;color:#FFDEA8;font-size:26px;font-weight:800;letter-spacing:-.01em;line-height:1.05}.ds-cloth small{display:block;color:#D9C9A6;font-size:14px;margin-top:4px}"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "Pipeline state: ink dot, container fill, on-container text; re-tints in place.",
+      "html": "<span class=\"ds-pill ds-pill-review\">Needs review</span> <span class=\"ds-pill ds-pill-processing\">Extracting</span> <span class=\"ds-pill ds-pill-done\">Reviewed</span>",
+      "css": ".ds-pill{font-family:Roboto,sans-serif;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;transition:background .2s,color .2s}.ds-pill::before{content:\"\";width:8px;height:8px;border-radius:50%}.ds-pill-review{background:#FFE5B6;color:#4E3800}.ds-pill-review::before{background:#896500}.ds-pill-processing{background:#D9EAFF;color:#003E66}.ds-pill-processing::before{background:#0F6FAF}.ds-pill-done{background:#C8F5CC;color:#004619}.ds-pill-done::before{background:#2A793C}"
+    },
+    {
+      "name": "Cast Speaker Row",
+      "kind": "custom",
+      "refersTo": "cast-avatar",
+      "description": "Review line header: cast avatar plus speaker picker in the character's cast colour.",
+      "html": "<div class=\"ds-cast\"><span class=\"ds-cast-avatar\">EB</span><button class=\"ds-cast-picker\">Elizabeth Bennet<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z\"/></svg></button></div>",
+      "css": ".ds-cast{font-family:Roboto,sans-serif;display:flex;align-items:center;gap:12px}.ds-cast-avatar{width:36px;height:36px;border-radius:50%;background:#2D5F9E;color:#FFFFFF;display:grid;place-items:center;font-size:13px;font-weight:800}.ds-cast-picker{font-family:Roboto,sans-serif;display:inline-flex;align-items:center;justify-content:space-between;gap:8px;min-width:124px;min-height:48px;padding:0 12px 0 16px;border:none;border-radius:999px;background:#D5E3FF;color:#001C3B;font-size:14px;font-weight:600;cursor:pointer}.ds-cast-picker:hover{background:#C6D8FA}.ds-cast-picker:focus-visible{outline:3px solid #2D5F9E;outline-offset:2px}"
+    },
+    {
+      "name": "Outlined Text Field",
+      "kind": "input",
+      "refersTo": "text-field",
+      "description": "M3 outlined box, 16dp corners; stroke and hint turn primary on focus.",
+      "html": "<label class=\"ds-field\"><span>Book name</span><input value=\"Pride and Prejudice\"></label>",
+      "css": ".ds-field{font-family:Roboto,sans-serif;position:relative;display:block;max-width:360px}.ds-field span{position:absolute;top:-8px;left:12px;padding:0 4px;background:#F7FAF6;color:#3F4943;font-size:12px}.ds-field input{width:100%;height:56px;padding:0 16px;border:1px solid #6F7A73;border-radius:16px;background:transparent;color:#181D1A;font-size:16px;outline:none;transition:border-color .15s}.ds-field input:hover{border-color:#181D1A}.ds-field input:focus-visible{border:2px solid #2B6952}.ds-field:focus-within span{color:#2B6952}"
+    },
+    {
+      "name": "Section Card",
+      "kind": "card",
+      "refersTo": "card-section",
+      "description": "Grouped form content under a section label, one tone step up.",
+      "html": "<div class=\"ds-sec\"><h3>Progress</h3><div class=\"ds-sec-card\"><p><span>Source file</span><b>book.txt</b></p><p><span>Scenes with audio</span><b>4 / 17</b></p></div></div>",
+      "css": ".ds-sec{font-family:Roboto,sans-serif;max-width:420px}.ds-sec h3{margin:0 0 8px;color:#2B6952;font-size:14px;font-weight:700;letter-spacing:.01em}.ds-sec-card{background:#EBEFEA;border-radius:24px;padding:8px 16px}.ds-sec-card p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:10px 0}.ds-sec-card span{color:#3F4943;font-size:14px}.ds-sec-card b{font-weight:400;color:#181D1A;font-size:16px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Bookcloth",
+    "overview": "The app is a library shelf of buckram-bound volumes. Every project gets one of eight dark cloth colours, picked from its project id, and keeps it on the shelf card's spine, on its setup screen's header, and on the player cover. Gilt lettering sits on every cloth. Every character in a book also gets a cast colour from a ten-hue harmonised palette, and that colour follows the character's lines through review. The narrator stays neutral. The ground under all of it is a cool grey-green in light mode and a deep green-black in dark mode, never cream.\n\nControls are standard Material 3 Expressive (MDC 1.14): pill buttons, wavy progress, and outlined text fields. The world supplies the palette, the heavy-weight type contrast, the generous corners, and two signature moves: the cloth spine and cloth header, and the cast colour. Density is comfortable and phone-first. Hierarchy comes from type-scale contrast and surface tone, not from shadow. Pipeline state shows as tinted pills that re-colour a row in place without moving it.\n\nLight and dark share every token name. Only the scheme roles, cast colours and status colours change between themes. The cloths, gilt and Material Fixed roles are the same in both, because a spine is a physical object.",
+    "keyCharacteristics": [
+      "Bottle-green buckram primary, gilt tertiary, cool grey-green neutrals.",
+      "Eight cloth colours, one per project, the same in light and dark.",
+      "Ten cast colours, one per character, each with solid, container and on-container steps.",
+      "A status vocabulary in six colours (idle, in progress, processing, review, done, error), each with an ink, a container and an on-container.",
+      "Flat, tone-stepped surfaces with 0dp card elevation.",
+      "Expressive corners: 24dp cards, 32dp cloth header, pill buttons and pills.",
+      "Heavy headline weights (800 and 700) over regular body text."
+    ],
+    "rules": [
+      {
+        "name": "The Physical Cloth Rule",
+        "body": "Cloth colours, gilt and the Fixed roles never change between light and dark. Only the scheme, cast and status roles flip.",
+        "section": "colors"
+      },
+      {
+        "name": "The Single Gilt Rule",
+        "body": "Each screen has at most one gilt-filled control: the import FAB on the shelf, or the play button in the player. Dialogs stay gilt-free.",
+        "section": "colors"
+      },
+      {
+        "name": "The Never-Cream Rule",
+        "body": "Neutrals are cool grey-green (chroma 5 to 9). Warmth comes only from gilt and cloth.",
+        "section": "colors"
+      },
+      {
+        "name": "The Cast-Follows-Character Rule",
+        "body": "A character wears the same cast colour on every surface that shows them, and the narrator stays neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sentence-Case Rule",
+        "body": "No all-caps anywhere. Section labels and captions explicitly turn off `textAllCaps`.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tone-Not-Shadow Rule",
+        "body": "Separate a surface from its ground by moving it along the surface-container ladder. Never add card elevation or strokes.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** give every project its cloth from `BookCloth.forProject` and use the same cloth on the shelf spine, the setup header and the player cover.",
+      "**Do** give every character its colour from `CastColor`. Register the roster first so the first ten names get distinct slots.",
+      "**Do** show pipeline state with the six-colour status vocabulary: ink dot, container fill and on-container text.",
+      "**Do** separate surfaces with surface-container tone steps at 0dp elevation.",
+      "**Do** keep gilt to one filled control per screen.",
+      "**Do** resolve every colour through a named token that has a night counterpart (or a fixed cloth or gilt value)."
+    ],
+    "donts": [
+      "**Don't** put cream or warm-tinted neutrals on the ground. Neutrals stay cool grey-green.",
+      "**Don't** invert or re-tone cloth colours, gilt or Fixed roles in dark mode.",
+      "**Don't** apply dynamic wallpaper colour. The cloth, cast and status palettes are tuned against these exact roles.",
+      "**Don't** add card elevation or strokes to create depth.",
+      "**Don't** colour narrator lines with a cast colour.",
+      "**Don't** shift layout to show a state change. Re-tint in place."
+    ]
+  }
+}

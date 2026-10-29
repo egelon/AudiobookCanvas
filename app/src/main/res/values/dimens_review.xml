@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bookcloth restyle: dimensions for the review screens -->
+<resources>
+    <!-- Cast avatar beside a line's speaker picker -->
+    <dimen name="review_avatar_size">36dp</dimen>
+</resources>

@@ -22,7 +22,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.preference.PreferenceManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.color.MaterialColors;
@@ -139,7 +139,8 @@ public class ProjectListFragment extends Fragment
             binding.projectsRecyclerView.setVisibility(View.VISIBLE);
     
             RecyclerView projectRecyclerView = binding.projectsRecyclerView;
-            projectRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
+            // One column on phones, a card grid on unfolded foldables / tablets (res/values-w*/integers.xml)
+            projectRecyclerView.setLayoutManager(new GridLayoutManager(getActivity(), getResources().getInteger(R.integer.list_columns)));
             projectRecyclerView.setHasFixedSize(true);
     
             projectAdapter = new ProjectAdapter();
@@ -202,6 +203,11 @@ public class ProjectListFragment extends Fragment
                             //show the empty state when there are no projects yet
                             boolean isEmpty = (projects == null || projects.isEmpty());
                             binding.emptyState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+                            binding.shelfSummary.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+                            if (!isEmpty)
+                            {
+                                binding.shelfSummary.setText(shelfSummary(projects));
+                            }
                             binding.projectsRecyclerView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
                         }
                     });
@@ -334,6 +340,35 @@ public class ProjectListFragment extends Fragment
                 R.string.action_delete,
                 R.string.action_cancel
         ).show(getChildFragmentManager(), "confirm_delete_projects");
+    }
+
+    /** "3 books · 1 in progress · 1 ready to play" — zero counts are left out. */
+    private String shelfSummary(List<ProjectWithMetadata> projects)
+    {
+        int inProgress = 0;
+        int ready = 0;
+        for (ProjectWithMetadata p : projects)
+        {
+            if (Boolean.TRUE.equals(p.project.getCompleted()))
+            {
+                ready++;
+            }
+            else if (p.project.getLastProcessedBlockId() != 0)
+            {
+                inProgress++;
+            }
+        }
+        StringBuilder sb = new StringBuilder(getResources().getQuantityString(
+                R.plurals.shelf_summary_books, projects.size(), projects.size()));
+        if (inProgress > 0)
+        {
+            sb.append(" · ").append(getString(R.string.shelf_summary_in_progress, inProgress));
+        }
+        if (ready > 0)
+        {
+            sb.append(" · ").append(getString(R.string.shelf_summary_ready, ready));
+        }
+        return sb.toString();
     }
 
     private void deleteSelectedProjects()

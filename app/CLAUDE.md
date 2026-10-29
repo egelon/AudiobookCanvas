@@ -25,7 +25,9 @@ Everything under `app/` except the data layer (own contract, see index below). B
 
 ## Work Guidance
 
-- UI uses the Material 3 "Indigo" theme tokens (color/type/shape/spacing) — no ad-hoc values.
+- UI uses the Material 3 Expressive "Bookcloth" theme tokens (color/type/shape/spacing) — no ad-hoc values. Per-project colour comes only from `util/BookCloth`, per-character colour only from `util/CastColor`; status pills use the `status_*_container`/`_on_container` pairs. Details: [presentation-layer.md § Design system](../docs/architecture/presentation-layer.md).
+- **Responsive contract (foldables/tablets):** structure is driven by width qualifiers only (`-w600dp` medium, `-w840dp` expanded; never `sw`, never device-model checks). Card lists take `@integer/list_columns` via `GridLayoutManager`; form/reading screens cap at `@dimen/content_max_width`; alternate `layout-w*dp/` files must keep the base layout's view ids AND types (shared ViewBinding). Details: [presentation-layer.md § Responsive layout](../docs/architecture/presentation-layer.md).
+- Views are not state: never read a TextView back as data (show `util/UriDisplayName` names; keep the URI in the ViewModel/field).
 
 ## Verification
 

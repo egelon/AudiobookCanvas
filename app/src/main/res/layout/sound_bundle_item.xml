@@ -1,22 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/bundle_item_card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="@dimen/screen_margin"
-    android:layout_marginTop="@dimen/space_xs"
-    android:layout_marginEnd="@dimen/screen_margin">
+    android:layout_marginStart="@dimen/list_item_margin_h"
+    android:layout_marginTop="@dimen/list_item_spacing"
+    android:layout_marginEnd="@dimen/list_item_margin_h"
+    app:cardBackgroundColor="@color/book_card">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
+        android:minHeight="@dimen/misc_bundle_min_height"
         android:paddingStart="@dimen/space_md"
         android:paddingTop="@dimen/space_md"
-        android:paddingEnd="@dimen/space_sm"
+        android:paddingEnd="@dimen/space_md"
         android:paddingBottom="@dimen/space_md">
+
+        <!-- Leading glyph: a tonal disc, like a record label -->
+        <FrameLayout
+            android:layout_width="@dimen/misc_bundle_glyph"
+            android:layout_height="@dimen/misc_bundle_glyph"
+            android:layout_marginEnd="@dimen/space_md"
+            android:background="@drawable/misc_bundle_glyph_bg">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_volume_up"
+                app:tint="?attr/colorOnSecondaryContainer" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -35,15 +54,21 @@
                 android:id="@+id/bundle_item_genre"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+                android:layout_marginTop="2dp"
+                android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
                 tools:text="fantasy" />
 
             <TextView
                 android:id="@+id/bundle_item_status"
+                style="@style/Widget.Audiobook.Pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xxs"
-                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+                android:layout_marginTop="@dimen/space_xs"
+                android:backgroundTint="@color/status_done_container"
+                android:drawablePadding="6dp"
+                android:textColor="@color/status_done_on_container"
+                app:drawableStartCompat="@drawable/status_dot_small"
+                app:drawableTint="@color/status_done"
                 android:visibility="gone"
                 tools:text="@string/bundle_status_included"
                 tools:visibility="visible" />

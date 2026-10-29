@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Initials inside a cast-colour avatar; colour/tint set in code (util/CastColor) -->
+    <style name="Widget.Audiobook.CharactersAvatar" parent="">
+        <item name="android:layout_width">@dimen/characters_avatar_size</item>
+        <item name="android:layout_height">@dimen/characters_avatar_size</item>
+        <item name="android:background">@drawable/characters_avatar</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:textAppearance">@style/TextAppearance.Audiobook.Label</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textFontWeight">800</item>
+    </style>
+</resources>

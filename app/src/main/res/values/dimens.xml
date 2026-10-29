@@ -14,10 +14,36 @@
 
     <!-- Components -->
     <dimen name="toolbar_height">56dp</dimen>
-    <dimen name="card_corner">16dp</dimen>
+    <dimen name="card_corner">24dp</dimen>
     <dimen name="card_elevation">0dp</dimen>
     <dimen name="list_item_spacing">10dp</dimen>
     <dimen name="status_dot">12dp</dimen>
+    <!-- Book card on the shelf: cloth spine width + minimum height -->
+    <dimen name="book_spine_width">56dp</dimen>
+    <dimen name="book_min_height">112dp</dimen>
+    <!-- Cloth header field on a project's own screens -->
+    <dimen name="cloth_header_corner">32dp</dimen>
     <dimen name="touch_target">48dp</dimen>
     <dimen name="bottom_bar_height">76dp</dimen>
+    <!-- List bottom padding that keeps the last card clear of the FAB -->
+    <dimen name="fab_clearance">104dp</dimen>
+    <!-- Speaker picker in a review line -->
+    <dimen name="line_speaker_width">124dp</dimen>
+
+    <!-- ============================================================
+         Responsive layout (window-width breakpoints, Material 3 window
+         size classes): compact = default, medium = values-w600dp,
+         expanded = values-w840dp. Always width (w) qualifiers, never
+         sw: an unfolded inner screen split to phone width must fall
+         back to the compact layout.
+         ============================================================ -->
+    <!-- Column cap for forms / reading screens. Wider than any phone, so
+         it only bites on unfolded foldables, tablets and landscape. -->
+    <dimen name="content_max_width">640dp</dimen>
+    <!-- Two-column screens (a form beside its stats/context) stop growing here -->
+    <dimen name="two_column_max_width">1040dp</dimen>
+    <!-- Card lists: item side margin + RecyclerView side padding. Their sum
+         is the screen gutter; in a grid, two item margins form the gap. -->
+    <dimen name="list_item_margin_h">@dimen/screen_margin</dimen>
+    <dimen name="list_padding_h">0dp</dimen>
 </resources>

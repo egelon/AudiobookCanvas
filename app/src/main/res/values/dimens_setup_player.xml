@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="setup_monogram_size">44sp</dimen>
+    <dimen name="player_cover_height">300dp</dimen>
+    <dimen name="player_cover_monogram">96sp</dimen>
+    <dimen name="player_play_size">96dp</dimen>
+    <dimen name="player_play_icon">44dp</dimen>
+    <dimen name="player_seek_size">56dp</dimen>
+</resources>

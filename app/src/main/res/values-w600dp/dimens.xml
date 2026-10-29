@@ -1,1 +1,9 @@
-<resources></resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Medium width (unfolded foldable in portrait, small tablets) -->
+    <dimen name="screen_margin">24dp</dimen>
+    <!-- Grid lists: 12dp padding + 12dp item margin = 24dp gutter, 24dp between columns -->
+    <dimen name="list_item_margin_h">12dp</dimen>
+    <dimen name="list_padding_h">12dp</dimen>
+    <dimen name="line_speaker_width">160dp</dimen>
+</resources>
