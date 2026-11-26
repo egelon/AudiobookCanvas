@@ -16,7 +16,7 @@ import androidx.lifecycle.MutableLiveData;
  */
 public final class ModelActivity
 {
-    public enum Phase { IDLE, LOADING_MODEL, MODEL_LOADED, STEP_STARTED, READING, WRITING, FAILED }
+    public enum Phase { IDLE, LOADING_MODEL, MODEL_LOADED, STEP_STARTED, READING, WRITING, COOLING, FAILED }
 
     /** Immutable snapshot. */
     public static final class State
@@ -38,10 +38,25 @@ public final class ModelActivity
         public final String detail;
         /** When the current step started (elapsedRealtime). */
         public final long stepStartedAt;
+        /** COOLING: how it waits (CooldownPolicy.Mode ordinal), and for TEMPERATURE the battery °C now / target. */
+        public final int coolMode;
+        public final double tempNow;
+        public final double tempTarget;
 
         State(Phase phase, String model, String step, int stepIndex, int stepCount, int done, int total,
               double tokensPerSecond, long loadMillis, String detail, long stepStartedAt)
         {
+            this(phase, model, step, stepIndex, stepCount, done, total, tokensPerSecond, loadMillis, detail,
+                    stepStartedAt, 0, Double.NaN, Double.NaN);
+        }
+
+        State(Phase phase, String model, String step, int stepIndex, int stepCount, int done, int total,
+              double tokensPerSecond, long loadMillis, String detail, long stepStartedAt, int coolMode,
+              double tempNow, double tempTarget)
+        {
+            this.coolMode = coolMode;
+            this.tempNow = tempNow;
+            this.tempTarget = tempTarget;
             this.phase = phase;
             this.model = model;
             this.step = step;
@@ -118,10 +133,31 @@ public final class ModelActivity
                 c.stepStartedAt));
     }
 
+    /**
+     * On-device: resting between requests so the phone cools. {@code seconds} = time left of a fixed pause,
+     * or time waited so far when {@code untilCool} (waiting for the thermal status to drop).
+     */
+    /**
+     * On-device: resting so the phone cools. {@code seconds}: time LEFT of a fixed pause, else time waited so
+     * far; {@code mode} = CooldownPolicy.Mode ordinal; temperatures only for the battery-temperature mode.
+     */
+    public static void cooling(int mode, int seconds, double tempNow, double tempTarget)
+    {
+        State c = current;
+        post(new State(Phase.COOLING, c.model, c.step, c.stepIndex, c.stepCount, seconds, 0, 0,
+                c.loadMillis, null, c.stepStartedAt, mode, tempNow, tempTarget));
+    }
+
     public static void failed(String model, String detail)
     {
         State c = current;
         post(new State(Phase.FAILED, model, c.step, c.stepIndex, c.stepCount, 0, 0, 0, 0, detail, c.stepStartedAt));
+    }
+
+    /** After a stop: back to idle, but a failure / battery-reserve message stays on screen. */
+    public static void idleUnlessFailed()
+    {
+        if (current.phase != Phase.FAILED) { idle(); }
     }
 
     public static void idle()

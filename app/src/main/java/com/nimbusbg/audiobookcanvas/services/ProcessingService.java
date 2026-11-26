@@ -20,6 +20,7 @@ import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
+import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.views.MainActivity;
 
 /**
@@ -87,6 +88,11 @@ public class ProcessingService extends Service {
         // model loads or a chain step starts / fails. Token ticks are ignored (no notification churn).
         modelObserver = state -> {
             String key = state == null ? "" : state.phase + ":" + state.step + ":" + state.stepIndex;
+            // A cool-down pause ticks every second; refresh the notification about every 15 s then, so the
+            // heat line stays current without flooding the notification manager.
+            if (state != null && state.phase == ModelActivity.Phase.COOLING) {
+                key = key + ":" + (state.done / 15);
+            }
             if (key.equals(lastModelKey)) {
                 return;
             }
@@ -222,9 +228,17 @@ public class ProcessingService extends Service {
         // out who says each line") — a chunk on the phone takes ~20 minutes, the step shows it is alive.
         String modelLine = LlmProviderPreferences.usesChain(this)
                 ? ModelActivityText.headline(this, ModelActivity.get().getValue()) : null;
+        // On-device model: heat feedback (Android's heat level + battery temperature).
+        String heat = LlmProviderPreferences.getProvider(this) == LlmProviderPreferences.Provider.LOCAL
+                ? PhoneThermal.describe(this) : null;
+        // Collapsed: the chunk + the heat (on-device) or the step (cloud). Expanded: chunk, step, heat.
+        String collapsed = heat != null ? text + " · " + heat : modelLine != null ? text + " · " + modelLine : text;
+        if (heat != null) {
+            modelLine = modelLine != null ? modelLine + "\n" + heat : heat;
+        }
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.processing_notification_title))
-                .setContentText(modelLine != null ? text + " · " + modelLine : text)
+                .setContentText(collapsed)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

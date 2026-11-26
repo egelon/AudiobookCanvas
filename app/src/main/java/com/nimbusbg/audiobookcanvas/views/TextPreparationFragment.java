@@ -28,6 +28,7 @@ import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
+import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
@@ -175,7 +176,7 @@ public class TextPreparationFragment extends Fragment
         binding.retryErrorBlocksBtn.setVisibility(View.GONE);
 
         binding.enqueueBlocksBtn.setOnClickListener(view1 -> {
-            processTextFileViewModel.startProcessing();
+            if (!processTextFileViewModel.startProcessing()) { return; }   // battery reserve: toast shown
             // Optimistic feedback; refreshProcessingControls() takes over on the next
             // Room emission once blocks flip to WAITING_RESPONSE.
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
@@ -184,7 +185,7 @@ public class TextPreparationFragment extends Fragment
         });
 
         binding.retryErrorBlocksBtn.setOnClickListener(view12 -> {
-            processTextFileViewModel.retryErrorTextBlocks();
+            if (!processTextFileViewModel.retryErrorTextBlocks()) { return; }
             binding.enqueueBlocksBtn.setVisibility(View.GONE);
             binding.retryErrorBlocksBtn.setVisibility(View.GONE);
             binding.stopProcessingBtn.setVisibility(View.VISIBLE);
@@ -201,7 +202,7 @@ public class TextPreparationFragment extends Fragment
         // Halt banner retry: clear the halt, then re-drive the sequential pipeline.
         binding.haltRetryBtn.setOnClickListener(v -> {
             processTextFileViewModel.clearHalted();
-            processTextFileViewModel.retryErrorTextBlocks();
+            if (!processTextFileViewModel.retryErrorTextBlocks()) { return; }
             binding.stopProcessingBtn.setVisibility(View.VISIBLE);
         });
 
@@ -286,6 +287,10 @@ public class TextPreparationFragment extends Fragment
     private void renderModelActivity(ModelActivity.State s)
     {
         if (binding == null) { return; }
+        // The on-device model heats the phone: show Android's heat level + the battery temperature.
+        boolean local = LlmProviderPreferences.getProvider(requireContext()) == LlmProviderPreferences.Provider.LOCAL;
+        binding.thermalText.setVisibility(local ? View.VISIBLE : View.GONE);
+        if (local) { binding.thermalText.setText(PhoneThermal.describe(requireContext())); }
         String headline = ModelActivityText.headline(requireContext(), s);
         boolean show = headline != null && LlmProviderPreferences.usesChain(requireContext());
         binding.modelActivityText.setVisibility(show ? View.VISIBLE : View.GONE);

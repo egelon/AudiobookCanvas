@@ -2,6 +2,9 @@
 // One chat completion per call: the model's own chat template renders the messages, an optional
 // JSON schema becomes a grammar that constrains sampling, and the reply is returned whole.
 #include <jni.h>
+#include <sched.h>
+#include <unistd.h>
+#include <cerrno>
 #include <android/log.h>
 
 #include <atomic>
@@ -160,6 +163,29 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeModelInfo(JNIEnv * env, jclass, jl
 JNIEXPORT void JNICALL
 Java_com_nimbusbg_llamaspike_LlamaSpike_nativeCancel(JNIEnv *, jclass) {
     g_cancel.store(true);
+}
+
+// Restricts the CALLING thread to the CPUs in `mask` (bit n = cpu n; 0 = every CPU). ggml's worker
+// threads are created from the thread that loads / generates and inherit its affinity, so pinning the
+// model's thread before load + generate keeps all of its work on those cores (e.g. the slower, cooler
+// cluster). Returns 0, or the errno.
+JNIEXPORT jint JNICALL
+Java_com_nimbusbg_llamaspike_LlamaSpike_nativePinCurrentThread(JNIEnv *, jclass, jlong mask) {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    const long n_cpu = sysconf(_SC_NPROCESSORS_CONF);
+    for (int c = 0; c < n_cpu && c < 64; c++) {
+        if (mask == 0 || (static_cast<unsigned long long>(mask) >> c) & 1ULL) {
+            CPU_SET(c, &set);
+        }
+    }
+    if (sched_setaffinity(0, sizeof(set), &set) != 0) {
+        const int err = errno;
+        LOGE("sched_setaffinity(0x%llx) failed: %d", static_cast<unsigned long long>(mask), err);
+        return err;
+    }
+    LOGI("thread pinned to cpu mask 0x%llx", static_cast<unsigned long long>(mask));
+    return 0;
 }
 
 JNIEXPORT void JNICALL

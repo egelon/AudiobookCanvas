@@ -13,6 +13,8 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
+import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
@@ -357,15 +359,17 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // Sequential driver
     // ----------------------------------------------------------------------------------------
 
-    public void startProcessing()
+    /** @return false when the battery reserve refused to start (a toast says why). */
+    public boolean startProcessing()
     {
+        if (refusedByBatteryReserve()) { return false; }
         isProcessingStarted = true;
         isErrorRetryStarted = false;
 
         ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
         if (data == null || data.textBlocks == null)
         {
-            return;
+            return true;   // as before: nothing loaded yet, the UI flips as it always did
         }
 
         final List<TextBlock> blocks = new ArrayList<>(data.textBlocks);
@@ -400,6 +404,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
 
         ensureSourceThenProcess(blocks, startIndex);
+        return true;
     }
 
     /**
@@ -520,6 +525,14 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         // The chunk's lines drive scene byte-offset mapping (0-based within the chunk).
         final List<String> lines = Arrays.asList(blockText.split("\n", -1));
 
+        // On-device model below its battery reserve and not charging: stop before this chunk.
+        String low = BatteryReserve.blockReason(getApplication());
+        if (low != null)
+        {
+            stopForBatteryReserve(low);
+            return;
+        }
+
         // A free cloud model (Settings -> Book analysis): the multi-pass chain replaces the single
         // gpt-5.4 call. It needs the roster WITH aliases, and returns the same production JSON, so
         // parsing and persistence below are shared.
@@ -542,6 +555,11 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                     public void onError(String message)
                     {
                         if (stopped) { return; }   // a stopped run's cancelled step is not a failure to retry
+                        if (message != null && message.startsWith(BatteryReserve.ERROR_PREFIX))
+                        {
+                            stopForBatteryReserve(message.substring(BatteryReserve.ERROR_PREFIX.length()));
+                            return;   // not a failure: no retry
+                        }
                         failChunk(blocks, i, "extract error: " + message);
                     }
                 });
@@ -1016,8 +1034,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /** Resume after a halt: clear the halt flag and re-drive from the first unprocessed/ERROR block. */
-    public void retryErrorTextBlocks()
+    public boolean retryErrorTextBlocks()
     {
+        if (refusedByBatteryReserve()) { return false; }
         isErrorRetryStarted = true;
         isProcessingStarted = true;
         clearHalted();
@@ -1025,7 +1044,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         ProjectWithTextBlocks data = currentProjectWithTextBlocks.getValue();
         if (data == null || data.textBlocks == null)
         {
-            return;
+            return true;   // as before: nothing loaded yet
         }
 
         final List<TextBlock> blocks = new ArrayList<>(data.textBlocks);
@@ -1051,6 +1070,31 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         progress.postValue(new int[]{Math.min(startIndex, totalChunks), totalChunks});
 
         ensureSourceThenProcess(blocks, startIndex);
+        return true;
+    }
+
+    /** Start / resume refused by the battery reserve: a toast explains it; nothing starts. */
+    private boolean refusedByBatteryReserve()
+    {
+        String low = BatteryReserve.blockReason(getApplication());
+        if (low == null) { return false; }
+        toast(low);
+        return true;
+    }
+
+    /** A run reached the battery reserve: stop exactly like the Stop button (frees the model), and say why. */
+    private void stopForBatteryReserve(String reason)
+    {
+        Log.i("ProcessTextFileViewModel", "battery reserve: " + reason);
+        stopCharacterRequests();
+        ModelActivity.failed(CloudLlmRepository.displayName(getApplication()), BatteryReserve.ERROR_PREFIX + reason);
+        toast(reason);
+    }
+
+    private void toast(String message)
+    {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_LONG).show());
     }
 
     public void stopCharacterRequests()

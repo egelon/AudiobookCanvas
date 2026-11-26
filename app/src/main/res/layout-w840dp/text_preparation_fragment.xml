@@ -86,6 +86,16 @@
                         tools:text="Writing the answer… 212 tokens (8.4/s) · 1 m 12 s"
                         tools:visibility="visible" />
 
+                    <!-- On-device model: Android's heat level + the battery temperature (util/PhoneThermal). -->
+                    <TextView
+                        android:id="@+id/thermalText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                        android:visibility="gone"
+                        tools:text="Phone: warm · battery 37.6 °C"
+                        tools:visibility="visible" />
+
                     <com.google.android.material.progressindicator.LinearProgressIndicator
                         android:id="@+id/modelActivityProgress"
                         android:layout_width="match_parent"

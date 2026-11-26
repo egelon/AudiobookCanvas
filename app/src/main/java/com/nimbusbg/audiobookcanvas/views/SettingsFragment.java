@@ -26,6 +26,10 @@ import com.nimbusbg.audiobookcanvas.data.repository.OpenRouterConnect;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.Provider;
+import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
+import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
+import com.nimbusbg.audiobookcanvas.util.CpuClusters;
+import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
 
@@ -186,6 +190,22 @@ public class SettingsFragment extends PreferenceFragmentCompat
             geminiGetKey.setVisible(p == Provider.GEMINI);
             geminiKey.setVisible(p == Provider.GEMINI);
             validate.setVisible(p == Provider.OPENROUTER || p == Provider.GEMINI);
+            Preference threads = findPreference(LlmProviderPreferences.KEY_LOCAL_THREADS);
+            if (threads != null) { threads.setVisible(p == Provider.LOCAL); }
+            showCooldownRows(p == Provider.LOCAL, null, null);
+            Preference reserve = findPreference(BatteryReserve.KEY);
+            if (reserve != null) { reserve.setVisible(p == Provider.LOCAL); }
+            androidx.preference.SwitchPreferenceCompat eff = findPreference(LlmProviderPreferences.KEY_LOCAL_EFFICIENCY_CORES);
+            if (eff != null)
+            {
+                eff.setVisible(p == Provider.LOCAL);
+                long cluster = CpuClusters.slowestMaskOfThisDevice();
+                eff.setEnabled(cluster != 0);
+                eff.setSummaryOn(cluster != 0 ? getString(R.string.local_llm_efficiency_on,
+                        CpuClusters.describe(cluster), Long.bitCount(cluster)) : getString(R.string.local_llm_efficiency_none));
+                eff.setSummaryOff(cluster != 0 ? getString(R.string.local_llm_efficiency_off)
+                        : getString(R.string.local_llm_efficiency_none));
+            }
             settingsViewModel.refreshCloudKeyState();
         };
         showRows.run();
@@ -193,7 +213,17 @@ public class SettingsFragment extends PreferenceFragmentCompat
         provider.setOnPreferenceChangeListener((preference, newValue) ->
         {
             Provider p = LlmProviderPreferences.parse((String) newValue);
-            if (p == Provider.OPENAI || p == Provider.LOCAL)   // nothing leaves the phone beyond today's OpenAI use
+            if (p == Provider.LOCAL && local != null)
+            {
+                // Can this phone run it? Refuse (with why) or warn before switching.
+                confirmLocalModel(local, () ->
+                {
+                    provider.setValue((String) newValue);
+                    showRows.run();
+                });
+                return false;
+            }
+            if (p == Provider.OPENAI)
             {
                 provider.setValue((String) newValue);
                 showRows.run();
@@ -324,6 +354,104 @@ public class SettingsFragment extends PreferenceFragmentCompat
                     break;
             }
         });
+    }
+
+    /**
+     * The phone-capability popup for the on-device model: CANNOT_RUN / MISSING_MODEL explain why and keep the
+     * current choice; STRUGGLES warns and offers "Use anyway"; OK switches without a popup.
+     */
+    private void confirmLocalModel(LocalLlm.Factory local, Runnable onConfirmed)
+    {
+        LocalModelCheck.Result r = local.check(requireContext());
+        if (r.verdict == LocalModelCheck.Verdict.OK)
+        {
+            onConfirmed.run();
+            return;
+        }
+        StringBuilder why = new StringBuilder();
+        for (LocalModelCheck.Reason reason : r.reasons)
+        {
+            if (why.length() > 0) { why.append("\n\n"); }
+            why.append(reasonText(reason, r.totalRamBytes));
+        }
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext());
+        switch (r.verdict)
+        {
+            case STRUGGLES:
+                dialog.setTitle(R.string.local_check_struggles_title)
+                        .setMessage(getString(R.string.local_check_struggles_message, why))
+                        .setPositiveButton(R.string.local_check_use_anyway, (d, w) -> onConfirmed.run())
+                        .setNegativeButton(android.R.string.cancel, null);
+                break;
+            case MISSING_MODEL:
+                dialog.setTitle(R.string.local_check_missing_title)
+                        .setMessage(why)
+                        .setPositiveButton(android.R.string.ok, null);
+                break;
+            default:
+                dialog.setTitle(R.string.local_check_cannot_title)
+                        .setMessage(getString(R.string.local_check_cannot_message, why))
+                        .setPositiveButton(android.R.string.ok, null);
+                break;
+        }
+        dialog.show();
+    }
+
+    private String reasonText(LocalModelCheck.Reason reason, long ram)
+    {
+        switch (reason)
+        {
+            case NOT_ARM64: return getString(R.string.local_check_reason_arm64);
+            case CPU_FEATURES: return getString(R.string.local_check_reason_cpu);
+            case RAM_TOO_LOW: return getString(R.string.local_check_reason_ram_low, LocalModelCheck.gb(ram));
+            case RAM_TIGHT: return getString(R.string.local_check_reason_ram_tight, LocalModelCheck.gb(ram));
+            default: return getString(R.string.local_check_reason_model_missing);
+        }
+    }
+
+    /**
+     * Cool-down rows: the switch shows with the on-device model; the way-to-wait list when the switch is on;
+     * the pause length only for a fixed pause; the two temperatures only for the battery mode. The
+     * overrides carry a value that is being changed right now (its change listener runs before it is saved).
+     */
+    private void showCooldownRows(boolean local, Boolean enabledOverride, String modeOverride)
+    {
+        androidx.preference.SwitchPreferenceCompat sw = findPreference(CooldownPolicy.KEY_ENABLED);
+        ListPreference mode = findPreference(CooldownPolicy.KEY_MODE);
+        Preference seconds = findPreference(CooldownPolicy.KEY_SECONDS);
+        Preference maxTemp = findPreference(CooldownPolicy.KEY_MAX_TEMP);
+        Preference drop = findPreference(CooldownPolicy.KEY_DROP);
+        if (sw == null || mode == null || seconds == null || maxTemp == null || drop == null) { return; }
+        CooldownPolicy.Settings s = CooldownPolicy.read(requireContext());
+        if (mode.getValue() == null || !java.util.Arrays.asList(mode.getEntryValues()).contains(mode.getValue()))
+        {
+            // migrated from the old single list: show the mode the engine actually uses
+            mode.setValue(s.mode == CooldownPolicy.Mode.FIXED ? CooldownPolicy.MODE_FIXED
+                    : s.mode == CooldownPolicy.Mode.TEMPERATURE ? CooldownPolicy.MODE_TEMPERATURE : CooldownPolicy.MODE_WARM);
+        }
+        // No XML defaults (they would be saved before the migration runs): set what the engine uses.
+        if (!androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+                .contains(CooldownPolicy.KEY_ENABLED)) { sw.setChecked(s.enabled); }
+        ListPreference secondsList = (ListPreference) seconds;
+        if (secondsList.getValue() == null || !java.util.Arrays.asList(secondsList.getEntryValues())
+                .contains(secondsList.getValue())) { secondsList.setValue(String.valueOf(nearestSeconds(s.seconds))); }
+        boolean on = enabledOverride != null ? enabledOverride : sw.isChecked();
+        String m = modeOverride != null ? modeOverride : mode.getValue();
+        sw.setVisible(local);
+        mode.setVisible(local && on);
+        seconds.setVisible(local && on && CooldownPolicy.MODE_FIXED.equals(m));
+        maxTemp.setVisible(local && on && CooldownPolicy.MODE_TEMPERATURE.equals(m));
+        drop.setVisible(local && on && CooldownPolicy.MODE_TEMPERATURE.equals(m));
+        sw.setOnPreferenceChangeListener((pref, v) -> { showCooldownRows(true, (Boolean) v, null); return true; });
+        mode.setOnPreferenceChangeListener((pref, v) -> { showCooldownRows(true, null, (String) v); return true; });
+    }
+
+    /** The pause-length list has 15 / 30 / 60 / 120 s: an old value snaps to the nearest. */
+    private static int nearestSeconds(int s)
+    {
+        int best = 15;
+        for (int v : new int[]{15, 30, 60, 120}) { if (Math.abs(v - s) < Math.abs(best - s)) { best = v; } }
+        return best;
     }
 
     private boolean isOpenRouterConnected()

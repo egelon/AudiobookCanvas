@@ -145,6 +145,19 @@ public final class LlamaSpike implements AutoCloseable
         }
     }
 
+    /**
+     * Restricts the CALLING thread to the CPUs in {@code cpuMask} (bit n = cpu n; 0 = every CPU). The
+     * engine's worker threads are spawned from the thread that loads / generates and inherit this, so call
+     * it on that thread before {@link #load} and {@link #generate} (e.g. to keep the work on the slower,
+     * cooler core cluster). Loads the native library (same CPU gate as {@link #load}). Returns false when
+     * the kernel refused.
+     */
+    public static boolean pinCurrentThread(long cpuMask)
+    {
+        ensureLibrary();
+        return nativePinCurrentThread(cpuMask) == 0;
+    }
+
     @Override
     public void close()
     {
@@ -172,6 +185,8 @@ public final class LlamaSpike implements AutoCloseable
     private static native String nativeModelInfo(long handle);
 
     private static native void nativeCancel();
+
+    private static native int nativePinCurrentThread(long cpuMask);
 
     private static native void nativeFree(long handle);
 

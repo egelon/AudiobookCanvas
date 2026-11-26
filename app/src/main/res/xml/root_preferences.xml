@@ -44,6 +44,67 @@
             android:persistent="false"
             android:title="@string/validate_cloud_key_title"
             app:summary="@string/validate_cloud_key_summary_unvalidated" />
+        <ListPreference
+            android:defaultValue="4"
+            android:entries="@array/local_llm_threads_entries"
+            android:entryValues="@array/local_llm_threads_values"
+            android:key="local_llm_threads"
+            android:title="@string/local_llm_threads_title"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:widgetLayout="@layout/misc_preference_material_switch"
+            android:defaultValue="true"
+            android:key="local_llm_efficiency_cores"
+            android:title="@string/local_llm_efficiency_title"
+            app:persistent="true" />
+        <!-- Cool-down between steps (util/CooldownPolicy): a switch + one of three ways to wait. -->
+        <SwitchPreferenceCompat
+            app:widgetLayout="@layout/misc_preference_material_switch"
+            android:key="local_llm_cooldown_enabled"
+            android:title="@string/local_llm_cooldown_title"
+            app:summaryOff="@string/local_llm_cooldown_summary_off"
+            app:summaryOn="@string/local_llm_cooldown_summary_on"
+            app:persistent="true" />
+        <!-- No defaultValue on these two lists: CooldownPolicy migrates the old setting, then SettingsFragment sets them. -->
+        <ListPreference
+            android:entries="@array/local_llm_cooldown_mode_entries"
+            android:entryValues="@array/local_llm_cooldown_mode_values"
+            android:key="local_llm_cooldown_mode"
+            android:title="@string/local_llm_cooldown_mode_title"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            android:entries="@array/local_llm_cooldown_entries"
+            android:entryValues="@array/local_llm_cooldown_values"
+            android:key="local_llm_cooldown"
+            android:title="@string/local_llm_cooldown_seconds_title"
+            app:useSimpleSummaryProvider="true" />
+        <SeekBarPreference
+            android:defaultValue="38"
+            android:key="local_llm_cooldown_max_temp"
+            android:max="45"
+            android:title="@string/local_llm_cooldown_max_temp_title"
+            app:min="32"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:defaultValue="3"
+            android:key="local_llm_cooldown_drop"
+            android:max="8"
+            android:title="@string/local_llm_cooldown_drop_title"
+            app:min="1"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
+        <!-- Battery reserve (util/BatteryReserve): below it, and not charging, on-device processing stops. -->
+        <SeekBarPreference
+            android:defaultValue="20"
+            android:key="local_llm_battery_reserve"
+            android:max="80"
+            android:summary="@string/battery_reserve_summary"
+            android:title="@string/battery_reserve_title"
+            app:min="0"
+            app:seekBarIncrement="5"
+            app:persistent="true"
+            app:showSeekBarValue="true" />
 
     </PreferenceCategory>
 

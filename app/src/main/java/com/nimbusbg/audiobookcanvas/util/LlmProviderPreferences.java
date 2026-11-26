@@ -39,6 +39,13 @@ public final class LlmProviderPreferences
     public static final String KEY_GEMINI_KEY = "gemini_API_key";
     private static final String VALIDATED_SUFFIX = "_validated_hash";
 
+    /** CPU cores the on-device model uses (prompt reading AND generation): fewer = cooler, slower. */
+    public static final String KEY_LOCAL_THREADS = "local_llm_threads";
+    public static final int DEFAULT_LOCAL_THREADS = 4;
+    /** Keep the on-device model on the slowest (efficiency) core cluster ({@link CpuClusters}); default on. */
+    public static final String KEY_LOCAL_EFFICIENCY_CORES = "local_llm_efficiency_cores";
+
+
     private static final String KEY_PKCE_VERIFIER = "openrouter_pkce_verifier";
     private static final String KEY_PKCE_STATE = "openrouter_pkce_state";
 
@@ -129,6 +136,31 @@ public final class LlmProviderPreferences
         Provider p = getProvider(ctx);
         if (p == Provider.LOCAL) { return isReady(ctx); }
         return !getKey(ctx, p).isEmpty();
+    }
+
+    /** Pure: the stored list value -> core count (1..8; anything else = the default). */
+    public static int parseThreads(String value)
+    {
+        try
+        {
+            int n = Integer.parseInt(value == null ? "" : value.trim());
+            return n >= 1 && n <= 8 ? n : DEFAULT_LOCAL_THREADS;
+        }
+        catch (NumberFormatException e)
+        {
+            return DEFAULT_LOCAL_THREADS;
+        }
+    }
+
+    /** Cores for the on-device model (Settings -> Book analysis -> On-device model speed). */
+    public static int getLocalThreads(Context ctx)
+    {
+        return parseThreads(prefs(ctx).getString(KEY_LOCAL_THREADS, String.valueOf(DEFAULT_LOCAL_THREADS)));
+    }
+
+    public static boolean useEfficiencyCores(Context ctx)
+    {
+        return prefs(ctx).getBoolean(KEY_LOCAL_EFFICIENCY_CORES, true);
     }
 
     // ---------------------------------------------------------------- pending OpenRouter sign-in

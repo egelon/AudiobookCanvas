@@ -24,6 +24,42 @@
         <item>fr_FR</item>
     </string-array>
 
+    <!-- On-device model CPU cores (LlmProviderPreferences.KEY_LOCAL_THREADS) -->
+    <string-array name="local_llm_threads_entries">
+        <item>@string/local_llm_threads_cool</item>
+        <item>@string/local_llm_threads_balanced</item>
+        <item>@string/local_llm_threads_fast</item>
+    </string-array>
+    <string-array name="local_llm_threads_values">
+        <item>2</item>
+        <item>4</item>
+        <item>6</item>
+    </string-array>
+
+    <!-- On-device model cool-down (LlmProviderPreferences.KEY_LOCAL_COOLDOWN) -->
+    <string-array name="local_llm_cooldown_mode_entries">
+        <item>@string/local_llm_cooldown_mode_warm</item>
+        <item>@string/local_llm_cooldown_mode_fixed</item>
+        <item>@string/local_llm_cooldown_mode_temperature</item>
+    </string-array>
+    <string-array name="local_llm_cooldown_mode_values">
+        <item>warm</item>
+        <item>fixed</item>
+        <item>temperature</item>
+    </string-array>
+    <string-array name="local_llm_cooldown_entries">
+        <item>@string/local_llm_cooldown_15</item>
+        <item>@string/local_llm_cooldown_30</item>
+        <item>@string/local_llm_cooldown_60</item>
+        <item>@string/local_llm_cooldown_120</item>
+    </string-array>
+    <string-array name="local_llm_cooldown_values">
+        <item>15</item>
+        <item>30</item>
+        <item>60</item>
+        <item>120</item>
+    </string-array>
+
     <!-- LlmProviderPreferences.VALUE_* -->
     <string-array name="llm_provider_entries">
         <item>@string/llm_provider_option_openai</item>

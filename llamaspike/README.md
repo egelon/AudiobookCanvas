@@ -33,6 +33,11 @@ GGUF) do the book extraction that currently needs `gpt-5.4`? It is test equipmen
 
 `LlamaSpike` (not thread-safe; confine to one thread, `cancel()` excepted):
 
+- `pinCurrentThread(cpuMask)`: `sched_setaffinity` on the calling thread (bit n = cpu n, 0 = all CPUs).
+  ggml's worker threads are spawned from the thread that loads and generates and inherit its affinity.
+  So call it on that thread before `load` and before `generate`, e.g. to keep the work on the cooler
+  core cluster.
+
 - `load(gguf, contextTokens, threads[, threadsBatch])` / `close()` — `threadsBatch` reads the prompt
   (compute-bound), `threads` generates (memory-bound); one value sets both
 - `generate(roles, contents, schemaJson, thinking, maxTokens, temperature, seed, progress)` — one

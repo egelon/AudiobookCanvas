@@ -46,6 +46,11 @@ public final class ModelActivityText
             case MODEL_LOADED:
                 return ctx.getString(R.string.model_activity_loaded, s.model, duration(s.loadMillis));
             case FAILED:
+                if (s.detail != null && s.detail.startsWith(BatteryReserve.ERROR_PREFIX))
+                {
+                    return ctx.getString(R.string.model_activity_battery,
+                            s.detail.substring(BatteryReserve.ERROR_PREFIX.length()));
+                }
                 return ctx.getString(R.string.model_activity_failed, s.model, s.detail);
             default:
                 return s.stepCount > 0
@@ -68,6 +73,18 @@ public final class ModelActivityText
             case WRITING:
                 return String.format(Locale.getDefault(), ctx.getString(R.string.model_activity_writing),
                         s.done, s.tokensPerSecond, elapsed);
+            case COOLING:
+                if (s.coolMode == CooldownPolicy.Mode.FIXED.ordinal())
+                {
+                    return ctx.getString(R.string.model_activity_cooling, duration(s.done * 1000L));
+                }
+                if (s.coolMode == CooldownPolicy.Mode.TEMPERATURE.ordinal() && !Double.isNaN(s.tempNow))
+                {
+                    return ctx.getString(R.string.model_activity_cooling_temp,
+                            String.format(Locale.getDefault(), "%.1f", s.tempNow),
+                            String.format(Locale.getDefault(), "%.1f", s.tempTarget), duration(s.done * 1000L));
+                }
+                return ctx.getString(R.string.model_activity_cooling_hot, duration(s.done * 1000L));
             default:
                 return null;
         }

@@ -212,7 +212,7 @@ public final class CloudLlmRepository
                 {
                     Log.w(TAG, "release failed", e);
                 }
-                ModelActivity.idle();
+                ModelActivity.idleUnlessFailed();   // keep a "stopped to save the battery" line visible
             });
         }
     }

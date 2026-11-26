@@ -2,6 +2,8 @@ package com.nimbusbg.audiobookcanvas.data.extraction;
 
 import android.content.Context;
 
+import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+
 import java.io.IOException;
 
 /**
@@ -34,6 +36,15 @@ public final class LocalLlm
 
         /** Stops a running generation as soon as possible (safe from any thread); the call then fails. */
         default void cancel() { }
+
+        /**
+         * Can this phone run the model, and how well? Cheap (no model load). Settings refuses
+         * CANNOT_RUN / MISSING_MODEL and warns on STRUGGLES before the user switches to it.
+         */
+        default LocalModelCheck.Result check(Context ctx)
+        {
+            return LocalModelCheck.assess(true, true, Long.MAX_VALUE, isAvailable(ctx));
+        }
     }
 
     private static volatile Factory factory;

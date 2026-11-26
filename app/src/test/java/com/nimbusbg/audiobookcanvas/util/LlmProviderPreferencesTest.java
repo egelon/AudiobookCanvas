@@ -18,6 +18,16 @@ public class LlmProviderPreferencesTest
         assertEquals(Provider.GEMINI, LlmProviderPreferences.parse("gemini"));
     }
 
+    @Test
+    public void localCoreCountFallsBackToTheDefault()
+    {
+        assertEquals(2, LlmProviderPreferences.parseThreads("2"));
+        assertEquals(6, LlmProviderPreferences.parseThreads("6"));
+        assertEquals(LlmProviderPreferences.DEFAULT_LOCAL_THREADS, LlmProviderPreferences.parseThreads(null));
+        assertEquals(LlmProviderPreferences.DEFAULT_LOCAL_THREADS, LlmProviderPreferences.parseThreads("0"));
+        assertEquals(LlmProviderPreferences.DEFAULT_LOCAL_THREADS, LlmProviderPreferences.parseThreads("lots"));
+    }
+
     /** RFC 7636 appendix B. */
     @Test
     public void pkceChallengeMatchesTheRfcExample()

@@ -8,6 +8,12 @@ import com.nimbusbg.audiobookcanvas.data.extraction.JsonSalvage;
 import com.nimbusbg.audiobookcanvas.data.extraction.LlmClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
+import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
+import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
+import com.nimbusbg.audiobookcanvas.util.CpuClusters;
+import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
+import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
+import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.kittentts.KittenSupport;
 import com.nimbusbg.llamaspike.LlamaSpike;
 
@@ -18,7 +24,8 @@ import java.util.Locale;
 /**
  * DEBUG BUILDS ONLY: the extraction chain on the side-loaded Gemma 4 E4B GGUF through {@code :llamaspike}
  * (the same engine, template, grammar and sampler the phone replay was scored with: thinking off, so the
- * JSON-schema grammar applies from the first token; temperature 0.2; 16K context; 6 threads).
+ * JSON-schema grammar applies from the first token; temperature 0.2; 16K context). CPU cores come from
+ * Settings ({@code LlmProviderPreferences.getLocalThreads}, default 4: the phone overheats on 6).
  *
  * <p>Model: the first {@code *.gguf} whose name contains "gemma" in
  * {@code getExternalFilesDir(null)/llm_models/} (where the LLM spike reads it). Loaded on first use
@@ -29,11 +36,24 @@ final class LocalGemmaFactory implements LocalLlm.Factory
 {
     private static final String TAG = "LocalGemma";
     private static final int CONTEXT_TOKENS = 16384;
-    private static final int THREADS = 6;
     private static final float TEMPERATURE = 0.2f;
 
     private LlamaSpike llm;
     private File loaded;
+    private int loadedThreads;
+    /** When the last generation ended (elapsedRealtime), for the cool-down; 0 = none yet. */
+    private long lastGenerationEnd;
+    /** Set by {@link #cancel}: a cool-down pause ends at once; cleared by the next {@link #open}. */
+    private volatile boolean cancelled;
+    private long loadedMask;
+    private static Long slowestCluster;
+
+    /** The slowest core cluster of this phone (0 = cores all alike), read once. */
+    static synchronized long slowestCluster()
+    {
+        if (slowestCluster == null) { slowestCluster = CpuClusters.slowestMaskOfThisDevice(); }
+        return slowestCluster;
+    }
 
     static File modelFile(Context ctx)
     {
@@ -45,10 +65,44 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         return found[0];
     }
 
+    private static Boolean cpuFeatures;
+
+    /** The facts behind {@link LocalModelCheck}: arm64, dotprod + i8mm (/proc/cpuinfo), total RAM, model file. */
+    @Override
+    public LocalModelCheck.Result check(Context ctx)
+    {
+        boolean arm64 = java.util.Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains("arm64-v8a");
+        synchronized (LocalGemmaFactory.class)
+        {
+            if (cpuFeatures == null)
+            {
+                String info;
+                try
+                {
+                    info = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("/proc/cpuinfo")),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                }
+                catch (IOException | RuntimeException e)
+                {
+                    info = "";
+                }
+                cpuFeatures = KittenSupport.cpuSupports(info);
+            }
+        }
+        android.app.ActivityManager am = (android.app.ActivityManager) ctx.getApplicationContext()
+                .getSystemService(Context.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        if (am != null) { am.getMemoryInfo(mi); }
+        return LocalModelCheck.assess(arm64, cpuFeatures, mi.totalMem, modelFile(ctx) != null);
+    }
+
     @Override
     public boolean isAvailable(Context ctx)
     {
-        return KittenSupport.isDeviceSupported(ctx) && modelFile(ctx) != null;
+        LocalModelCheck.Verdict v = check(ctx).verdict;
+        // The engine's own native-load gate must agree (it refuses to load on unsupported CPUs).
+        return (v == LocalModelCheck.Verdict.OK || v == LocalModelCheck.Verdict.STRUGGLES)
+                && KittenSupport.isDeviceSupported(ctx);
     }
 
     @Override
@@ -64,21 +118,33 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     {
         File f = modelFile(ctx);
         if (f == null || !KittenSupport.isDeviceSupported(ctx)) { throw new IOException(describe(ctx)); }
-        if (llm == null || !f.equals(loaded))
+        // Cores from Settings (cooler vs faster); a changed value reloads the model (~5 s) on the next chunk.
+        int threads = LlmProviderPreferences.getLocalThreads(ctx);
+        // Efficiency cores (Settings, default on): pin this thread, and so every worker thread the engine
+        // spawns from it, to the slowest cluster; never more threads than that cluster has cores.
+        final long mask = LlmProviderPreferences.useEfficiencyCores(ctx) ? slowestCluster() : 0;
+        if (mask != 0) { threads = Math.min(threads, Long.bitCount(mask)); }
+        LlamaSpike.pinCurrentThread(mask);
+        if (llm == null || !f.equals(loaded) || threads != loadedThreads || mask != loadedMask)
         {
             release();
             long t0 = System.currentTimeMillis();
             try
             {
-                llm = LlamaSpike.load(f, CONTEXT_TOKENS, THREADS, THREADS);
+                llm = LlamaSpike.load(f, CONTEXT_TOKENS, threads, threads);
             }
             catch (RuntimeException e)
             {
                 throw new IOException("could not load " + f.getName() + ": " + e.getMessage(), e);
             }
             loaded = f;
-            Log.i(TAG, "loaded " + f.getName() + " in " + (System.currentTimeMillis() - t0) + " ms");
+            loadedThreads = threads;
+            loadedMask = mask;
+            Log.i(TAG, "loaded " + f.getName() + " in " + (System.currentTimeMillis() - t0) + " ms, " + threads
+                    + " threads, cpus " + (mask == 0 ? "any" : CpuClusters.describe(mask)));
         }
+        cancelled = false;
+        final Context app = ctx.getApplicationContext();
         final LlamaSpike engine = llm;
         return (name, system, user, schema, seed, maxTokens) ->
         {
@@ -86,6 +152,11 @@ final class LocalGemmaFactory implements LocalLlm.Factory
             LlamaSpike.Result r;
             synchronized (LocalGemmaFactory.this)
             {
+                // Battery reserve (Settings): below it and not charging, stop before this step.
+                String low = BatteryReserve.blockReason(app);
+                if (low != null) { throw new IOException(BatteryReserve.ERROR_PREFIX + low); }
+                coolDown(app);
+                LlamaSpike.pinCurrentThread(mask);   // the calling thread may also run cloud calls; re-pin
                 final long genStart[] = {0};
                 r = engine.generate(new String[]{"system", "user"}, new String[]{system, user}, schema.toString(),
                         false, maxTokens, TEMPERATURE, seed, (promptDone, promptTotal, generated, piece) ->
@@ -105,6 +176,7 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                             return true;
                         });
             }
+            lastGenerationEnd = android.os.SystemClock.elapsedRealtime();
             Log.i(TAG, String.format(Locale.US, "%s: %d prompt tok (%.1f/s), %d gen tok (%.1f/s), stop=%s, %d s",
                     name, r.promptTokens, r.promptTokensPerSec(), r.genTokens, r.genTokensPerSec(), r.stop,
                     (System.currentTimeMillis() - t0) / 1000));
@@ -115,9 +187,53 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         };
     }
 
+    /**
+     * Cool-down before a request (Settings -> "Let the phone cool down between steps", {@link CooldownPolicy}):
+     * a fixed rest since the previous generation ended, or waiting while the phone is warm (thermal status
+     * LIGHT or worse), or above X C battery until it has dropped Y C. The first request after a load never
+     * waits; Stop ends the pause at once.
+     */
+    private void coolDown(Context ctx) throws IOException
+    {
+        CooldownPolicy.Settings set = CooldownPolicy.read(ctx);
+        if (!set.enabled || lastGenerationEnd == 0) { return; }
+        long start = android.os.SystemClock.elapsedRealtime();
+        double tempAtStart = PhoneThermal.batteryCelsius(ctx);
+        boolean waited = false;
+        while (true)
+        {
+            if (cancelled) { throw new IOException("cancelled"); }
+            long now = android.os.SystemClock.elapsedRealtime();
+            double temp = set.mode == CooldownPolicy.Mode.TEMPERATURE ? PhoneThermal.batteryCelsius(ctx) : Double.NaN;
+            int status = set.mode == CooldownPolicy.Mode.WARM ? PhoneThermal.status(ctx) : 0;
+            if (!CooldownPolicy.keepWaiting(set, now, lastGenerationEnd, start, status, temp, tempAtStart)) { break; }
+            int seconds = set.mode == CooldownPolicy.Mode.FIXED
+                    ? (int) ((lastGenerationEnd + set.seconds * 1000L - now + 999) / 1000)
+                    : (int) ((now - start) / 1000);
+            ModelActivity.cooling(set.mode.ordinal(), seconds, temp, tempAtStart - set.dropC);
+            waited = true;
+            try
+            {
+                Thread.sleep(1000);
+            }
+            catch (InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+                throw new IOException("cancelled", e);
+            }
+        }
+        if (waited)
+        {
+            Log.i(TAG, "cooled down for " + (android.os.SystemClock.elapsedRealtime() - start) / 1000 + " s ("
+                    + set.mode + ", battery " + PhoneThermal.batteryCelsius(ctx) + " C, thermal status "
+                    + PhoneThermal.status(ctx) + ")");
+        }
+    }
+
     @Override
     public void cancel()
     {
+        cancelled = true;
         LlamaSpike.cancel();   // not synchronized: generate() holds the lock while it runs
     }
 
@@ -136,6 +252,7 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     @Override
     public synchronized void release()
     {
+        lastGenerationEnd = 0;   // a fresh load starts without a pause
         if (llm != null)
         {
             llm.close();
