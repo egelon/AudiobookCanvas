@@ -1,0 +1,139 @@
+# Slovene (sl). Conventions covered: » « chevrons (comma inside the closing mark); „ “ quotes with
+# ‚ ‘ nested; edge: dash-introduced speech (unconfirmed convention).
+
+=== sl: story, » « chevrons
+lang: sl
+text:
+Dež ni ponehal vse od poldneva, in ko je Mara Voss prišla do pristaniške pisarne, je bil njen plašč premočen do zadnje niti.
+»Pozni ste,« je rekel kapitan Ilja Brandt, ne da bi dvignil pogled od knjige.
+»Most je bil zaprt. Morala sem naokrog, mimo mlina.« Otresla si je vodo z rokavov. »Ali Postovka nocoj še izpluje?«
+»To je odvisno od vašega brata.« Končno je dvignil oči. »Tomas mi je včeraj obljubil karte. Videl nisem ne kart ne Tomasa.«
+Mara je začutila, kako jo stiska v želodcu. Tomas še nikoli v življenju ni zamudil nobene dostave.
+»Prišel bo,« je rekla, odločneje, kot se je počutila.
+»Bolje zanj.« Brandt je knjigo s treskom zaprl. »Štiridesetih duš ne bom peljal mimo Iglastih čeri na slepo.«
+Vrata so se s treskom odprla in noter se je opotekel kakih deset let star deček, ves zasopel, k prsim pa je stiskal usnjen tulec.
+»Gospodična Voss! Gospodična Voss, rekel je, naj vam dam tole in naj vam povem, da ga ne čakajte!«
+»Kdo je rekel, Pip? Kje je moj brat?«
+»Pri starem svetilniku. Z njim sta bila dva moška.« Deček je pogoltnil slino. »Ni bilo videti, da bi hotel biti tam, gospodična.«
+Uro pozneje se je svetilnik dvignil iz teme kot odlomljen zob. Mara je pustila svetilko zastrto in zadnji del steze prehodila po otipu.
+Z galerije so se spuščali glasovi, tihi in brez naglice.
+»Zelo potrpežljivi ste bili z nami, gospod Voss,« je govorila neka ženska. »Res upam, da mi tega ne bo treba obžalovati.«
+»Dal sem vam, kar ste zahtevali,« je odgovoril Tomas. Njegov glas je bil hripav. »Pustite me domov, madame Corvin.«
+»Kmalu,« je rekla ženska in se tiho zasmejala. »Zelo kmalu.«
+expect:
+N| Dež ni ponehal vse od poldneva, in ko je Mara Voss prišla do pristaniške pisarne, je bil njen plašč premočen do zadnje niti.
+S| »Pozni ste,«
+N| je rekel kapitan Ilja Brandt, ne da bi dvignil pogled od knjige.
+S| »Most je bil zaprt. Morala sem naokrog, mimo mlina.«
+N| Otresla si je vodo z rokavov.
+S| »Ali Postovka nocoj še izpluje?«
+S| »To je odvisno od vašega brata.«
+N| Končno je dvignil oči.
+S| »Tomas mi je včeraj obljubil karte. Videl nisem ne kart ne Tomasa.«
+N| Mara je začutila, kako jo stiska v želodcu. Tomas še nikoli v življenju ni zamudil nobene dostave.
+S| »Prišel bo,«
+N| je rekla, odločneje, kot se je počutila.
+S| »Bolje zanj.«
+N| Brandt je knjigo s treskom zaprl.
+S| »Štiridesetih duš ne bom peljal mimo Iglastih čeri na slepo.«
+N| Vrata so se s treskom odprla in noter se je opotekel kakih deset let star deček, ves zasopel, k prsim pa je stiskal usnjen tulec.
+S| »Gospodična Voss! Gospodična Voss, rekel je, naj vam dam tole in naj vam povem, da ga ne čakajte!«
+S| »Kdo je rekel, Pip? Kje je moj brat?«
+S| »Pri starem svetilniku. Z njim sta bila dva moška.«
+N| Deček je pogoltnil slino.
+S| »Ni bilo videti, da bi hotel biti tam, gospodična.«
+N| Uro pozneje se je svetilnik dvignil iz teme kot odlomljen zob. Mara je pustila svetilko zastrto in zadnji del steze prehodila po otipu.
+N| Z galerije so se spuščali glasovi, tihi in brez naglice.
+S| »Zelo potrpežljivi ste bili z nami, gospod Voss,«
+N| je govorila neka ženska.
+S| »Res upam, da mi tega ne bo treba obžalovati.«
+S| »Dal sem vam, kar ste zahtevali,«
+N| je odgovoril Tomas. Njegov glas je bil hripav.
+S| »Pustite me domov, madame Corvin.«
+S| »Kmalu,«
+N| je rekla ženska in se tiho zasmejala.
+S| »Zelo kmalu.«
+
+=== sl: short, „ “ quotes
+lang: sl
+text:
+„Pozni ste,“ je rekel kapitan Ilja Brandt, ne da bi dvignil pogled od knjige.
+„Most je bil zaprt. Morala sem naokrog, mimo mlina.“ Otresla si je vodo z rokavov. „Ali Postovka nocoj še izpluje?“
+Mara je začutila, kako jo stiska v želodcu. Tomas še nikoli v življenju ni zamudil nobene dostave.
+„Kdo je rekel, Pip? Kje je moj brat?“
+„Zelo potrpežljivi ste bili z nami, gospod Voss,“ je govorila neka ženska. „Res upam, da mi tega ne bo treba obžalovati.“
+„Kmalu,“ je rekla ženska in se tiho zasmejala. „Zelo kmalu.“
+expect:
+S| „Pozni ste,“
+N| je rekel kapitan Ilja Brandt, ne da bi dvignil pogled od knjige.
+S| „Most je bil zaprt. Morala sem naokrog, mimo mlina.“
+N| Otresla si je vodo z rokavov.
+S| „Ali Postovka nocoj še izpluje?“
+N| Mara je začutila, kako jo stiska v želodcu. Tomas še nikoli v življenju ni zamudil nobene dostave.
+S| „Kdo je rekel, Pip? Kje je moj brat?“
+S| „Zelo potrpežljivi ste bili z nami, gospod Voss,“
+N| je govorila neka ženska.
+S| „Res upam, da mi tega ne bo treba obžalovati.“
+S| „Kmalu,“
+N| je rekla ženska in se tiho zasmejala.
+S| „Zelo kmalu.“
+
+=== sl: edge, tag inserted inside one sentence
+lang: sl
+text:
+»In kje,« je vprašal Brandt, »je vaš brat hodil ves večer?«
+»Če ga do polnoči ne bo,« je rekel, »ne izplujemo.«
+expect:
+S| »In kje,«
+N| je vprašal Brandt,
+S| »je vaš brat hodil ves večer?«
+S| »Če ga do polnoči ne bo,«
+N| je rekel,
+S| »ne izplujemo.«
+
+=== sl: edge, tag first with colon
+lang: sl
+text:
+Brandt je končno dvignil oči in vprašal: »Kje je vaš brat?«
+expect:
+N| Brandt je končno dvignil oči in vprašal:
+S| »Kje je vaš brat?«
+
+=== sl: edge, question and exclamation followed by a lower-case tag
+lang: sl
+text:
+»Kje je?« je vprašala Mara.
+»Bežite!« je zavpil Pip in izginil v temi.
+expect:
+S| »Kje je?«
+N| je vprašala Mara.
+S| »Bežite!«
+N| je zavpil Pip in izginil v temi.
+
+=== sl: edge, nested quotation inside speech (‚ ‘ inside „ “, „ “ inside » «)
+lang: sl
+text:
+„Rekel je samo: ‚Ne čakajte me!‘ in stekel,“ je povedal Pip.
+»Rekel je samo: „Ne čakajte me!“ in stekel,« je povedal Pip.
+expect:
+S| „Rekel je samo: ‚Ne čakajte me!‘ in stekel,“
+N| je povedal Pip.
+S| »Rekel je samo: „Ne čakajte me!“ in stekel,«
+N| je povedal Pip.
+
+=== sl: edge, quoted ship name and nickname inside narration
+lang: sl
+text:
+V knjigi je bila »Postovka« dvakrat vpisana kot »zamujena«, staremu svetilniku pa na pomolu nihče ni rekel drugače kot »Zob«.
+expect:
+N| V knjigi je bila »Postovka« dvakrat vpisana kot »zamujena«, staremu svetilniku pa na pomolu nihče ni rekel drugače kot »Zob«.
+
+=== sl: edge, dash-introduced speech (unconfirmed convention)
+lang: sl
+text:
+– Pozni ste, – je rekel kapitan Brandt.
+– Most je bil zaprt.
+expect:
+S| – Pozni ste,
+N| – je rekel kapitan Brandt.
+S| – Most je bil zaprt.

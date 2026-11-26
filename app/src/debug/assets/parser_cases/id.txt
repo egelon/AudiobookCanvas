@@ -1,0 +1,137 @@
+# Indonesian (id). Conventions covered: “ ” quotes with ‘ ’ nested; straight " " with ' ' nested (the
+# form printed by EYD V); comma inside the closing mark; tag first with a comma.
+
+=== id: story, “ ” quotes
+lang: id
+text:
+Hujan belum juga reda sejak tengah hari, dan ketika Mara Voss tiba di kantor pelabuhan, mantelnya sudah basah kuyup.
+“Kau terlambat,” kata Kapten Ilya Brandt tanpa mengangkat pandangan dari buku besarnya.
+“Jembatannya ditutup. Aku terpaksa memutar lewat penggilingan.” Ia mengibaskan air dari lengan mantelnya. “Apakah Kestrel masih berlayar malam ini?”
+“Itu tergantung kakakmu.” Akhirnya ia mengangkat mata. “Tomas berjanji menyerahkan peta-peta itu kemarin. Aku belum melihat petanya, juga belum melihat Tomas.”
+Mara merasa perutnya mengencang. Seumur hidupnya Tomas belum pernah melewatkan satu kiriman pun.
+“Dia akan datang,” katanya, lebih tegas daripada yang ia rasakan.
+“Sebaiknya begitu.” Brandt menutup buku besar itu dengan keras. “Aku tidak akan membawa empat puluh jiwa melewati Karang Jarum dengan menebak-nebak.”
+Pintu terbanting terbuka dan seorang anak lelaki berumur kira-kira sepuluh tahun terhuyung masuk, terengah-engah, mendekap tabung kulit di dadanya.
+“Nona Voss! Nona Voss, dia bilang saya harus memberikan ini kepada Nona dan menyampaikan supaya Nona tidak menunggunya!”
+“Siapa yang bilang, Pip? Di mana kakakku?”
+“Di mercusuar tua. Ada dua lelaki bersamanya.” Anak itu menelan ludah. “Kelihatannya dia tidak ingin berada di sana, Nona.”
+Sejam kemudian mercusuar itu menjulang dari kegelapan seperti gigi yang patah. Mara membiarkan lenteranya tertutup dan mendaki sisa jalan setapak itu dengan meraba-raba.
+Suara-suara melayang turun dari galeri, rendah dan tidak tergesa-gesa.
+“Anda sudah sangat sabar terhadap kami, Tuan Voss,” seorang perempuan sedang berkata. “Saya sungguh berharap Anda tidak membuat saya menyesalinya.”
+“Saya sudah memberikan apa yang kalian minta,” jawab Tomas. Suaranya serak. “Biarkan saya pulang, Madame Corvin.”
+“Segera,” kata perempuan itu, lalu tertawa pelan. “Segera sekali.”
+expect:
+N| Hujan belum juga reda sejak tengah hari, dan ketika Mara Voss tiba di kantor pelabuhan, mantelnya sudah basah kuyup.
+S| “Kau terlambat,”
+N| kata Kapten Ilya Brandt tanpa mengangkat pandangan dari buku besarnya.
+S| “Jembatannya ditutup. Aku terpaksa memutar lewat penggilingan.”
+N| Ia mengibaskan air dari lengan mantelnya.
+S| “Apakah Kestrel masih berlayar malam ini?”
+S| “Itu tergantung kakakmu.”
+N| Akhirnya ia mengangkat mata.
+S| “Tomas berjanji menyerahkan peta-peta itu kemarin. Aku belum melihat petanya, juga belum melihat Tomas.”
+N| Mara merasa perutnya mengencang. Seumur hidupnya Tomas belum pernah melewatkan satu kiriman pun.
+S| “Dia akan datang,”
+N| katanya, lebih tegas daripada yang ia rasakan.
+S| “Sebaiknya begitu.”
+N| Brandt menutup buku besar itu dengan keras.
+S| “Aku tidak akan membawa empat puluh jiwa melewati Karang Jarum dengan menebak-nebak.”
+N| Pintu terbanting terbuka dan seorang anak lelaki berumur kira-kira sepuluh tahun terhuyung masuk, terengah-engah, mendekap tabung kulit di dadanya.
+S| “Nona Voss! Nona Voss, dia bilang saya harus memberikan ini kepada Nona dan menyampaikan supaya Nona tidak menunggunya!”
+S| “Siapa yang bilang, Pip? Di mana kakakku?”
+S| “Di mercusuar tua. Ada dua lelaki bersamanya.”
+N| Anak itu menelan ludah.
+S| “Kelihatannya dia tidak ingin berada di sana, Nona.”
+N| Sejam kemudian mercusuar itu menjulang dari kegelapan seperti gigi yang patah. Mara membiarkan lenteranya tertutup dan mendaki sisa jalan setapak itu dengan meraba-raba.
+N| Suara-suara melayang turun dari galeri, rendah dan tidak tergesa-gesa.
+S| “Anda sudah sangat sabar terhadap kami, Tuan Voss,”
+N| seorang perempuan sedang berkata.
+S| “Saya sungguh berharap Anda tidak membuat saya menyesalinya.”
+S| “Saya sudah memberikan apa yang kalian minta,”
+N| jawab Tomas. Suaranya serak.
+S| “Biarkan saya pulang, Madame Corvin.”
+S| “Segera,”
+N| kata perempuan itu, lalu tertawa pelan.
+S| “Segera sekali.”
+
+=== id: short, straight " quotes
+lang: id
+text:
+"Kau terlambat," kata Kapten Ilya Brandt tanpa mengangkat pandangan dari buku besarnya.
+"Jembatannya ditutup. Aku terpaksa memutar lewat penggilingan." Ia mengibaskan air dari lengan mantelnya. "Apakah Kestrel masih berlayar malam ini?"
+Mara merasa perutnya mengencang. Seumur hidupnya Tomas belum pernah melewatkan satu kiriman pun.
+"Siapa yang bilang, Pip? Di mana kakakku?"
+"Anda sudah sangat sabar terhadap kami, Tuan Voss," seorang perempuan sedang berkata. "Saya sungguh berharap Anda tidak membuat saya menyesalinya."
+"Segera," kata perempuan itu, lalu tertawa pelan. "Segera sekali."
+expect:
+S| "Kau terlambat,"
+N| kata Kapten Ilya Brandt tanpa mengangkat pandangan dari buku besarnya.
+S| "Jembatannya ditutup. Aku terpaksa memutar lewat penggilingan."
+N| Ia mengibaskan air dari lengan mantelnya.
+S| "Apakah Kestrel masih berlayar malam ini?"
+N| Mara merasa perutnya mengencang. Seumur hidupnya Tomas belum pernah melewatkan satu kiriman pun.
+S| "Siapa yang bilang, Pip? Di mana kakakku?"
+S| "Anda sudah sangat sabar terhadap kami, Tuan Voss,"
+N| seorang perempuan sedang berkata.
+S| "Saya sungguh berharap Anda tidak membuat saya menyesalinya."
+S| "Segera,"
+N| kata perempuan itu, lalu tertawa pelan.
+S| "Segera sekali."
+
+=== id: edge, tag inserted inside one sentence
+lang: id
+text:
+“Kalau dia belum datang sampai tengah malam,” kata Brandt, “kita tidak berlayar.”
+expect:
+S| “Kalau dia belum datang sampai tengah malam,”
+N| kata Brandt,
+S| “kita tidak berlayar.”
+
+=== id: edge, tag first with a comma
+lang: id
+text:
+Brandt akhirnya mengangkat mata dan bertanya, “Di mana kakakmu?”
+Kata Mara tanpa ragu, "Dia sedang dalam perjalanan."
+expect:
+N| Brandt akhirnya mengangkat mata dan bertanya,
+S| “Di mana kakakmu?”
+N| Kata Mara tanpa ragu,
+S| "Dia sedang dalam perjalanan."
+
+=== id: edge, question and exclamation followed by a lower-case tag
+lang: id
+text:
+“Di mana dia?” tanya Mara.
+“Lari!” seru Pip, lalu menghilang ke dalam gelap.
+expect:
+S| “Di mana dia?”
+N| tanya Mara.
+S| “Lari!”
+N| seru Pip, lalu menghilang ke dalam gelap.
+
+=== id: edge, single-quoted quotation nested inside speech
+lang: id
+text:
+“Dia cuma bilang, ‘Jangan tunggu aku,’ lalu lari,” cerita Pip.
+"Dia cuma bilang, 'Jangan tunggu aku,' lalu lari," cerita Pip.
+expect:
+S| “Dia cuma bilang, ‘Jangan tunggu aku,’ lalu lari,”
+N| cerita Pip.
+S| "Dia cuma bilang, 'Jangan tunggu aku,' lalu lari,"
+N| cerita Pip.
+
+=== id: edge, quoted term and nickname inside narration
+lang: id
+text:
+Di buku besar itu Kestrel dua kali dicatat "terlambat", dan orang-orang dermaga menyebut mercusuar tua itu "si Gigi".
+expect:
+N| Di buku besar itu Kestrel dua kali dicatat "terlambat", dan orang-orang dermaga menyebut mercusuar tua itu "si Gigi".
+
+=== id: edge, apostrophe in a transliterated word next to straight single quotes
+lang: id
+text:
+"Kapal itu berangkat hari Jum'at," kata Brandt. "Kata kakakmu, 'Jum'at pagi petanya sudah siap.'"
+expect:
+S| "Kapal itu berangkat hari Jum'at,"
+N| kata Brandt.
+S| "Kata kakakmu, 'Jum'at pagi petanya sudah siap.'"

@@ -1,0 +1,144 @@
+# Czech (cs). Conventions covered: „ “ quotes (comma inside the closing mark) with ‚ ‘ nested;
+# » « chevrons; edge: dash-introduced speech (unconfirmed in the norm), straight " fallback.
+
+=== cs: story, „ “ quotes
+lang: cs
+text:
+Déšť neustal od poledne, a než Mara Vossová došla k přístavní kanceláři, měla kabát promočený skrz naskrz.
+„Jdete pozdě,“ řekl kapitán Ilja Brandt, aniž zvedl oči od lodní knihy.
+„Most byl zavřený. Musela jsem to obejít kolem mlýna.“ Setřásla si vodu z rukávů. „Vyplouvá Poštolka dnes večer?“
+„To záleží na vašem bratrovi.“ Konečně zvedl oči. „Tomas mi včera slíbil mapy. Neviděl jsem ani mapy, ani Tomase.“
+Mara ucítila, jak se jí svírá žaludek. Tomas ještě nikdy v životě nezmeškal jedinou dodávku.
+„Přijde,“ řekla pevněji, než jak se cítila.
+„To by měl.“ Brandt knihu s klapnutím zavřel. „Nepovezu čtyřicet duší kolem Jehlových skal jen tak naslepo.“
+Dveře se rozlétly a dovnitř vpadl asi desetiletý chlapec, celý udýchaný, a tiskl si k hrudi kožené pouzdro.
+„Slečno Vossová! Slečno Vossová, říkal, že vám mám dát tohle a vyřídit, ať na něj nečekáte!“
+„Kdo to říkal, Pipe? Kde je můj bratr?“
+„U starého majáku. Byli s ním dva muži.“ Chlapec polkl. „Nevypadal, že by tam chtěl být, slečno.“
+O hodinu později se maják vynořil ze tmy jako vylomený zub. Mara nechala lucernu zacloněnou a poslední úsek stezky vystoupala po hmatu.
+Z ochozu se dolů nesly hlasy, tiché a neuspěchané.
+„Měl jste s námi velkou trpělivost, pane Vossi,“ říkala nějaká žena. „Pevně doufám, že mě nedonutíte toho litovat.“
+„Dal jsem vám, oč jste žádali,“ odpověděl Tomas. Hlas měl ochraptělý. „Pusťte mě domů, madame Corvinová.“
+„Brzy,“ řekla žena a tiše se zasmála. „Velmi brzy.“
+expect:
+N| Déšť neustal od poledne, a než Mara Vossová došla k přístavní kanceláři, měla kabát promočený skrz naskrz.
+S| „Jdete pozdě,“
+N| řekl kapitán Ilja Brandt, aniž zvedl oči od lodní knihy.
+S| „Most byl zavřený. Musela jsem to obejít kolem mlýna.“
+N| Setřásla si vodu z rukávů.
+S| „Vyplouvá Poštolka dnes večer?“
+S| „To záleží na vašem bratrovi.“
+N| Konečně zvedl oči.
+S| „Tomas mi včera slíbil mapy. Neviděl jsem ani mapy, ani Tomase.“
+N| Mara ucítila, jak se jí svírá žaludek. Tomas ještě nikdy v životě nezmeškal jedinou dodávku.
+S| „Přijde,“
+N| řekla pevněji, než jak se cítila.
+S| „To by měl.“
+N| Brandt knihu s klapnutím zavřel.
+S| „Nepovezu čtyřicet duší kolem Jehlových skal jen tak naslepo.“
+N| Dveře se rozlétly a dovnitř vpadl asi desetiletý chlapec, celý udýchaný, a tiskl si k hrudi kožené pouzdro.
+S| „Slečno Vossová! Slečno Vossová, říkal, že vám mám dát tohle a vyřídit, ať na něj nečekáte!“
+S| „Kdo to říkal, Pipe? Kde je můj bratr?“
+S| „U starého majáku. Byli s ním dva muži.“
+N| Chlapec polkl.
+S| „Nevypadal, že by tam chtěl být, slečno.“
+N| O hodinu později se maják vynořil ze tmy jako vylomený zub. Mara nechala lucernu zacloněnou a poslední úsek stezky vystoupala po hmatu.
+N| Z ochozu se dolů nesly hlasy, tiché a neuspěchané.
+S| „Měl jste s námi velkou trpělivost, pane Vossi,“
+N| říkala nějaká žena.
+S| „Pevně doufám, že mě nedonutíte toho litovat.“
+S| „Dal jsem vám, oč jste žádali,“
+N| odpověděl Tomas. Hlas měl ochraptělý.
+S| „Pusťte mě domů, madame Corvinová.“
+S| „Brzy,“
+N| řekla žena a tiše se zasmála.
+S| „Velmi brzy.“
+
+=== cs: short, » « chevrons
+lang: cs
+text:
+»Jdete pozdě,« řekl kapitán Ilja Brandt, aniž zvedl oči od lodní knihy.
+»Most byl zavřený. Musela jsem to obejít kolem mlýna.« Setřásla si vodu z rukávů. »Vyplouvá Poštolka dnes večer?«
+Mara ucítila, jak se jí svírá žaludek. Tomas ještě nikdy v životě nezmeškal jedinou dodávku.
+»Kdo to říkal, Pipe? Kde je můj bratr?«
+»Měl jste s námi velkou trpělivost, pane Vossi,« říkala nějaká žena. »Pevně doufám, že mě nedonutíte toho litovat.«
+»Brzy,« řekla žena a tiše se zasmála. »Velmi brzy.«
+expect:
+S| »Jdete pozdě,«
+N| řekl kapitán Ilja Brandt, aniž zvedl oči od lodní knihy.
+S| »Most byl zavřený. Musela jsem to obejít kolem mlýna.«
+N| Setřásla si vodu z rukávů.
+S| »Vyplouvá Poštolka dnes večer?«
+N| Mara ucítila, jak se jí svírá žaludek. Tomas ještě nikdy v životě nezmeškal jedinou dodávku.
+S| »Kdo to říkal, Pipe? Kde je můj bratr?«
+S| »Měl jste s námi velkou trpělivost, pane Vossi,«
+N| říkala nějaká žena.
+S| »Pevně doufám, že mě nedonutíte toho litovat.«
+S| »Brzy,«
+N| řekla žena a tiše se zasmála.
+S| »Velmi brzy.«
+
+=== cs: edge, tag inserted inside one sentence
+lang: cs
+text:
+„Jestli do půlnoci nepřijde,“ pravil Brandt, „nevyplujeme.“
+expect:
+S| „Jestli do půlnoci nepřijde,“
+N| pravil Brandt,
+S| „nevyplujeme.“
+
+=== cs: edge, tag first with colon
+lang: cs
+text:
+Brandt konečně zvedl oči a zeptal se: „Kde je váš bratr?“
+expect:
+N| Brandt konečně zvedl oči a zeptal se:
+S| „Kde je váš bratr?“
+
+=== cs: edge, question and exclamation followed by a lower-case tag
+lang: cs
+text:
+„Kde je?“ zeptala se Mara.
+„Utíkejte!“ vykřikl Pip a zmizel ve tmě.
+expect:
+S| „Kde je?“
+N| zeptala se Mara.
+S| „Utíkejte!“
+N| vykřikl Pip a zmizel ve tmě.
+
+=== cs: edge, ‚ ‘ quotation nested inside „ “ speech
+lang: cs
+text:
+„Řekl mi jen: ‚Nečekejte na mě!‘“ vyhrkl Pip.
+„Slyšel jsi dobře, že říkal ‚maják‘?“ zeptala se.
+expect:
+S| „Řekl mi jen: ‚Nečekejte na mě!‘“
+N| vyhrkl Pip.
+S| „Slyšel jsi dobře, že říkal ‚maják‘?“
+N| zeptala se.
+
+=== cs: edge, quoted ship name and nickname inside narration
+lang: cs
+text:
+V lodní knize byla „Poštolka“ dvakrát zapsána jako „opožděná“ a starému majáku nikdo v přístavu neřekl jinak než „Zub“.
+expect:
+N| V lodní knize byla „Poštolka“ dvakrát zapsána jako „opožděná“ a starému majáku nikdo v přístavu neřekl jinak než „Zub“.
+
+=== cs: edge, dash-introduced speech (unconfirmed in the norm)
+lang: cs
+text:
+– Jdete pozdě, – řekl kapitán Brandt.
+– Most byl zavřený.
+expect:
+S| – Jdete pozdě,
+N| – řekl kapitán Brandt.
+S| – Most byl zavřený.
+
+=== cs: edge, straight " quotes (plain-text e-book)
+lang: cs
+text:
+"Přijde," řekla pevně. "Vždycky přišel."
+expect:
+S| "Přijde,"
+N| řekla pevně.
+S| "Vždycky přišel."

@@ -1,0 +1,3 @@
+# Byte-exact upstream copies (LICENSE.md is pinned by sha256); never convert line endings.
+model-notice/LICENSE.md -text
+src/main/assets/kitten/NOTICE.txt -text

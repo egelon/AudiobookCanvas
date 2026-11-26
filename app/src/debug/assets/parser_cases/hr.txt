@@ -1,0 +1,161 @@
+# Croatian (hr). Conventions covered: „ ” quotes (comma after the closing mark) with ‘ ’ nested;
+# dash – spaced (tag between dashes; official form keeping the period before the tag; speech after a
+# colon on the same line); » « chevrons.
+
+=== hr: story, „ ” quotes
+lang: hr
+text:
+Kiša nije prestajala od podneva, i dok je Mara Voss stigla do lučkog ureda, kaput joj je bio posve promočen.
+„Kasnite”, rekao je kapetan Ilja Brandt ne dižući pogled s knjige.
+„Most je bio zatvoren. Morala sam okolo, pokraj mlina.” Otresla je vodu s rukava. „Isplovljava li Vjetruša večeras?”
+„To ovisi o vašem bratu.” Napokon je podigao pogled. „Tomas mi je jučer obećao karte. Nisam vidio ni karte ni Tomasa.”
+Mara je osjetila kako joj se želudac steže. Tomas nikad u životu nije propustio isporuku.
+„Doći će”, rekla je, odlučnije nego što se osjećala.
+„Bolje mu je.” Brandt je s treskom zaklopio knjigu. „Ne vodim četrdeset duša pokraj Iglenih stijena nasumce.”
+Vrata su se s treskom otvorila i unutra je uletio dječak od možda deset godina, bez daha, stišćući na prsa kožni tuljac.
+„Gospođice Voss! Gospođice Voss, rekao je da vam dam ovo i da vam kažem da ga ne čekate!”
+„Tko je rekao, Pip? Gdje mi je brat?”
+„Kod starog svjetionika. S njim su bila dva čovjeka.” Dječak je progutao slinu. „Nije izgledao kao da želi biti ondje, gospođice.”
+Sat poslije svjetionik se izdigao iz mraka poput slomljenog zuba. Mara je ostavila svjetiljku zaklonjenu i posljednji dio staze prešla pipajući.
+S galerije su dopirali glasovi, tihi i bez žurbe.
+„Bili ste vrlo strpljivi s nama, gospodine Voss”, govorila je neka žena. „Iskreno se nadam da me nećete natjerati da to požalim.”
+„Dao sam vam što ste tražili”, odgovorio je Tomas. Glas mu je bio promukao. „Pustite me kući, madame Corvin.”
+„Uskoro”, rekla je žena i tiho se nasmijala. „Vrlo skoro.”
+expect:
+N| Kiša nije prestajala od podneva, i dok je Mara Voss stigla do lučkog ureda, kaput joj je bio posve promočen.
+S| „Kasnite”,
+N| rekao je kapetan Ilja Brandt ne dižući pogled s knjige.
+S| „Most je bio zatvoren. Morala sam okolo, pokraj mlina.”
+N| Otresla je vodu s rukava.
+S| „Isplovljava li Vjetruša večeras?”
+S| „To ovisi o vašem bratu.”
+N| Napokon je podigao pogled.
+S| „Tomas mi je jučer obećao karte. Nisam vidio ni karte ni Tomasa.”
+N| Mara je osjetila kako joj se želudac steže. Tomas nikad u životu nije propustio isporuku.
+S| „Doći će”,
+N| rekla je, odlučnije nego što se osjećala.
+S| „Bolje mu je.”
+N| Brandt je s treskom zaklopio knjigu.
+S| „Ne vodim četrdeset duša pokraj Iglenih stijena nasumce.”
+N| Vrata su se s treskom otvorila i unutra je uletio dječak od možda deset godina, bez daha, stišćući na prsa kožni tuljac.
+S| „Gospođice Voss! Gospođice Voss, rekao je da vam dam ovo i da vam kažem da ga ne čekate!”
+S| „Tko je rekao, Pip? Gdje mi je brat?”
+S| „Kod starog svjetionika. S njim su bila dva čovjeka.”
+N| Dječak je progutao slinu.
+S| „Nije izgledao kao da želi biti ondje, gospođice.”
+N| Sat poslije svjetionik se izdigao iz mraka poput slomljenog zuba. Mara je ostavila svjetiljku zaklonjenu i posljednji dio staze prešla pipajući.
+N| S galerije su dopirali glasovi, tihi i bez žurbe.
+S| „Bili ste vrlo strpljivi s nama, gospodine Voss”,
+N| govorila je neka žena.
+S| „Iskreno se nadam da me nećete natjerati da to požalim.”
+S| „Dao sam vam što ste tražili”,
+N| odgovorio je Tomas. Glas mu je bio promukao.
+S| „Pustite me kući, madame Corvin.”
+S| „Uskoro”,
+N| rekla je žena i tiho se nasmijala.
+S| „Vrlo skoro.”
+
+=== hr: short, – dash
+lang: hr
+text:
+– Kasnite – rekao je kapetan Ilja Brandt ne dižući pogled s knjige.
+– Most je bio zatvoren. Morala sam okolo, pokraj mlina. – Otresla je vodu s rukava. – Isplovljava li Vjetruša večeras?
+Mara je osjetila kako joj se želudac steže. Tomas nikad u životu nije propustio isporuku.
+– Tko je rekao, Pip? Gdje mi je brat?
+– Gdje je? – upitala je Mara.
+– Uskoro – rekla je žena i tiho se nasmijala. – Vrlo skoro.
+expect:
+S| – Kasnite
+N| – rekao je kapetan Ilja Brandt ne dižući pogled s knjige.
+S| – Most je bio zatvoren. Morala sam okolo, pokraj mlina.
+N| – Otresla je vodu s rukava.
+S| – Isplovljava li Vjetruša večeras?
+N| Mara je osjetila kako joj se želudac steže. Tomas nikad u životu nije propustio isporuku.
+S| – Tko je rekao, Pip? Gdje mi je brat?
+S| – Gdje je?
+N| – upitala je Mara.
+S| – Uskoro
+N| – rekla je žena i tiho se nasmijala.
+S| – Vrlo skoro.
+
+=== hr: short, » « chevrons
+lang: hr
+text:
+»Kasnite«, rekao je kapetan Ilja Brandt ne dižući pogled s knjige.
+»Most je bio zatvoren.« Otresla je vodu s rukava. »Isplovljava li Vjetruša večeras?«
+»Tko je rekao, Pip? Gdje mi je brat?«
+»Uskoro«, rekla je žena i tiho se nasmijala. »Vrlo skoro.«
+expect:
+S| »Kasnite«,
+N| rekao je kapetan Ilja Brandt ne dižući pogled s knjige.
+S| »Most je bio zatvoren.«
+N| Otresla je vodu s rukava.
+S| »Isplovljava li Vjetruša večeras?«
+S| »Tko je rekao, Pip? Gdje mi je brat?«
+S| »Uskoro«,
+N| rekla je žena i tiho se nasmijala.
+S| »Vrlo skoro.«
+
+=== hr: edge, dash, official form keeping the period before the tag
+lang: hr
+text:
+– Doći će. – rekla je Mara.
+expect:
+S| – Doći će.
+N| – rekla je Mara.
+
+=== hr: edge, tag inserted inside one sentence (dash and quotes)
+lang: hr
+text:
+– Ako ne dođe do ponoći – rekao je Brandt – ne isplovljavamo.
+„Dobro sam, kapetane,” rekla je Mara, „iako to nitko ne vidi.”
+„Ako ne dođe do ponoći”, rekao je Brandt, „ne isplovljavamo.”
+expect:
+S| – Ako ne dođe do ponoći
+N| – rekao je Brandt
+S| – ne isplovljavamo.
+S| „Dobro sam, kapetane,”
+N| rekla je Mara,
+S| „iako to nitko ne vidi.”
+S| „Ako ne dođe do ponoći”,
+N| rekao je Brandt,
+S| „ne isplovljavamo.”
+
+=== hr: edge, speech after a colon on the same line, closed with a dash before more narration
+lang: hr
+text:
+Brandt je podigao pogled i upitao: – Gdje vam je brat? – i dodao: – Čekam ga od jučer.
+Mara je rekla: „Doći će.”
+expect:
+N| Brandt je podigao pogled i upitao:
+S| – Gdje vam je brat?
+N| – i dodao:
+S| – Čekam ga od jučer.
+N| Mara je rekla:
+S| „Doći će.”
+
+=== hr: edge, question and exclamation followed by a lower-case tag (quotes)
+lang: hr
+text:
+„Gdje je?” upitala je Mara.
+„Bježite!” viknuo je Pip i nestao u mraku.
+expect:
+S| „Gdje je?”
+N| upitala je Mara.
+S| „Bježite!”
+N| viknuo je Pip i nestao u mraku.
+
+=== hr: edge, ‘ ’ quotation nested inside „ ” speech
+lang: hr
+text:
+„Rekao je samo: ‘Ne čekajte me!’ i potrčao”, ispričao je Pip.
+expect:
+S| „Rekao je samo: ‘Ne čekajte me!’ i potrčao”,
+N| ispričao je Pip.
+
+=== hr: edge, quoted ship name and nickname inside narration
+lang: hr
+text:
+U knjizi je „Vjetruša” dvaput bila upisana kao „zakašnjela”, a stari svjetionik nitko na rivi nije zvao drukčije nego „Zub”.
+expect:
+N| U knjizi je „Vjetruša” dvaput bila upisana kao „zakašnjela”, a stari svjetionik nitko na rivi nije zvao drukčije nego „Zub”.

@@ -1,0 +1,82 @@
+# Model comparison (same passes, same variants, same scoring)
+
+Reference = the app's stored gpt-5.4 output (book 1, chunks 0-9). Teacher-forced = each pass gets gpt-5.4's
+upstream; chain = every pass gets the previous passes' own output, chunks 0-9 in order, 5 seeds.
+Variants: profile v1, cast v3, speakers v8 (chain: v8), scenes v6, sound v2, delivery v1 (chain best2).
+
+| metric | Gemma-4-E4B-it Q4_0 (LM Studio, raw mode) | Gemma-3-4B-it bf16 (OpenRouter, Parasail) |
+|---|---|---|
+| speakers, teacher-forced (acc_adj) | **0.868** | 0.611 |
+| speakers, chain | **0.868** | 0.585 |
+| scenes boundary F1 (1:1, +-1 line) | **0.485** | 0.228 |
+| cast: reference speakers available | **0.916** | 0.836 |
+| cast: people listed per chunk (ref-like ~8) | 8.4 | 24.3 (returns the whole roster) |
+| delivery mood agreement | **0.547** | 0.31 |
+| sound key Jaccard / cues per scene (ref ~3.5) | **0.23 / 3.3** | 0.09 / 2.0 |
+| app parser on chained output (failed sections, spans exact) | 0, 683/683 | 0, 683/683 |
+| wall time per chunk (chain, 5 chains in parallel) | ~367 s (PC GPU, shared) | ~66 s |
+
+Notes: Gemma 3 on OpenRouter needs the lax-provider handling (`lab/common.py _call_openrouter`); scores are
+a lower bound for the model, but the gap is far larger than what salvaged fields can explain (speaker
+replies were complete in every run after re-asks). The prompts were tuned on Gemma 4; Gemma 3 may gain
+from its own tuning, but it starts ~26 points behind on the most important pass.
+
+## 2026-11-25: Nemotron 3.5 Super (free, OpenRouter) vs Gemma 4 E4B, current variants
+
+Variants: profile v1, cast v3, speakers v16, scenes v6, sound v7, delivery v1; chain = `chains/best3.json`.
+Nemotron: `nvidia/nemotron-3.5-super-vl:free` (NVIDIA endpoint, strict `structured_outputs`, `OR_REASONING=off`
+like the phone), `LAB_RUNS=runs_nemotron35`, 0 failures, 0 schema issues. Teacher-forced numbers are on
+Gemma's chunk set (dev 0,2,4,6,8,9; profile 0,4,8) for a like-for-like comparison.
+
+| metric | Gemma-4-E4B (local) | Nemotron 3.5 Super (free) |
+|---|---|---|
+| speakers, teacher-forced (acc_adj) | 0.903 | **0.968** |
+| speakers, chain (5 seeds, chunks 0-9) | **0.885** | 0.831 (per-chunk range 0.09-1.0) |
+| profile POV / genre / language | 0.80 / 1 / 1 | **1 / 1 / 1** (author never filled: both) |
+| cast: reference speakers available / people per chunk | 0.916 / 8.4 | **0.943** / 11.9 |
+| scenes boundary F1 (P / R) / scenes per chunk (ref 5.8) | 0.485 (0.41 / 0.63) / 8.2 | **0.536** (0.71 / 0.49) / 4.7 |
+| sound key Jaccard / role agree / mood-bed share (ref 0.58) | 0.239 / **0.846** / 0.77 | **0.337** / 0.728 / 0.67 |
+| delivery mood agreement | 0.546 | 0.563 |
+| chain wall time per chunk | ~463 s (PC GPU) | ~52 s |
+
+The chain loss is the lab's roster carry-over, not the speaker pass: Nemotron's cast pass attaches pronouns
+and other people's names as aliases (Jaina gets "she", "Taretha Foxton"), which `make_labels` then turns
+into the speaker label ("she"); Kael'thas (curly apostrophe) gets the label "thas". Given those labels the
+model picks a wrong roster name for whole chunks (c9: "Jorum Balnir" / "Kamiku"; c2: "Vara Balnir").
+Gemma's leaner cast output does not trigger it.
+
+Fixed in `chains/best4.json` (`roster_hygiene` + speakers v19, LEDGER row 37), run on Nemotron only (seeds 1,3,5):
+chain speaker accuracy 0.808 -> **0.937** (same seeds), worst chunk 0.09 -> 0.52; with seed 2 added (1,2,3,5)
+0.814 -> **0.925**. Then `chains/best6.json` (`roster_hygiene: 2` + speakers v20 name-only labels, LEDGER rows
+38-39): seed 2 0.831 (best3) -> **0.953**, every chunk >= 0.86. One seed so far; not yet run on Gemma.
+
+## 2026-11-26: Gemini API free tier, the app's single production call
+
+`prod_call.py` sends the app's real one-call request (stored production prompt + strict schema) per chunk,
+chained like the app (roster and carry state from the model's own replies), chunks 0-9, one run.
+
+| metric | gemini-3.5-flash-lite (LOW) | Gemma-4-E4B chain best3 (lab passes) |
+|---|---|---|
+| speakers (lines) | 0.870 | 0.885 |
+| cast: reference speakers available | 0.877 | 0.916 (teacher-forced) |
+| POV | 10/10 | 0.80 |
+| scene boundary F1 | 0.105 (line numbers past the chunk end in 9/10 chunks) | 0.485 (teacher-forced) |
+| one entry per input line | 6/10 chunks (4 split narration into sentences) | by construction |
+| time / chunk | ~36 s | ~463 s |
+
+gemini-3.8-flash and gemini-3.6-flash returned HTTP 503 ("high demand") on every request on the free tier;
+failed requests still count against the daily quota (20/day for 3.8 Flash).
+
+Same model through the lab chain (`LAB_BACKEND=gemini GEMINI_MODEL=gemini-3.5-flash-lite GEMINI_THINKING=MINIMAL`,
+`chains/best6.json`, seed 1): speakers **0.911** (Gemma best3 0.889, Nemotron best6 0.953), scene boundary F1
+**0.645** (Gemma 0.505, Nemotron 0.623), ~103 s per chunk on the free tier including rate-limit waits.
+The sound pass's schema had to be relaxed for Gemini (see `lab/gemini.py`).
+
+## 2026-11-26: the app's Java port of best6 (`app/.../data/extraction/`), live on Nemotron
+
+Port parity: on a seeded fake model, every request was byte-identical to `chain.py`'s, and the output and roster
+matched (`export_chain_golden.py`, 60 calls over 10 chunks).
+
+Live run (free `nvidia/nemotron-3.5-super-vl:free`, Java `OpenRouterClient`, `score_java_chain.py`), stopped after 8 of
+10 chunks: speakers **0.944**, scene boundary F1 **0.665**, ~59 s per chunk. The app's `ChunkExtractionParser` took every
+chunk with no failed section. This is in line with the lab's Nemotron best6 (0.953 / 0.623 over 10 chunks, 1 seed).

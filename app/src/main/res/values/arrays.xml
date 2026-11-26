@@ -1,10 +1,17 @@
 <resources>
     <!-- Reply Preference -->
 
-    <string-array name="network_voice_provider_entries">
-        <item>@string/network_voice_provider_option_openai</item>
+    <!-- Values must match VoicePreferences.ENGINE_* -->
+    <string-array name="voice_engine_entries">
+        <item>@string/voice_engine_option_system</item>
+        <item>@string/voice_engine_option_local_neural</item>
+        <item>@string/voice_engine_option_kitten</item>
+        <item>@string/voice_engine_option_openai</item>
     </string-array>
-    <string-array name="network_voice_provider_values">
+    <string-array name="voice_engine_values">
+        <item>system</item>
+        <item>local_neural</item>
+        <item>kitten</item>
         <item>openai</item>
     </string-array>
 
@@ -15,6 +22,18 @@
     <string-array name="translate_language_values">
         <item>bg_BG</item>
         <item>fr_FR</item>
+    </string-array>
+
+    <!-- LlmProviderPreferences.VALUE_* -->
+    <string-array name="llm_provider_entries">
+        <item>@string/llm_provider_option_openai</item>
+        <item>@string/llm_provider_option_openrouter</item>
+        <item>@string/llm_provider_option_gemini</item>
+    </string-array>
+    <string-array name="llm_provider_values">
+        <item>openai</item>
+        <item>openrouter</item>
+        <item>gemini</item>
     </string-array>
 
 </resources>

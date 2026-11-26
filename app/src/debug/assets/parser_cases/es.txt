@@ -1,0 +1,181 @@
+# Spanish (es). Conventions covered: raya — attached to the following word (RAE rules for the
+# narrator's comment); comillas « » and “ ” for inline speech, thoughts and quotations;
+# comillas de seguir (») for a quotation over several paragraphs.
+
+=== es: story, raya —
+lang: es
+text:
+No había dejado de llover desde el mediodía, y cuando Mara Voss llegó a la oficina del puerto tenía el abrigo calado hasta el forro.
+—Llega tarde —dijo el capitán Ilya Brandt sin levantar la vista del libro de cuentas.
+—El puente estaba cerrado. He tenido que dar un rodeo por el molino. —Se sacudió el agua de las mangas—. ¿Sigue zarpando el Cernícalo esta noche?
+—Eso depende de su hermano. —Por fin alzó la mirada—. Tomas me prometió las cartas ayer. No he visto ni las cartas ni a Tomas.
+Mara sintió que se le encogía el estómago. Tomas no había faltado a una entrega en toda su vida.
+—Vendrá —dijo ella, con más firmeza de la que sentía.
+—Más le vale. —Brandt cerró el libro de un golpe—. No pienso llevar a cuarenta almas más allá de las Rocas de la Aguja a base de conjeturas.
+La puerta se abrió de golpe y un chico de unos diez años entró dando tumbos, sin aliento, apretando contra el pecho un tubo de cuero.
+—¡Señorita Voss! ¡Señorita Voss, me ha dicho que le dé esto y que le diga que no lo espere!
+—¿Quién te lo ha dicho, Pip? ¿Dónde está mi hermano?
+—En el faro viejo. Había dos hombres con él. —El chico tragó saliva—. No parecía que quisiera estar allí, señorita.
+Una hora después, el faro se alzó en la oscuridad como un diente roto. Mara dejó el farol tapado y subió a tientas el último tramo del sendero.
+Desde la galería bajaban unas voces, quedas y pausadas.
+—Ha sido usted muy paciente con nosotros, señor Voss —decía una mujer—. Espero de veras que no me haga lamentarlo.
+—Les he dado lo que me pidieron —respondió Tomas. Tenía la voz ronca—. Déjeme volver a casa, madame Corvin.
+—Pronto —dijo la mujer, y rio por lo bajo—. Muy pronto.
+expect:
+N| No había dejado de llover desde el mediodía, y cuando Mara Voss llegó a la oficina del puerto tenía el abrigo calado hasta el forro.
+S| —Llega tarde
+N| —dijo el capitán Ilya Brandt sin levantar la vista del libro de cuentas.
+S| —El puente estaba cerrado. He tenido que dar un rodeo por el molino.
+N| —Se sacudió el agua de las mangas—.
+S| ¿Sigue zarpando el Cernícalo esta noche?
+S| —Eso depende de su hermano.
+N| —Por fin alzó la mirada—.
+S| Tomas me prometió las cartas ayer. No he visto ni las cartas ni a Tomas.
+N| Mara sintió que se le encogía el estómago. Tomas no había faltado a una entrega en toda su vida.
+S| —Vendrá
+N| —dijo ella, con más firmeza de la que sentía.
+S| —Más le vale.
+N| —Brandt cerró el libro de un golpe—.
+S| No pienso llevar a cuarenta almas más allá de las Rocas de la Aguja a base de conjeturas.
+N| La puerta se abrió de golpe y un chico de unos diez años entró dando tumbos, sin aliento, apretando contra el pecho un tubo de cuero.
+S| —¡Señorita Voss! ¡Señorita Voss, me ha dicho que le dé esto y que le diga que no lo espere!
+S| —¿Quién te lo ha dicho, Pip? ¿Dónde está mi hermano?
+S| —En el faro viejo. Había dos hombres con él.
+N| —El chico tragó saliva—.
+S| No parecía que quisiera estar allí, señorita.
+N| Una hora después, el faro se alzó en la oscuridad como un diente roto. Mara dejó el farol tapado y subió a tientas el último tramo del sendero.
+N| Desde la galería bajaban unas voces, quedas y pausadas.
+S| —Ha sido usted muy paciente con nosotros, señor Voss
+N| —decía una mujer—.
+S| Espero de veras que no me haga lamentarlo.
+S| —Les he dado lo que me pidieron
+N| —respondió Tomas. Tenía la voz ronca—.
+S| Déjeme volver a casa, madame Corvin.
+S| —Pronto
+N| —dijo la mujer, y rio por lo bajo—.
+S| Muy pronto.
+
+=== es: short, « » comillas for inline speech
+lang: es
+text:
+«Llega tarde», dijo el capitán Ilya Brandt sin levantar la vista del libro de cuentas.
+«El puente estaba cerrado. He tenido que dar un rodeo por el molino». Se sacudió el agua de las mangas. «¿Sigue zarpando el Cernícalo esta noche?».
+Mara sintió que se le encogía el estómago. Tomas no había faltado a una entrega en toda su vida.
+«¿Quién te lo ha dicho, Pip? ¿Dónde está mi hermano?».
+«Pronto», dijo la mujer, y rio por lo bajo. «Muy pronto».
+expect:
+S| «Llega tarde»,
+N| dijo el capitán Ilya Brandt sin levantar la vista del libro de cuentas.
+S| «El puente estaba cerrado. He tenido que dar un rodeo por el molino».
+N| Se sacudió el agua de las mangas.
+S| «¿Sigue zarpando el Cernícalo esta noche?».
+N| Mara sintió que se le encogía el estómago. Tomas no había faltado a una entrega en toda su vida.
+S| «¿Quién te lo ha dicho, Pip? ¿Dónde está mi hermano?».
+S| «Pronto»,
+N| dijo la mujer, y rio por lo bajo.
+S| «Muy pronto».
+
+=== es: short, “ ” comillas (Latin American usage)
+lang: es
+text:
+“Llega tarde”, dijo el capitán Ilya Brandt sin levantar la vista del libro de cuentas.
+“El puente estaba cerrado. Tuve que dar un rodeo por el molino”. Se sacudió el agua de las mangas. “¿Todavía zarpa el Cernícalo esta noche?”.
+“¿Quién te lo dijo, Pip? ¿Dónde está mi hermano?”.
+“Pronto”, dijo la mujer, y rio por lo bajo. “Muy pronto”.
+expect:
+S| “Llega tarde”,
+N| dijo el capitán Ilya Brandt sin levantar la vista del libro de cuentas.
+S| “El puente estaba cerrado. Tuve que dar un rodeo por el molino”.
+N| Se sacudió el agua de las mangas.
+S| “¿Todavía zarpa el Cernícalo esta noche?”.
+S| “¿Quién te lo dijo, Pip? ¿Dónde está mi hermano?”.
+S| “Pronto”,
+N| dijo la mujer, y rio por lo bajo.
+S| “Muy pronto”.
+
+=== es: edge, comment inside one sentence
+lang: es
+text:
+—Si no llega antes de medianoche —dijo Brandt—, no zarpamos.
+—¡Esto que ha hecho su hermano —gritó— es una auténtica locura!
+expect:
+S| —Si no llega antes de medianoche
+N| —dijo Brandt—,
+S| no zarpamos.
+S| —¡Esto que ha hecho su hermano
+N| —gritó—
+S| es una auténtica locura!
+
+=== es: edge, question and exclamation followed by a lower-case comment
+lang: es
+text:
+—¿Dónde está? —preguntó Mara.
+—¡Corra! —gritó Pip, y desapareció en la oscuridad.
+expect:
+S| —¿Dónde está?
+N| —preguntó Mara.
+S| —¡Corra!
+N| —gritó Pip, y desapareció en la oscuridad.
+
+=== es: edge, tag first with colon, speech on the next line
+lang: es
+text:
+Brandt alzó por fin la vista y preguntó:
+—¿Dónde está su hermano?
+expect:
+N| Brandt alzó por fin la vista y preguntó:
+S| —¿Dónde está su hermano?
+
+=== es: edge, parenthetical rayas inside speech and inside narration
+lang: es
+text:
+—Tomas —mi propio hermano— no ha faltado nunca a una entrega —dijo Mara.
+El capitán —que llevaba dos noches sin dormir— no contestó.
+expect:
+S| —Tomas —mi propio hermano— no ha faltado nunca a una entrega
+N| —dijo Mara.
+N| El capitán —que llevaba dos noches sin dormir— no contestó.
+
+=== es: edge, quoted thought is narration
+lang: es
+text:
+«Vendrá», pensó Mara. «Siempre viene».
+—Vendrá —dijo en voz alta.
+expect:
+N| «Vendrá», pensó Mara. «Siempre viene».
+S| —Vendrá
+N| —dijo en voz alta.
+
+=== es: edge, comment set off with rayas inside « » speech
+lang: es
+text:
+«No espere más —le dijo el capitán—. Zarpamos al alba».
+expect:
+S| «No espere más
+N| —le dijo el capitán—.
+S| Zarpamos al alba».
+
+=== es: edge, one « » speech over two paragraphs (comillas de seguir)
+lang: es
+text:
+Brandt dijo: «Las Rocas de la Aguja se han tragado once barcos desde que yo era niño.
+»Por eso no zarpo fiado de una promesa».
+expect:
+N| Brandt dijo:
+S| «Las Rocas de la Aguja se han tragado once barcos desde que yo era niño.
+S| »Por eso no zarpo fiado de una promesa».
+
+=== es: edge, quoted term and nickname inside narration
+lang: es
+text:
+En el libro de cuentas, el Cernícalo figuraba dos veces como «retrasado», y al faro viejo nadie en el muelle lo llamaba de otro modo que «el Diente».
+expect:
+N| En el libro de cuentas, el Cernícalo figuraba dos veces como «retrasado», y al faro viejo nadie en el muelle lo llamaba de otro modo que «el Diente».
+
+=== es: edge, “ ” quotation nested inside raya speech
+lang: es
+text:
+—Solo me dijo: “No me esperéis”, y echó a correr —contó Pip.
+expect:
+S| —Solo me dijo: “No me esperéis”, y echó a correr
+N| —contó Pip.

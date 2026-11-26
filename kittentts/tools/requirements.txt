@@ -1,0 +1,7 @@
+# PC-side decoder conversion tools (Python 3.13). CPU-only torch wheels:
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+onnx==1.23.2
+onnxscript==0.7.2
+onnxruntime==1.31.1
+numpy==2.5.4

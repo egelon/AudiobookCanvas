@@ -15,3 +15,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Audiobook Canvas"
 include ':app'
+// KittenTTS 2 voice engine (llama.cpp LM + ONNX decoder, arm64, CPU-gated). See kittentts/README.md.
+include ':kittentts'
+// DEBUG-ONLY on-device LLM spike (upstream llama.cpp JNI). See llamaspike/README.md.
+include ':llamaspike'

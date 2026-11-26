@@ -1,0 +1,171 @@
+# Dutch (nl). Conventions covered: ‘ ’ single quotes (novels; comma inside) with “ ” nested;
+# “ ” double quotes; traditional „ ” (comma outside); edge cases for the apostrophe (’s, ’t, zo’n,
+# m’n, Hans’) incl. the smart-quote error ‘s.
+
+=== nl: story, ‘ ’ single quotes
+lang: nl
+text:
+Sinds de middag had het onophoudelijk geregend, en tegen de tijd dat Mara Voss het havenkantoor bereikte, was haar jas doorweekt.
+‘U bent laat,’ zei kapitein Ilja Brandt zonder op te kijken van het kasboek.
+‘De brug was dicht. Ik moest omlopen langs de molen.’ Ze schudde het water uit haar mouwen. ‘Vaart de Torenvalk vanavond nog uit?’
+‘Dat hangt van uw broer af.’ Eindelijk sloeg hij zijn ogen op. ‘Tomas had me de kaarten gisteren beloofd. Ik heb de kaarten niet gezien en Tomas evenmin.’
+Mara voelde haar maag samenknijpen. Tomas had van zijn leven nog nooit een levering gemist.
+‘Hij komt wel,’ zei ze, stelliger dan ze zich voelde.
+‘Dat is hem geraden.’ Brandt klapte het kasboek dicht. ‘Ik ga geen veertig zielen op de gok langs de Naaldrotsen loodsen.’
+De deur vloog open en een jongen van een jaar of tien tuimelde naar binnen, buiten adem, met een leren koker tegen zijn borst geklemd.
+‘Juffrouw Voss! Juffrouw Voss, hij zei dat ik u dit moest geven en dat u niet op hem moest wachten!’
+‘Wie zei dat, Pip? Waar is mijn broer?’
+‘Bij de oude vuurtoren. Er waren twee mannen bij hem.’ De jongen slikte. ‘Hij zag er niet uit alsof hij daar wilde zijn, juffrouw.’
+Een uur later rees de vuurtoren op uit het donker als een afgebroken tand. Mara liet de lantaarn afgedekt en beklom het laatste stuk van het pad op de tast.
+Vanaf de omloop dreven stemmen naar beneden, zacht en ongehaast.
+‘U hebt veel geduld met ons gehad, meneer Voss,’ zei een vrouw. ‘Ik hoop van harte dat u me daar geen spijt van laat krijgen.’
+‘Ik heb u gegeven waar u om vroeg,’ antwoordde Tomas. Zijn stem klonk schor. ‘Laat me naar huis gaan, madame Corvin.’
+‘Gauw,’ zei de vrouw, en ze lachte zacht. ‘Heel gauw.’
+expect:
+N| Sinds de middag had het onophoudelijk geregend, en tegen de tijd dat Mara Voss het havenkantoor bereikte, was haar jas doorweekt.
+S| ‘U bent laat,’
+N| zei kapitein Ilja Brandt zonder op te kijken van het kasboek.
+S| ‘De brug was dicht. Ik moest omlopen langs de molen.’
+N| Ze schudde het water uit haar mouwen.
+S| ‘Vaart de Torenvalk vanavond nog uit?’
+S| ‘Dat hangt van uw broer af.’
+N| Eindelijk sloeg hij zijn ogen op.
+S| ‘Tomas had me de kaarten gisteren beloofd. Ik heb de kaarten niet gezien en Tomas evenmin.’
+N| Mara voelde haar maag samenknijpen. Tomas had van zijn leven nog nooit een levering gemist.
+S| ‘Hij komt wel,’
+N| zei ze, stelliger dan ze zich voelde.
+S| ‘Dat is hem geraden.’
+N| Brandt klapte het kasboek dicht.
+S| ‘Ik ga geen veertig zielen op de gok langs de Naaldrotsen loodsen.’
+N| De deur vloog open en een jongen van een jaar of tien tuimelde naar binnen, buiten adem, met een leren koker tegen zijn borst geklemd.
+S| ‘Juffrouw Voss! Juffrouw Voss, hij zei dat ik u dit moest geven en dat u niet op hem moest wachten!’
+S| ‘Wie zei dat, Pip? Waar is mijn broer?’
+S| ‘Bij de oude vuurtoren. Er waren twee mannen bij hem.’
+N| De jongen slikte.
+S| ‘Hij zag er niet uit alsof hij daar wilde zijn, juffrouw.’
+N| Een uur later rees de vuurtoren op uit het donker als een afgebroken tand. Mara liet de lantaarn afgedekt en beklom het laatste stuk van het pad op de tast.
+N| Vanaf de omloop dreven stemmen naar beneden, zacht en ongehaast.
+S| ‘U hebt veel geduld met ons gehad, meneer Voss,’
+N| zei een vrouw.
+S| ‘Ik hoop van harte dat u me daar geen spijt van laat krijgen.’
+S| ‘Ik heb u gegeven waar u om vroeg,’
+N| antwoordde Tomas. Zijn stem klonk schor.
+S| ‘Laat me naar huis gaan, madame Corvin.’
+S| ‘Gauw,’
+N| zei de vrouw, en ze lachte zacht.
+S| ‘Heel gauw.’
+
+=== nl: short, “ ” double quotes
+lang: nl
+text:
+“U bent laat,” zei kapitein Ilja Brandt zonder op te kijken van het kasboek.
+“De brug was dicht. Ik moest omlopen langs de molen.” Ze schudde het water uit haar mouwen. “Vaart de Torenvalk vanavond nog uit?”
+Mara voelde haar maag samenknijpen. Tomas had van zijn leven nog nooit een levering gemist.
+“Wie zei dat, Pip? Waar is mijn broer?”
+“Gauw,” zei de vrouw, en ze lachte zacht. “Heel gauw.”
+expect:
+S| “U bent laat,”
+N| zei kapitein Ilja Brandt zonder op te kijken van het kasboek.
+S| “De brug was dicht. Ik moest omlopen langs de molen.”
+N| Ze schudde het water uit haar mouwen.
+S| “Vaart de Torenvalk vanavond nog uit?”
+N| Mara voelde haar maag samenknijpen. Tomas had van zijn leven nog nooit een levering gemist.
+S| “Wie zei dat, Pip? Waar is mijn broer?”
+S| “Gauw,”
+N| zei de vrouw, en ze lachte zacht.
+S| “Heel gauw.”
+
+=== nl: short, traditional „ ” quotes (comma outside)
+lang: nl
+text:
+„U bent laat”, zei kapitein Ilja Brandt zonder op te kijken van het kasboek.
+„De brug was dicht.” Ze schudde het water uit haar mouwen. „Vaart de Torenvalk vanavond nog uit?”
+„Wie zei dat, Pip? Waar is mijn broer?”
+„Gauw”, zei de vrouw, „heel gauw.”
+expect:
+S| „U bent laat”,
+N| zei kapitein Ilja Brandt zonder op te kijken van het kasboek.
+S| „De brug was dicht.”
+N| Ze schudde het water uit haar mouwen.
+S| „Vaart de Torenvalk vanavond nog uit?”
+S| „Wie zei dat, Pip? Waar is mijn broer?”
+S| „Gauw”,
+N| zei de vrouw,
+S| „heel gauw.”
+
+=== nl: edge, apostrophes next to ‘ ’ dialogue (’s, ’t, zo’n, m’n, ’m, Hans’)
+lang: nl
+text:
+‘’s Ochtends vaart er niks,’ zei Pip. ‘Dat weet zo’n kapitein toch ook wel? ’t Is Brandts schip, niet het mijne.’
+Hans’ lantaarn stond nog in het raam. ‘Die is van m’n broer,’ zei ze, ‘en hij haalt ’m morgen op.’
+expect:
+S| ‘’s Ochtends vaart er niks,’
+N| zei Pip.
+S| ‘Dat weet zo’n kapitein toch ook wel? ’t Is Brandts schip, niet het mijne.’
+N| Hans’ lantaarn stond nog in het raam.
+S| ‘Die is van m’n broer,’
+N| zei ze,
+S| ‘en hij haalt ’m morgen op.’
+
+=== nl: edge, leading apostrophe turned into ‘ by smart quotes
+lang: nl
+text:
+‘Ik ben er ‘s avonds nooit,’ zei Brandt. ‘Kom ‘s ochtends terug.’
+expect:
+S| ‘Ik ben er ‘s avonds nooit,’
+N| zei Brandt.
+S| ‘Kom ‘s ochtends terug.’
+
+=== nl: edge, one speech over two paragraphs (opening mark repeated)
+lang: nl
+text:
+‘De Naaldrotsen hebben elf schepen genomen sinds ik een jongen was,’ zei Brandt. ‘Op vier ervan kende ik mensen.
+‘U vergeeft het me dus wel als ik niet op een belofte uitvaar.’
+expect:
+S| ‘De Naaldrotsen hebben elf schepen genomen sinds ik een jongen was,’
+N| zei Brandt.
+S| ‘Op vier ervan kende ik mensen.
+S| ‘U vergeeft het me dus wel als ik niet op een belofte uitvaar.’
+
+=== nl: edge, “ ” quotation nested inside ‘ ’ speech
+lang: nl
+text:
+‘Hij zei alleen: “Wacht niet op mij,” en toen rende hij weg,’ vertelde Pip.
+expect:
+S| ‘Hij zei alleen: “Wacht niet op mij,” en toen rende hij weg,’
+N| vertelde Pip.
+
+=== nl: edge, tag first with colon
+lang: nl
+text:
+Brandt keek eindelijk op en vroeg: ‘Waar is uw broer?’
+expect:
+N| Brandt keek eindelijk op en vroeg:
+S| ‘Waar is uw broer?’
+
+=== nl: edge, question and exclamation followed by a lower-case tag
+lang: nl
+text:
+‘Waar is hij?’ vroeg ze.
+‘Rennen!’ riep Pip, en hij verdween in het donker.
+expect:
+S| ‘Waar is hij?’
+N| vroeg ze.
+S| ‘Rennen!’
+N| riep Pip, en hij verdween in het donker.
+
+=== nl: edge, quoted ship name and nickname inside narration
+lang: nl
+text:
+In het kasboek stond de ‘Torenvalk’ twee keer als ‘te laat’ genoteerd, en op de kade noemde niemand de oude vuurtoren anders dan ‘de Tand’.
+expect:
+N| In het kasboek stond de ‘Torenvalk’ twee keer als ‘te laat’ genoteerd, en op de kade noemde niemand de oude vuurtoren anders dan ‘de Tand’.
+
+=== nl: edge, straight ' quotes with apostrophes
+lang: nl
+text:
+'Hij komt wel,' zei ze. 'Zo'n jongen laat z'n zus niet zitten.'
+expect:
+S| 'Hij komt wel,'
+N| zei ze.
+S| 'Zo'n jongen laat z'n zus niet zitten.'

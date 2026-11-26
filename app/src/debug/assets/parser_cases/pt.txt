@@ -1,0 +1,191 @@
+# Portuguese (pt). Conventions covered: travessão — spaced (pt-PT wording in the story, pt-BR wording
+# in a short case); pt-PT aspas « » (with a dash or a comma before the tag); pt-BR aspas “ ”;
+# meia-risca – variant.
+
+=== pt: story, — travessão (pt-PT)
+lang: pt
+text:
+A chuva não abrandara desde o meio-dia e, quando Mara Voss chegou ao escritório do porto, tinha o casaco ensopado.
+— Está atrasada — disse o capitão Ilya Brandt, sem levantar os olhos do livro de registos.
+— A ponte estava fechada. Tive de dar a volta pelo moinho. — Sacudiu a água das mangas. — O Peneireiro ainda zarpa esta noite?
+— Isso depende do seu irmão. — Ergueu finalmente os olhos. — O Tomas prometeu-me as cartas para ontem. Não vi nem as cartas nem o Tomas.
+Mara sentiu o estômago apertar-se. Tomas nunca falhara uma entrega na vida.
+— Ele vem — disse ela, com mais firmeza do que sentia.
+— É bom que venha. — Brandt fechou o livro com um estalo. — Não vou levar quarenta almas para lá dos Rochedos da Agulha às adivinhas.
+A porta abriu-se com estrondo e um rapaz de uns dez anos entrou aos tropeções, sem fôlego, apertando contra o peito um tubo de couro.
+— Menina Voss! Menina Voss, ele disse para lhe dar isto e para lhe dizer que não esperasse por ele!
+— Quem disse, Pip? Onde está o meu irmão?
+— No farol velho. Estavam dois homens com ele. — O rapaz engoliu em seco. — Não parecia que quisesse lá estar, menina.
+Uma hora depois, o farol ergueu-se da escuridão como um dente partido. Mara deixou a lanterna tapada e subiu às apalpadelas o último troço do caminho.
+Da galeria desciam vozes, baixas e sem pressa.
+— Tem sido muito paciente connosco, senhor Voss — dizia uma mulher. — Espero sinceramente que não me faça arrepender-me.
+— Dei-vos o que pediram — respondeu Tomas. Tinha a voz rouca. — Deixe-me ir para casa, Madame Corvin.
+— Em breve — disse a mulher, e riu baixinho. — Muito em breve.
+expect:
+N| A chuva não abrandara desde o meio-dia e, quando Mara Voss chegou ao escritório do porto, tinha o casaco ensopado.
+S| — Está atrasada
+N| — disse o capitão Ilya Brandt, sem levantar os olhos do livro de registos.
+S| — A ponte estava fechada. Tive de dar a volta pelo moinho.
+N| — Sacudiu a água das mangas.
+S| — O Peneireiro ainda zarpa esta noite?
+S| — Isso depende do seu irmão.
+N| — Ergueu finalmente os olhos.
+S| — O Tomas prometeu-me as cartas para ontem. Não vi nem as cartas nem o Tomas.
+N| Mara sentiu o estômago apertar-se. Tomas nunca falhara uma entrega na vida.
+S| — Ele vem
+N| — disse ela, com mais firmeza do que sentia.
+S| — É bom que venha.
+N| — Brandt fechou o livro com um estalo.
+S| — Não vou levar quarenta almas para lá dos Rochedos da Agulha às adivinhas.
+N| A porta abriu-se com estrondo e um rapaz de uns dez anos entrou aos tropeções, sem fôlego, apertando contra o peito um tubo de couro.
+S| — Menina Voss! Menina Voss, ele disse para lhe dar isto e para lhe dizer que não esperasse por ele!
+S| — Quem disse, Pip? Onde está o meu irmão?
+S| — No farol velho. Estavam dois homens com ele.
+N| — O rapaz engoliu em seco.
+S| — Não parecia que quisesse lá estar, menina.
+N| Uma hora depois, o farol ergueu-se da escuridão como um dente partido. Mara deixou a lanterna tapada e subiu às apalpadelas o último troço do caminho.
+N| Da galeria desciam vozes, baixas e sem pressa.
+S| — Tem sido muito paciente connosco, senhor Voss
+N| — dizia uma mulher.
+S| — Espero sinceramente que não me faça arrepender-me.
+S| — Dei-vos o que pediram
+N| — respondeu Tomas. Tinha a voz rouca.
+S| — Deixe-me ir para casa, Madame Corvin.
+S| — Em breve
+N| — disse a mulher, e riu baixinho.
+S| — Muito em breve.
+
+=== pt: short, — travessão (pt-BR wording)
+lang: pt
+text:
+— A senhorita está atrasada — disse o capitão Ilya Brandt, sem erguer os olhos do livro-caixa.
+— A ponte estava fechada. Tive que dar a volta pelo moinho. — Ela sacudiu a água das mangas. — O Peneireiro ainda zarpa hoje à noite?
+Mara sentiu o estômago se contrair. Tomas nunca tinha perdido uma entrega na vida.
+— Quem disse, Pip? Cadê o meu irmão?
+— Em breve — disse a mulher, e riu baixinho. — Muito em breve.
+expect:
+S| — A senhorita está atrasada
+N| — disse o capitão Ilya Brandt, sem erguer os olhos do livro-caixa.
+S| — A ponte estava fechada. Tive que dar a volta pelo moinho.
+N| — Ela sacudiu a água das mangas.
+S| — O Peneireiro ainda zarpa hoje à noite?
+N| Mara sentiu o estômago se contrair. Tomas nunca tinha perdido uma entrega na vida.
+S| — Quem disse, Pip? Cadê o meu irmão?
+S| — Em breve
+N| — disse a mulher, e riu baixinho.
+S| — Muito em breve.
+
+=== pt: short, « » aspas (pt-PT), dash or comma before the tag
+lang: pt
+text:
+«Está atrasada» — disse o capitão Ilya Brandt, sem levantar os olhos do livro de registos.
+«A ponte estava fechada. Tive de dar a volta pelo moinho.» Sacudiu a água das mangas. «O Peneireiro ainda zarpa esta noite?»
+Mara sentiu o estômago apertar-se. Tomas nunca falhara uma entrega na vida.
+«Quem disse, Pip? Onde está o meu irmão?»
+«Em breve», disse a mulher, e riu baixinho. «Muito em breve.»
+expect:
+S| «Está atrasada»
+N| — disse o capitão Ilya Brandt, sem levantar os olhos do livro de registos.
+S| «A ponte estava fechada. Tive de dar a volta pelo moinho.»
+N| Sacudiu a água das mangas.
+S| «O Peneireiro ainda zarpa esta noite?»
+N| Mara sentiu o estômago apertar-se. Tomas nunca falhara uma entrega na vida.
+S| «Quem disse, Pip? Onde está o meu irmão?»
+S| «Em breve»,
+N| disse a mulher, e riu baixinho.
+S| «Muito em breve.»
+
+=== pt: short, “ ” aspas (pt-BR)
+lang: pt
+text:
+“A senhorita está atrasada”, disse o capitão Ilya Brandt, sem erguer os olhos do livro-caixa.
+“A ponte estava fechada. Tive que dar a volta pelo moinho.” Ela sacudiu a água das mangas. “O Peneireiro ainda zarpa hoje à noite?”
+Mara sentiu o estômago se contrair. Tomas nunca tinha perdido uma entrega na vida.
+“Quem disse, Pip? Cadê o meu irmão?”
+“Em breve”, disse a mulher, e riu baixinho. “Muito em breve.”
+expect:
+S| “A senhorita está atrasada”,
+N| disse o capitão Ilya Brandt, sem erguer os olhos do livro-caixa.
+S| “A ponte estava fechada. Tive que dar a volta pelo moinho.”
+N| Ela sacudiu a água das mangas.
+S| “O Peneireiro ainda zarpa hoje à noite?”
+N| Mara sentiu o estômago se contrair. Tomas nunca tinha perdido uma entrega na vida.
+S| “Quem disse, Pip? Cadê o meu irmão?”
+S| “Em breve”,
+N| disse a mulher, e riu baixinho.
+S| “Muito em breve.”
+
+=== pt: edge, tag inside one sentence (comma after the second travessão)
+lang: pt
+text:
+— Se ele não chegar até à meia-noite — disse Brandt —, não zarpamos.
+expect:
+S| — Se ele não chegar até à meia-noite
+N| — disse Brandt —,
+S| não zarpamos.
+
+=== pt: edge, question and exclamation followed by a lower-case tag
+lang: pt
+text:
+— Onde está ele? — perguntou Mara.
+— Fuja! — gritou Pip, e desapareceu na escuridão.
+expect:
+S| — Onde está ele?
+N| — perguntou Mara.
+S| — Fuja!
+N| — gritou Pip, e desapareceu na escuridão.
+
+=== pt: edge, tag first with colon, speech on the next line
+lang: pt
+text:
+Brandt ergueu finalmente os olhos e perguntou:
+— Onde está o seu irmão?
+expect:
+N| Brandt ergueu finalmente os olhos e perguntou:
+S| — Onde está o seu irmão?
+
+=== pt: edge, parenthetical travessões inside narration and inside speech
+lang: pt
+text:
+Ela sorriu — um sorriso tímido — e continuou a subir.
+— O Tomas — o meu próprio irmão — nunca falhou uma entrega — disse Mara.
+expect:
+N| Ela sorriu — um sorriso tímido — e continuou a subir.
+S| — O Tomas — o meu próprio irmão — nunca falhou uma entrega
+N| — disse Mara.
+
+=== pt: edge, quoted thought is narration
+lang: pt
+text:
+«Ele vem», pensou Mara. «Vem sempre.»
+— Ele vem — disse em voz alta.
+expect:
+N| «Ele vem», pensou Mara. «Vem sempre.»
+S| — Ele vem
+N| — disse em voz alta.
+
+=== pt: edge, – meia-risca in place of the travessão
+lang: pt
+text:
+– Em breve – disse a mulher, e riu baixinho. – Muito em breve.
+– Deixe-me ir para casa.
+expect:
+S| – Em breve
+N| – disse a mulher, e riu baixinho.
+S| – Muito em breve.
+S| – Deixe-me ir para casa.
+
+=== pt: edge, quotation nested inside travessão speech
+lang: pt
+text:
+— Ele só me disse: «Não esperem por mim», e desatou a correr — contou Pip.
+expect:
+S| — Ele só me disse: «Não esperem por mim», e desatou a correr
+N| — contou Pip.
+
+=== pt: edge, quoted ship name and nickname inside narration
+lang: pt
+text:
+No livro de registos, o «Peneireiro» aparecia duas vezes como «atrasado», e no cais ninguém chamava ao farol velho outra coisa senão «o Dente».
+expect:
+N| No livro de registos, o «Peneireiro» aparecia duas vezes como «atrasado», e no cais ninguém chamava ao farol velho outra coisa senão «o Dente».

@@ -1,0 +1,179 @@
+# German (de). Conventions covered: „ “ quotes (comma after the closing mark) with ‚ ‘ nested;
+# » « chevrons with › ‹ nested; Swiss « » guillemets; straight " fallback.
+
+=== de: story, „ “ quotes
+lang: de
+text:
+Seit Mittag hatte der Regen nicht nachgelassen, und als Mara Voss das Hafenkontor erreichte, war ihr Mantel völlig durchnässt.
+„Sie sind spät dran“, sagte Kapitän Ilja Brandt, ohne vom Kontobuch aufzusehen.
+„Die Brücke war gesperrt. Ich musste außen herum an der Mühle vorbei.“ Sie schüttelte das Wasser aus den Ärmeln. „Läuft die Turmfalke heute Abend noch aus?“
+„Das hängt von Ihrem Bruder ab.“ Endlich hob er den Blick. „Tomas hat mir die Karten für gestern versprochen. Ich habe weder die Karten noch Tomas gesehen.“
+Mara spürte, wie sich ihr Magen zusammenzog. Tomas hatte in seinem ganzen Leben noch keine Lieferung versäumt.
+„Er kommt“, sagte sie, fester, als ihr zumute war.
+„Das will ich ihm raten.“ Brandt klappte das Buch mit einem Knall zu. „Ich bringe keine vierzig Seelen auf gut Glück an den Nadelfelsen vorbei.“
+Die Tür flog auf, und ein vielleicht zehnjähriger Junge stolperte herein, außer Atem, eine lederne Röhre an die Brust gepresst.
+„Fräulein Voss! Fräulein Voss, er hat gesagt, ich soll Ihnen das geben und Ihnen ausrichten, dass Sie nicht auf ihn warten sollen!“
+„Wer hat das gesagt, Pip? Wo ist mein Bruder?“
+„Am alten Leuchtturm. Es waren zwei Männer bei ihm.“ Der Junge schluckte. „Er sah nicht aus, als wäre er gern dort, Fräulein.“
+Eine Stunde später ragte der Leuchtturm aus der Dunkelheit wie ein abgebrochener Zahn. Mara ließ die Laterne abgeblendet und ertastete sich das letzte Stück des Pfades.
+Von der Galerie wehten Stimmen herab, leise und ohne Eile.
+„Sie waren sehr geduldig mit uns, Herr Voss“, sagte eine Frau gerade. „Ich hoffe doch, Sie sorgen nicht dafür, dass ich es bereue.“
+„Ich habe Ihnen gegeben, was Sie verlangt haben“, antwortete Tomas. Seine Stimme war heiser. „Lassen Sie mich nach Hause gehen, Madame Corvin.“
+„Bald“, sagte die Frau und lachte leise. „Sehr bald.“
+expect:
+N| Seit Mittag hatte der Regen nicht nachgelassen, und als Mara Voss das Hafenkontor erreichte, war ihr Mantel völlig durchnässt.
+S| „Sie sind spät dran“,
+N| sagte Kapitän Ilja Brandt, ohne vom Kontobuch aufzusehen.
+S| „Die Brücke war gesperrt. Ich musste außen herum an der Mühle vorbei.“
+N| Sie schüttelte das Wasser aus den Ärmeln.
+S| „Läuft die Turmfalke heute Abend noch aus?“
+S| „Das hängt von Ihrem Bruder ab.“
+N| Endlich hob er den Blick.
+S| „Tomas hat mir die Karten für gestern versprochen. Ich habe weder die Karten noch Tomas gesehen.“
+N| Mara spürte, wie sich ihr Magen zusammenzog. Tomas hatte in seinem ganzen Leben noch keine Lieferung versäumt.
+S| „Er kommt“,
+N| sagte sie, fester, als ihr zumute war.
+S| „Das will ich ihm raten.“
+N| Brandt klappte das Buch mit einem Knall zu.
+S| „Ich bringe keine vierzig Seelen auf gut Glück an den Nadelfelsen vorbei.“
+N| Die Tür flog auf, und ein vielleicht zehnjähriger Junge stolperte herein, außer Atem, eine lederne Röhre an die Brust gepresst.
+S| „Fräulein Voss! Fräulein Voss, er hat gesagt, ich soll Ihnen das geben und Ihnen ausrichten, dass Sie nicht auf ihn warten sollen!“
+S| „Wer hat das gesagt, Pip? Wo ist mein Bruder?“
+S| „Am alten Leuchtturm. Es waren zwei Männer bei ihm.“
+N| Der Junge schluckte.
+S| „Er sah nicht aus, als wäre er gern dort, Fräulein.“
+N| Eine Stunde später ragte der Leuchtturm aus der Dunkelheit wie ein abgebrochener Zahn. Mara ließ die Laterne abgeblendet und ertastete sich das letzte Stück des Pfades.
+N| Von der Galerie wehten Stimmen herab, leise und ohne Eile.
+S| „Sie waren sehr geduldig mit uns, Herr Voss“,
+N| sagte eine Frau gerade.
+S| „Ich hoffe doch, Sie sorgen nicht dafür, dass ich es bereue.“
+S| „Ich habe Ihnen gegeben, was Sie verlangt haben“,
+N| antwortete Tomas. Seine Stimme war heiser.
+S| „Lassen Sie mich nach Hause gehen, Madame Corvin.“
+S| „Bald“,
+N| sagte die Frau und lachte leise.
+S| „Sehr bald.“
+
+=== de: short, » « chevrons
+lang: de
+text:
+»Sie sind spät dran«, sagte Kapitän Ilja Brandt, ohne vom Kontobuch aufzusehen.
+»Die Brücke war gesperrt. Ich musste außen herum an der Mühle vorbei.« Sie schüttelte das Wasser aus den Ärmeln. »Läuft die Turmfalke heute Abend noch aus?«
+Mara spürte, wie sich ihr Magen zusammenzog. Tomas hatte in seinem ganzen Leben noch keine Lieferung versäumt.
+»Wer hat das gesagt, Pip? Wo ist mein Bruder?«
+»Sie waren sehr geduldig mit uns, Herr Voss«, sagte eine Frau gerade. »Ich hoffe doch, Sie sorgen nicht dafür, dass ich es bereue.«
+»Bald«, sagte die Frau und lachte leise. »Sehr bald.«
+expect:
+S| »Sie sind spät dran«,
+N| sagte Kapitän Ilja Brandt, ohne vom Kontobuch aufzusehen.
+S| »Die Brücke war gesperrt. Ich musste außen herum an der Mühle vorbei.«
+N| Sie schüttelte das Wasser aus den Ärmeln.
+S| »Läuft die Turmfalke heute Abend noch aus?«
+N| Mara spürte, wie sich ihr Magen zusammenzog. Tomas hatte in seinem ganzen Leben noch keine Lieferung versäumt.
+S| »Wer hat das gesagt, Pip? Wo ist mein Bruder?«
+S| »Sie waren sehr geduldig mit uns, Herr Voss«,
+N| sagte eine Frau gerade.
+S| »Ich hoffe doch, Sie sorgen nicht dafür, dass ich es bereue.«
+S| »Bald«,
+N| sagte die Frau und lachte leise.
+S| »Sehr bald.«
+
+=== de: short, Swiss « » guillemets (no inner spaces, ss for ß)
+lang: de
+text:
+«Sie sind spät dran», sagte Kapitän Ilja Brandt, ohne vom Kontobuch aufzusehen.
+«Die Brücke war gesperrt. Ich musste aussen herum an der Mühle vorbei.» Sie schüttelte das Wasser aus den Ärmeln. «Läuft die Turmfalke heute Abend noch aus?»
+Mara spürte, wie sich ihr Magen zusammenzog. Tomas hatte in seinem ganzen Leben noch keine Lieferung versäumt.
+«Wer hat das gesagt, Pip? Wo ist mein Bruder?»
+«Bald», sagte die Frau und lachte leise. «Sehr bald.»
+expect:
+S| «Sie sind spät dran»,
+N| sagte Kapitän Ilja Brandt, ohne vom Kontobuch aufzusehen.
+S| «Die Brücke war gesperrt. Ich musste aussen herum an der Mühle vorbei.»
+N| Sie schüttelte das Wasser aus den Ärmeln.
+S| «Läuft die Turmfalke heute Abend noch aus?»
+N| Mara spürte, wie sich ihr Magen zusammenzog. Tomas hatte in seinem ganzen Leben noch keine Lieferung versäumt.
+S| «Wer hat das gesagt, Pip? Wo ist mein Bruder?»
+S| «Bald»,
+N| sagte die Frau und lachte leise.
+S| «Sehr bald.»
+
+=== de: edge, tag inserted inside one sentence
+lang: de
+text:
+„Wenn er bis Mitternacht nicht hier ist“, sagte Brandt, „laufen wir nicht aus.“
+»Morgen«, versprach sie, »bringe ich Ihnen die Karten selbst.«
+expect:
+S| „Wenn er bis Mitternacht nicht hier ist“,
+N| sagte Brandt,
+S| „laufen wir nicht aus.“
+S| »Morgen«,
+N| versprach sie,
+S| »bringe ich Ihnen die Karten selbst.«
+
+=== de: edge, tag first with colon
+lang: de
+text:
+Brandt sah endlich auf und fragte: „Wo ist Ihr Bruder?“
+expect:
+N| Brandt sah endlich auf und fragte:
+S| „Wo ist Ihr Bruder?“
+
+=== de: edge, question and exclamation followed by comma and tag
+lang: de
+text:
+„Wo ist er?“, fragte sie.
+„Lauft!“, rief Pip und verschwand in der Dunkelheit.
+„Wie geht’s Ihrem Bruder?“ fragte Brandt.
+expect:
+S| „Wo ist er?“,
+N| fragte sie.
+S| „Lauft!“,
+N| rief Pip und verschwand in der Dunkelheit.
+S| „Wie geht’s Ihrem Bruder?“
+N| fragte Brandt.
+
+=== de: edge, ‚ ‘ quotation nested inside „ “ speech
+lang: de
+text:
+„Er hat nur gesagt: ‚Wartet nicht auf mich!‘, und dann ist er gerannt“, berichtete Pip.
+»Hat er wirklich ›Leuchtturm‹ gesagt?«, fragte sie.
+expect:
+S| „Er hat nur gesagt: ‚Wartet nicht auf mich!‘, und dann ist er gerannt“,
+N| berichtete Pip.
+S| »Hat er wirklich ›Leuchtturm‹ gesagt?«,
+N| fragte sie.
+
+=== de: edge, quoted ship name and nickname inside narration
+lang: de
+text:
+Im Kontobuch war die „Turmfalke“ zweimal als „überfällig“ vermerkt, und den alten Leuchtturm nannte am Kai jeder nur den „Zahn“.
+expect:
+N| Im Kontobuch war die „Turmfalke“ zweimal als „überfällig“ vermerkt, und den alten Leuchtturm nannte am Kai jeder nur den „Zahn“.
+
+=== de: edge, one speech over two paragraphs (one pair spanning the break)
+lang: de
+text:
+„Die Nadelfelsen haben elf Schiffe geholt, seit ich ein Junge war.
+Sie werden mir also verzeihen, wenn ich nicht auf ein Versprechen hin auslaufe.“
+Brandt sah zum Fenster hinaus.
+expect:
+S| „Die Nadelfelsen haben elf Schiffe geholt, seit ich ein Junge war.
+S| Sie werden mir also verzeihen, wenn ich nicht auf ein Versprechen hin auslaufe.“
+N| Brandt sah zum Fenster hinaus.
+
+=== de: edge, straight " quotes
+lang: de
+text:
+"Er kommt", sagte sie fest. "Er ist immer gekommen."
+expect:
+S| "Er kommt",
+N| sagte sie fest.
+S| "Er ist immer gekommen."
+
+=== de: edge, quoted thought is narration
+lang: de
+text:
+„Er kommt“, dachte Mara. „Er ist immer gekommen.“
+expect:
+N| „Er kommt“, dachte Mara. „Er ist immer gekommen.“

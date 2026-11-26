@@ -1,0 +1,186 @@
+# Italian (it). Conventions covered: caporali « » (closed before the tag, house styles with and
+# without a comma) with “ ” nested; virgolette alte “ ”; lineetta – with a closing dash before the
+# tag (plain and comma + dash variants) and — variant; straight " with ' apostrophes.
+
+=== it: story, « » caporali
+lang: it
+text:
+La pioggia non aveva dato tregua da mezzogiorno, e quando Mara Voss raggiunse l’ufficio del porto aveva il cappotto fradicio.
+«È in ritardo» disse il capitano Ilya Brandt senza alzare gli occhi dal registro.
+«Il ponte era chiuso. Ho dovuto fare il giro dal mulino.» Si scrollò l’acqua dalle maniche. «Il Gheppio salpa ancora, stasera?»
+«Dipende da suo fratello.» Finalmente alzò lo sguardo. «Tomas mi aveva promesso le carte per ieri. Non ho visto né le carte né Tomas.»
+Mara sentì lo stomaco stringersi. Tomas non aveva mai saltato una consegna in vita sua.
+«Verrà» disse lei, con più fermezza di quanta ne provasse.
+«Sarà meglio per lui.» Brandt chiuse il registro con un colpo secco. «Non porto quaranta anime oltre gli Scogli dell’Ago tirando a indovinare.»
+La porta si spalancò di schianto e un ragazzino di forse dieci anni ruzzolò dentro, senza fiato, stringendosi al petto un tubo di cuoio.
+«Signorina Voss! Signorina Voss, ha detto di darle questo e di dirle di non aspettarlo!»
+«Chi l’ha detto, Pip? Dov’è mio fratello?»
+«Al vecchio faro. C’erano due uomini con lui.» Il ragazzino deglutì. «Non aveva l’aria di volerci stare, signorina.»
+Un’ora dopo il faro si levò dal buio come un dente spezzato. Mara lasciò la lanterna schermata e salì a tentoni l’ultimo tratto del sentiero.
+Dalla galleria scendevano delle voci, basse e senza fretta.
+«Lei è stato molto paziente con noi, signor Voss» stava dicendo una donna. «Spero proprio che non me ne farà pentire.»
+«Vi ho dato quello che avete chiesto» rispose Tomas. Aveva la voce roca. «Mi lasci tornare a casa, madame Corvin.»
+«Presto» disse la donna, e rise piano. «Molto presto.»
+expect:
+N| La pioggia non aveva dato tregua da mezzogiorno, e quando Mara Voss raggiunse l’ufficio del porto aveva il cappotto fradicio.
+S| «È in ritardo»
+N| disse il capitano Ilya Brandt senza alzare gli occhi dal registro.
+S| «Il ponte era chiuso. Ho dovuto fare il giro dal mulino.»
+N| Si scrollò l’acqua dalle maniche.
+S| «Il Gheppio salpa ancora, stasera?»
+S| «Dipende da suo fratello.»
+N| Finalmente alzò lo sguardo.
+S| «Tomas mi aveva promesso le carte per ieri. Non ho visto né le carte né Tomas.»
+N| Mara sentì lo stomaco stringersi. Tomas non aveva mai saltato una consegna in vita sua.
+S| «Verrà»
+N| disse lei, con più fermezza di quanta ne provasse.
+S| «Sarà meglio per lui.»
+N| Brandt chiuse il registro con un colpo secco.
+S| «Non porto quaranta anime oltre gli Scogli dell’Ago tirando a indovinare.»
+N| La porta si spalancò di schianto e un ragazzino di forse dieci anni ruzzolò dentro, senza fiato, stringendosi al petto un tubo di cuoio.
+S| «Signorina Voss! Signorina Voss, ha detto di darle questo e di dirle di non aspettarlo!»
+S| «Chi l’ha detto, Pip? Dov’è mio fratello?»
+S| «Al vecchio faro. C’erano due uomini con lui.»
+N| Il ragazzino deglutì.
+S| «Non aveva l’aria di volerci stare, signorina.»
+N| Un’ora dopo il faro si levò dal buio come un dente spezzato. Mara lasciò la lanterna schermata e salì a tentoni l’ultimo tratto del sentiero.
+N| Dalla galleria scendevano delle voci, basse e senza fretta.
+S| «Lei è stato molto paziente con noi, signor Voss»
+N| stava dicendo una donna.
+S| «Spero proprio che non me ne farà pentire.»
+S| «Vi ho dato quello che avete chiesto»
+N| rispose Tomas. Aveva la voce roca.
+S| «Mi lasci tornare a casa, madame Corvin.»
+S| «Presto»
+N| disse la donna, e rise piano.
+S| «Molto presto.»
+
+=== it: short, “ ” virgolette alte (comma inside)
+lang: it
+text:
+“È in ritardo,” disse il capitano Ilya Brandt senza alzare gli occhi dal registro.
+“Il ponte era chiuso. Ho dovuto fare il giro dal mulino.” Si scrollò l’acqua dalle maniche. “Il Gheppio salpa ancora, stasera?”
+Mara sentì lo stomaco stringersi. Tomas non aveva mai saltato una consegna in vita sua.
+“Chi l’ha detto, Pip? Dov’è mio fratello?”
+“Lei è stato molto paziente con noi, signor Voss,” stava dicendo una donna. “Spero proprio che non me ne farà pentire.”
+“Presto,” disse la donna, e rise piano. “Molto presto.”
+expect:
+S| “È in ritardo,”
+N| disse il capitano Ilya Brandt senza alzare gli occhi dal registro.
+S| “Il ponte era chiuso. Ho dovuto fare il giro dal mulino.”
+N| Si scrollò l’acqua dalle maniche.
+S| “Il Gheppio salpa ancora, stasera?”
+N| Mara sentì lo stomaco stringersi. Tomas non aveva mai saltato una consegna in vita sua.
+S| “Chi l’ha detto, Pip? Dov’è mio fratello?”
+S| “Lei è stato molto paziente con noi, signor Voss,”
+N| stava dicendo una donna.
+S| “Spero proprio che non me ne farà pentire.”
+S| “Presto,”
+N| disse la donna, e rise piano.
+S| “Molto presto.”
+
+=== it: short, – lineetta
+lang: it
+text:
+– È in ritardo – disse il capitano Ilya Brandt senza alzare gli occhi dal registro.
+– Il ponte era chiuso. Ho dovuto fare il giro dal mulino. – Si scrollò l’acqua dalle maniche. – Il Gheppio salpa ancora, stasera?
+Mara sentì lo stomaco stringersi. Tomas non aveva mai saltato una consegna in vita sua.
+– Chi l’ha detto, Pip? Dov’è mio fratello?
+– Dov’è? – chiese Mara.
+– Presto, – disse la donna, e rise piano, – molto presto.
+expect:
+S| – È in ritardo
+N| – disse il capitano Ilya Brandt senza alzare gli occhi dal registro.
+S| – Il ponte era chiuso. Ho dovuto fare il giro dal mulino.
+N| – Si scrollò l’acqua dalle maniche.
+S| – Il Gheppio salpa ancora, stasera?
+N| Mara sentì lo stomaco stringersi. Tomas non aveva mai saltato una consegna in vita sua.
+S| – Chi l’ha detto, Pip? Dov’è mio fratello?
+S| – Dov’è?
+N| – chiese Mara.
+S| – Presto,
+N| – disse la donna, e rise piano,
+S| – molto presto.
+
+=== it: edge, speech after a colon on the same line, closed with a dash before more narration
+lang: it
+text:
+Brandt alzò finalmente lo sguardo e chiese: – Dov’è suo fratello? – tamburellando con le dita sul registro.
+Le rispose: – Presto, – e guardò da un’altra parte.
+expect:
+N| Brandt alzò finalmente lo sguardo e chiese:
+S| – Dov’è suo fratello?
+N| – tamburellando con le dita sul registro.
+N| Le rispose:
+S| – Presto,
+N| – e guardò da un’altra parte.
+
+=== it: edge, — em dash variant
+lang: it
+text:
+— Non ci credo — disse lei, e si voltò.
+— Verrà.
+expect:
+S| — Non ci credo
+N| — disse lei, e si voltò.
+S| — Verrà.
+
+=== it: edge, tag inserted inside one sentence (caporali, comma after the closing mark)
+lang: it
+text:
+«Se non arriva entro mezzanotte», disse Brandt, «non salpiamo.»
+«Le sei» le risposi, «credo.»
+expect:
+S| «Se non arriva entro mezzanotte»,
+N| disse Brandt,
+S| «non salpiamo.»
+S| «Le sei»
+N| le risposi,
+S| «credo.»
+
+=== it: edge, tag first with colon (caporali)
+lang: it
+text:
+Brandt alzò finalmente lo sguardo e chiese: «Dov’è suo fratello?»
+expect:
+N| Brandt alzò finalmente lo sguardo e chiese:
+S| «Dov’è suo fratello?»
+
+=== it: edge, question and exclamation followed by a lower-case tag
+lang: it
+text:
+«Dov’è?» chiese Mara.
+«Corra!» gridò Pip, e sparì nel buio.
+expect:
+S| «Dov’è?»
+N| chiese Mara.
+S| «Corra!»
+N| gridò Pip, e sparì nel buio.
+
+=== it: edge, “ ” quotation nested inside « » speech
+lang: it
+text:
+«Mi ha detto soltanto: “Non aspettatemi”, ed è scappato» raccontò Pip.
+expect:
+S| «Mi ha detto soltanto: “Non aspettatemi”, ed è scappato»
+N| raccontò Pip.
+
+=== it: edge, quoted ship name and nickname inside narration
+lang: it
+text:
+Sul registro il «Gheppio» figurava due volte come “in ritardo”, e sul molo nessuno chiamava il vecchio faro altrimenti che «il Dente».
+expect:
+N| Sul registro il «Gheppio» figurava due volte come “in ritardo”, e sul molo nessuno chiamava il vecchio faro altrimenti che «il Dente».
+
+=== it: edge, apostrophes and elisions next to single-quoted inner speech
+lang: it
+text:
+“Aspetta un po’,” disse lei. “Ha detto: ‘Torno tra un’ora’.”
+"Dammi un po' di tempo," disse Mara. "L'ha promesso, e non m'ha mai mentito."
+expect:
+S| “Aspetta un po’,”
+N| disse lei.
+S| “Ha detto: ‘Torno tra un’ora’.”
+S| "Dammi un po' di tempo,"
+N| disse Mara.
+S| "L'ha promesso, e non m'ha mai mentito."

@@ -1,0 +1,53 @@
+package com.nimbusbg.audiobookcanvas.data.extraction;
+
+import android.content.Context;
+
+import java.io.IOException;
+
+/**
+ * Registry for an ON-DEVICE model that can run the extraction chain. Main code never references an engine:
+ * a build variant registers one at process start (debug builds: {@code debug/LocalGemmaRegistrar}, a
+ * ContentProvider declared only in the debug manifest, backed by the debug-only {@code :llamaspike}).
+ * When nothing is registered (release), the "On-device model" provider simply does not exist.
+ */
+public final class LocalLlm
+{
+    public interface Factory
+    {
+        /** The device can run it and the model file is present (cheap; never loads the model). */
+        boolean isAvailable(Context ctx);
+
+        /** Short human description, e.g. the model file name and why it is unavailable. */
+        String describe(Context ctx);
+
+        /** Loads the model on first use (seconds, gigabytes) and returns a client; must run off the main thread. */
+        LlmClient open(Context ctx) throws IOException;
+
+        /** Frees the loaded model (memory), if any. */
+        void release();
+
+        /** Whether the model is already in memory (the next {@link #open} is instant). */
+        default boolean isLoaded() { return false; }
+
+        /** Human name for status lines, e.g. "On-device Gemma". */
+        default String displayName() { return "On-device model"; }
+
+        /** Stops a running generation as soon as possible (safe from any thread); the call then fails. */
+        default void cancel() { }
+    }
+
+    private static volatile Factory factory;
+
+    private LocalLlm() { }
+
+    public static void register(Factory f)
+    {
+        factory = f;
+    }
+
+    /** The registered engine, or null (release builds). */
+    public static Factory get()
+    {
+        return factory;
+    }
+}

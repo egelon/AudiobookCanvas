@@ -1,0 +1,140 @@
+# Romanian (ro). Conventions covered: linia de dialog — with the tag after a comma (or directly after
+# ? !) and speech resumed with no mark (traditional); — with a second dash around the tag (variant);
+# – variant; ghilimele „ ” with « » nested.
+
+=== ro: story, — dash, tag after comma, speech resumed without a mark
+lang: ro
+text:
+Ploaia nu mai contenise de la amiază, iar când Mara Voss ajunse la căpitănia portului, haina îi era udă leoarcă.
+— Ai întârziat, zise căpitanul Ilia Brandt fără să-și ridice ochii din registru.
+— Podul era închis. A trebuit să ocolesc pe la moară, răspunse ea scuturându-și apa de pe mâneci. „Vânturelul” mai pleacă în seara asta?
+— Asta depinde de fratele tău, spuse el ridicând în sfârșit privirea. Tomas mi-a promis hărțile ieri. N-am văzut nici hărțile, nici pe Tomas.
+Mara simți cum i se strânge stomacul. Tomas nu ratase în viața lui nicio livrare.
+— O să vină, zise ea, mai hotărât decât se simțea.
+— Ar face bine, mormăi Brandt închizând registrul cu un pocnet. Nu trec patruzeci de suflete pe lângă Stâncile Acului pe ghicite.
+Ușa se izbi de perete și un băiat de vreo zece ani dădu buzna înăuntru, gâfâind, strângând la piept un tub de piele.
+— Domnișoară Voss! Domnișoară Voss, a zis să vă dau asta și să vă spun să nu-l așteptați!
+— Cine a zis, Pip? Unde e fratele meu?
+— La farul cel vechi. Erau doi bărbați cu el, spuse băiatul înghițind în sec. Nu părea că vrea să fie acolo, domnișoară.
+Un ceas mai târziu, farul se ridică din întuneric ca un dinte rupt. Mara lăsă felinarul acoperit și urcă pe pipăite ultima bucată a cărării.
+Din galerie coborau glasuri, domoale și fără grabă.
+— Ați fost foarte răbdător cu noi, domnule Voss, spunea o femeie. Sper din tot sufletul să nu mă faceți să regret.
+— V-am dat ce mi-ați cerut, răspunse Tomas cu glas răgușit. Lăsați-mă să mă duc acasă, doamnă Corvin.
+— Curând, zise femeia și râse încet. Foarte curând.
+expect:
+N| Ploaia nu mai contenise de la amiază, iar când Mara Voss ajunse la căpitănia portului, haina îi era udă leoarcă.
+S| — Ai întârziat,
+N| zise căpitanul Ilia Brandt fără să-și ridice ochii din registru.
+S| — Podul era închis. A trebuit să ocolesc pe la moară,
+N| răspunse ea scuturându-și apa de pe mâneci.
+S| „Vânturelul” mai pleacă în seara asta?
+S| — Asta depinde de fratele tău,
+N| spuse el ridicând în sfârșit privirea.
+S| Tomas mi-a promis hărțile ieri. N-am văzut nici hărțile, nici pe Tomas.
+N| Mara simți cum i se strânge stomacul. Tomas nu ratase în viața lui nicio livrare.
+S| — O să vină,
+N| zise ea, mai hotărât decât se simțea.
+S| — Ar face bine,
+N| mormăi Brandt închizând registrul cu un pocnet.
+S| Nu trec patruzeci de suflete pe lângă Stâncile Acului pe ghicite.
+N| Ușa se izbi de perete și un băiat de vreo zece ani dădu buzna înăuntru, gâfâind, strângând la piept un tub de piele.
+S| — Domnișoară Voss! Domnișoară Voss, a zis să vă dau asta și să vă spun să nu-l așteptați!
+S| — Cine a zis, Pip? Unde e fratele meu?
+S| — La farul cel vechi. Erau doi bărbați cu el,
+N| spuse băiatul înghițind în sec.
+S| Nu părea că vrea să fie acolo, domnișoară.
+N| Un ceas mai târziu, farul se ridică din întuneric ca un dinte rupt. Mara lăsă felinarul acoperit și urcă pe pipăite ultima bucată a cărării.
+N| Din galerie coborau glasuri, domoale și fără grabă.
+S| — Ați fost foarte răbdător cu noi, domnule Voss,
+N| spunea o femeie.
+S| Sper din tot sufletul să nu mă faceți să regret.
+S| — V-am dat ce mi-ați cerut,
+N| răspunse Tomas cu glas răgușit.
+S| Lăsați-mă să mă duc acasă, doamnă Corvin.
+S| — Curând,
+N| zise femeia și râse încet.
+S| Foarte curând.
+
+=== ro: short, — dash with a second dash around the tag
+lang: ro
+text:
+— Ai întârziat — zise căpitanul Ilia Brandt fără să-și ridice ochii din registru.
+— Podul era închis. A trebuit să ocolesc pe la moară. — Își scutură apa de pe mâneci. — „Vânturelul” mai pleacă în seara asta?
+Mara simți cum i se strânge stomacul. Tomas nu ratase în viața lui nicio livrare.
+— Cine a zis, Pip? Unde e fratele meu?
+— Curând — zise femeia și râse încet. — Foarte curând.
+expect:
+S| — Ai întârziat
+N| — zise căpitanul Ilia Brandt fără să-și ridice ochii din registru.
+S| — Podul era închis. A trebuit să ocolesc pe la moară.
+N| — Își scutură apa de pe mâneci.
+S| — „Vânturelul” mai pleacă în seara asta?
+N| Mara simți cum i se strânge stomacul. Tomas nu ratase în viața lui nicio livrare.
+S| — Cine a zis, Pip? Unde e fratele meu?
+S| — Curând
+N| — zise femeia și râse încet.
+S| — Foarte curând.
+
+=== ro: short, „ ” ghilimele
+lang: ro
+text:
+„Ai întârziat”, zise căpitanul Ilia Brandt fără să-și ridice ochii din registru.
+„Podul era închis. A trebuit să ocolesc pe la moară.” Își scutură apa de pe mâneci. „Mai pleacă vasul în seara asta?”
+Mara simți cum i se strânge stomacul. Tomas nu ratase în viața lui nicio livrare.
+„Cine a zis, Pip? Unde e fratele meu?”
+„Curând”, zise femeia și râse încet. „Foarte curând.”
+expect:
+S| „Ai întârziat”,
+N| zise căpitanul Ilia Brandt fără să-și ridice ochii din registru.
+S| „Podul era închis. A trebuit să ocolesc pe la moară.”
+N| Își scutură apa de pe mâneci.
+S| „Mai pleacă vasul în seara asta?”
+N| Mara simți cum i se strânge stomacul. Tomas nu ratase în viața lui nicio livrare.
+S| „Cine a zis, Pip? Unde e fratele meu?”
+S| „Curând”,
+N| zise femeia și râse încet.
+S| „Foarte curând.”
+
+=== ro: edge, – dash, tag directly after ? and !
+lang: ro
+text:
+– Unde e? întrebă Mara.
+– Fugiți! strigă Pip și se făcu nevăzut în întuneric.
+expect:
+S| – Unde e?
+N| întrebă Mara.
+S| – Fugiți!
+N| strigă Pip și se făcu nevăzut în întuneric.
+
+=== ro: edge, tag first with colon, speech on the next line
+lang: ro
+text:
+Brandt ridică în sfârșit privirea și întrebă:
+— Unde e fratele tău?
+expect:
+N| Brandt ridică în sfârșit privirea și întrebă:
+S| — Unde e fratele tău?
+
+=== ro: edge, tag inside one sentence (comma-delimited)
+lang: ro
+text:
+— Dacă nu vine până la miezul nopții, zise Brandt, nu plecăm.
+expect:
+S| — Dacă nu vine până la miezul nopții,
+N| zise Brandt,
+S| nu plecăm.
+
+=== ro: edge, « » quotation nested inside „ ” speech; inline speech after a colon
+lang: ro
+text:
+Pip povesti: „Mi-a zis doar «Nu mă așteptați» și a rupt-o la fugă.”
+expect:
+N| Pip povesti:
+S| „Mi-a zis doar «Nu mă așteptați» și a rupt-o la fugă.”
+
+=== ro: edge, quoted ship name and nickname inside narration
+lang: ro
+text:
+În registru, „Vânturelul” era trecut de două ori ca „întârziat”, iar farului vechi nimeni de pe chei nu-i zicea altfel decât „Dintele”.
+expect:
+N| În registru, „Vânturelul” era trecut de două ori ca „întârziat”, iar farului vechi nimeni de pe chei nu-i zicea altfel decât „Dintele”.

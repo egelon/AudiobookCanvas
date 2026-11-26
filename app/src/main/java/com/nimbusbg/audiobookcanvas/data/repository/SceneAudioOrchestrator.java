@@ -27,8 +27,11 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.TranslationLine;
 import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
+import com.nimbusbg.audiobookcanvas.util.PerformanceTags;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
+import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
@@ -37,6 +40,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -70,7 +74,8 @@ import okhttp3.Response;
  * determinate progress bar).</p>
  *
  * <p><b>Clips are content-addressed</b> ({@link AudioFileNames#clipFileName}): the name
- * is a digest of voiceMode|voice|lang|text|emotion, so every stale-making change simply
+ * is a digest of voiceMode|voice|lang|text|instructions — text/instructions exactly as the
+ * engine receives them ({@link #renderFor}) — so every stale-making change simply
  * stops matching and no coupled purge is needed. {@link #gcOrphanClips} sweeps the
  * audiobook folder before each job: content-keyed clips no current line produces,
  * ALL legacy {@code textBlock_*_Line_*.mp3} clips, and the obsolete {@code .voice_mode}
@@ -142,6 +147,8 @@ public class SceneAudioOrchestrator
     private final BookSourceRepository bookSourceRepository;
     private final GptApiRepository gptApiRepository;
     private final TtsRepository ttsRepository;
+    private final LocalTtsRepository localTtsRepository;
+    private final KittenTtsRepository kittenTtsRepository;
     private final TranslationRepository translationRepository;
 
     /**
@@ -169,6 +176,10 @@ public class SceneAudioOrchestrator
     private final Object bakeLock = new Object();
     /** Scene ids queued or running — a second enqueue of the same scene is a no-op. */
     private final Set<Integer> pending = new HashSet<>();
+    /** Mirrors {@code pending}: jobStarted where an id is added, jobFinished where removed. */
+    private final IdleNotifier idleNotifier = new IdleNotifier();
+    /** A Kitten engine release is already waiting for the queue to go idle. */
+    private final AtomicBoolean kittenReleaseScheduled = new AtomicBoolean(false);
     /**
      * Per-scene 0..1 progress of ACTIVELY-RUNNING jobs (not merely queued — with a
      * small job pool a queue entry can wait minutes, and an indicator that long reads
@@ -202,6 +213,8 @@ public class SceneAudioOrchestrator
         this.bookSourceRepository = new BookSourceRepository(application);
         this.gptApiRepository = new GptApiRepository(application);
         this.ttsRepository = new TtsRepository(application);
+        this.localTtsRepository = new LocalTtsRepository(application);
+        this.kittenTtsRepository = new KittenTtsRepository(application);
         this.translationRepository = new TranslationRepository(application);
     }
 
@@ -237,6 +250,7 @@ public class SceneAudioOrchestrator
                 Log.d(TAG, "scene " + sceneId + " already queued — skipping duplicate");
                 return;
             }
+            idleNotifier.jobStarted();
         }
         jobExecutor.execute(() -> {
             markRunning(sceneId, true);
@@ -257,8 +271,35 @@ public class SceneAudioOrchestrator
                 {
                     pending.remove(sceneId);
                 }
+                idleNotifier.jobFinished();
             }
         });
+    }
+
+    /**
+     * Run {@code r} once no scene job is queued or running (immediately, on the caller's
+     * thread, if already idle). One-shot; used to hold the processing service's wake
+     * lock until queued audio finishes.
+     */
+    public void runWhenIdle(Runnable r)
+    {
+        idleNotifier.runWhenIdle(r);
+    }
+
+    /**
+     * Frees the ~1.9 GB Kitten engine once the queue drains (at most one pending release;
+     * the release itself runs on Kitten's engine thread, after any queued synthesis). A job
+     * starting later simply reloads it.
+     */
+    private void scheduleKittenRelease()
+    {
+        if (kittenReleaseScheduled.compareAndSet(false, true))
+        {
+            idleNotifier.runWhenIdle(() -> {
+                kittenReleaseScheduled.set(false);
+                KittenTtsRepository.releaseEngine(null);
+            });
+        }
     }
 
     private void markRunning(int sceneId, boolean isRunning)
@@ -389,10 +430,11 @@ public class SceneAudioOrchestrator
         }
         String audiobookName = metadata.project.getOutput_audiobook_path();
         String bookLang = metadata.audiobookData.getLanguage();
-        VoiceMode mode = VoicePreferences.getVoiceMode(application);
         // Captured ONCE per job (null = translation off): drives the translation step,
         // the spoken text, the clip keys' lang component, and the page file's name.
         String activeLang = activeLang();
+        VoiceMode preferredMode = VoicePreferences.getVoiceMode(application);
+        VoiceMode mode = effectiveMode(preferredMode, activeLang != null ? activeLang : bookLang);
 
         List<CharacterLine> lines = database.characterLineDao()
                 .getLinesInRangeSync(projectId, scene.getStartOffset(), scene.getEndOffset());
@@ -455,8 +497,10 @@ public class SceneAudioOrchestrator
         List<Scene> allScenes = database.sceneDao().getScenesByProjectIdSync(projectId);
 
         // Sweep stale audio BEFORE reusing anything: orphaned content keys, all legacy
-        // block-named clips, and the obsolete voice-mode marker.
-        gcOrphanClips(projectId, folder, mode, bookLang, roster, allScenes);
+        // block-named clips, and the obsolete voice-mode marker. The preferred engine's
+        // clips stay live too, so a temporary fallback never evicts them.
+        gcOrphanClips(projectId, folder, gcLiveModes(preferredMode, mode), bookLang, roster,
+                allScenes);
 
         // 1) Synthesize every line whose clip is missing (warm clips are free).
         List<File> clipsInOrder = synthesizeMissingClips(
@@ -576,7 +620,7 @@ public class SceneAudioOrchestrator
         // input order).
         List<String> clipNames = new ArrayList<>(lines.size());
         List<String> voices = new ArrayList<>(lines.size());
-        List<String> spokenTexts = new ArrayList<>(lines.size());
+        List<SpokenInput> inputs = new ArrayList<>(lines.size());
         List<CharacterLine> toSynthesize = new ArrayList<>();
         List<Integer> synthIndices = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++)
@@ -584,11 +628,12 @@ public class SceneAudioOrchestrator
             CharacterLine line = lines.get(i);
             String voice = resolveVoice(line, scene, byName, mode);
             String spokenText = resolveSpokenText(line, translations);
+            SpokenInput input = renderFor(mode, line, spokenText, translations != null);
             String clipName = AudioFileNames.clipFileName(
-                    mode.name(), voice, lang, spokenText, line.getEmotion());
+                    clipModeKey(mode), voice, lang, input.text, input.instructions);
             clipNames.add(clipName);
             voices.add(voice);
-            spokenTexts.add(spokenText);
+            inputs.add(input);
             File clip = new File(folder, clipName);
             if (!(clip.isFile() && clip.length() > 0))
             {
@@ -605,30 +650,58 @@ public class SceneAudioOrchestrator
                 Log.e(TAG, "on-device TTS failed to initialize — nothing synthesized");
                 return existingClips(folder, clipNames);
             }
+            if (mode == VoiceMode.LOCAL_NEURAL && !localTtsRepository.awaitEngineLoaded())
+            {
+                // No bake: a page missing every new line would never be revisited.
+                Log.e(TAG, "Supertonic model failed to load — not baking");
+                return null;
+            }
+            if (mode == VoiceMode.KITTEN && !kittenTtsRepository.awaitEngineLoaded())
+            {
+                // Same as LOCAL_NEURAL: no bake rather than a page missing every new line.
+                Log.e(TAG, "Kitten model failed to load — not baking");
+                return null;
+            }
+            if (mode == VoiceMode.KITTEN)
+            {
+                scheduleKittenRelease();
+            }
             final CountDownLatch allLines = new CountDownLatch(toSynthesize.size());
             final AtomicInteger done = new AtomicInteger(0);
             final AtomicBoolean interrupted = new AtomicBoolean(false);
             final int total = toSynthesize.size();
             for (int j = 0; j < toSynthesize.size(); j++)
             {
-                CharacterLine line = toSynthesize.get(j);
                 int lineIndex = synthIndices.get(j);
                 String clipName = clipNames.get(lineIndex);
                 String voice = voices.get(lineIndex);
-                String spokenText = spokenTexts.get(lineIndex);
+                SpokenInput input = inputs.get(lineIndex);
                 Runnable advance = () -> {
                     touchSynthesis();
-                    reportProgress(scene.getId(), listener, 0.5 * done.incrementAndGet() / total);
+                    reportProgress(scene.getId(), listener,
+                            synthesisProgress(done.incrementAndGet(), 0, 1, total));
                     allLines.countDown();
                 };
                 if (mode == VoiceMode.ON_DEVICE)
                 {
-                    synthesizeOnDevice(spokenText, voice, audiobookName, clipName, advance,
+                    synthesizeOnDevice(input.text, voice, audiobookName, clipName, advance,
                             interrupted);
+                }
+                else if (mode == VoiceMode.LOCAL_NEURAL)
+                {
+                    synthesizeLocal(input.text, voice, lang, new File(folder, clipName), advance);
+                }
+                else if (mode == VoiceMode.KITTEN)
+                {
+                    // Kitten lines run one at a time on the engine thread, so the line in flight
+                    // is the (done+1)-th: its finished share moves the bar between lines.
+                    synthesizeKitten(input.text, voice, lang, new File(folder, clipName), advance,
+                            (piecesDone, piecesTotal) -> reportProgress(scene.getId(), listener,
+                                    synthesisProgress(done.get(), piecesDone, piecesTotal, total)));
                 }
                 else
                 {
-                    dispatchOpenAiWithBudget(line, spokenText, voice, folder, clipName,
+                    dispatchOpenAiWithBudget(input, voice, folder, clipName,
                             1, advance);
                 }
             }
@@ -694,8 +767,69 @@ public class SceneAudioOrchestrator
         {
             return stored != null && !stored.isEmpty() ? stored : "en-us-x-tpd-network";
         }
+        if (mode == VoiceMode.LOCAL_NEURAL)
+        {
+            // A voice stored under another engine (OpenAI/Android) maps to a stable,
+            // gender-appropriate Supertonic preset instead of one shared default.
+            if (SupertonicVoices.isSupertonicVoice(stored))
+            {
+                return stored.trim();
+            }
+            String name = character != null ? character.getName() : speaker;
+            String gender = character != null ? character.getGender() : null;
+            return SupertonicVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
+        }
+        if (mode == VoiceMode.KITTEN)
+        {
+            // Same contract as LOCAL_NEURAL, over the Kitten catalog.
+            if (KittenVoices.isKittenVoice(stored))
+            {
+                return stored.trim();
+            }
+            String name = character != null ? character.getName() : speaker;
+            String gender = character != null ? character.getGender() : null;
+            return KittenVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
+        }
         return VoicePreferences.isOpenAiVoice(stored) ? stored
                 : VoicePreferences.defaultOpenAiVoice();
+    }
+
+    /** What an engine actually receives for a line: the clip key hashes exactly this. */
+    static final class SpokenInput
+    {
+        final String text;
+        @Nullable
+        final String instructions;
+
+        SpokenInput(String text, @Nullable String instructions)
+        {
+            this.text = text;
+            this.instructions = instructions;
+        }
+    }
+
+    /**
+     * Renders the engine-specific input. Clip names at BOTH sites (synthesis + GC live
+     * set) are keyed on this, so the two must never diverge. {@code translated} = the
+     * spoken text comes from the translation overlay.
+     */
+    static SpokenInput renderFor(VoiceMode mode, CharacterLine line, String spokenText,
+                                 boolean translated)
+    {
+        switch (mode)
+        {
+            case OPENAI:
+                return new SpokenInput(spokenText, translated ? line.getEmotion()
+                        : PerformanceTags.openAiInstructions(line.getEmotion(),
+                                line.getPerformance()));
+            case KITTEN:
+                // [mood] prefix + inline performance markup; a translation gets the mood only.
+                return new SpokenInput(PerformanceTags.kittenText(line.getMood(),
+                        line.getPerformance(), spokenText, translated), null);
+            default:
+                // ON_DEVICE / LOCAL_NEURAL speak plain text.
+                return new SpokenInput(spokenText, null);
+        }
     }
 
     /**
@@ -737,7 +871,7 @@ public class SceneAudioOrchestrator
      * then dispatch. Every attempt holds exactly one permit from dispatch until its
      * terminal callback; retries release the permit while they wait out the backoff.
      */
-    private void dispatchOpenAiWithBudget(CharacterLine line, String spokenText, String voice,
+    private void dispatchOpenAiWithBudget(SpokenInput input, String voice,
                                           File folder, String clipName, int attempt,
                                           Runnable advance)
     {
@@ -762,7 +896,7 @@ public class SceneAudioOrchestrator
         touchSynthesis();
         try
         {
-            synthesizeOpenAi(line, spokenText, voice, folder, clipName, attempt, advance);
+            synthesizeOpenAi(input, voice, folder, clipName, attempt, advance);
         }
         catch (RuntimeException e)
         {
@@ -773,13 +907,12 @@ public class SceneAudioOrchestrator
         }
     }
 
-    private void synthesizeOpenAi(CharacterLine line, String spokenText, String voice,
+    private void synthesizeOpenAi(SpokenInput input, String voice,
                                   File folder, String clipName, int attempt, Runnable advance)
     {
-        // Emotion is the dialogue-only performance direction (null for Narrator lines);
-        // it is a model INSTRUCTION and is never translated — sent verbatim even when
-        // spokenText is a translation.
-        gptApiRepository.getSpeech(spokenText, voice, line.getEmotion(),
+        // input.instructions is the model INSTRUCTION rendered by renderFor (never
+        // translated; null for Narrator lines).
+        gptApiRepository.getSpeech(input.text, voice, input.instructions,
                 "tts_" + clipName, new ApiResponseListener()
         {
             @Override
@@ -801,7 +934,7 @@ public class SceneAudioOrchestrator
                         ttsPermits.release();
                         touchSynthesis();
                         retryScheduler.schedule(
-                                () -> dispatchOpenAiWithBudget(line, spokenText, voice,
+                                () -> dispatchOpenAiWithBudget(input, voice,
                                         folder, clipName, attempt + 1, advance),
                                 delaySeconds, TimeUnit.SECONDS);
                         return; // advance runs when the retry chain terminates
@@ -915,6 +1048,152 @@ public class SceneAudioOrchestrator
                 advance.run();
             }
         });
+    }
+
+    private void synthesizeLocal(String spokenText, String voice, String lang, File clip,
+                                 Runnable advance)
+    {
+        localTtsRepository.synthesizeToFile(spokenText, voice, lang, clip, new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+                // Lines queue behind other jobs' lines on the one engine thread: starting
+                // is progress, so the stall clock measures from here, not from queue time.
+                touchSynthesis();
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                advance.run();
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e(TAG, "Supertonic TTS error for " + s);
+                advance.run();
+            }
+        });
+    }
+
+    /**
+     * A scene job's 0..0.5 synthesis progress (synthesis is the first half; the bake the
+     * second): {@code linesDone} finished lines plus the finished share of the line in
+     * flight, so a multi-piece Kitten line moves the bar piece by piece. Pure, JVM-tested.
+     */
+    static double synthesisProgress(int linesDone, int piecesDone, int piecesTotal, int totalLines)
+    {
+        if (totalLines <= 0)
+        {
+            return 0;
+        }
+        double partial = piecesTotal > 0 ? Math.min(1.0, (double) piecesDone / piecesTotal) : 0;
+        return Math.min(0.5, 0.5 * (linesDone + partial) / totalLines);
+    }
+
+    private void synthesizeKitten(String spokenText, String voice, String lang, File clip,
+                                  Runnable advance,
+                                  java.util.function.BiConsumer<Integer, Integer> pieceProgress)
+    {
+        kittenTtsRepository.synthesizeToFile(spokenText, voice, lang, clip, new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+                // One engine thread for all jobs: starting is progress (see synthesizeLocal).
+                touchSynthesis();
+            }
+
+            @Override
+            public void OnUtteranceProgress(String s, int piecesDone, int piecesTotal)
+            {
+                // A long line is several ~1-min pieces: each finished piece is progress, so a
+                // multi-minute utterance never trips the stall timeout and the scene's bar moves.
+                touchSynthesis();
+                pieceProgress.accept(piecesDone, piecesTotal);
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                advance.run();
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e(TAG, "Kitten TTS error for " + s);
+                advance.run();
+            }
+        });
+    }
+
+    /**
+     * The voice mode a job actually runs in (see {@link #resolveEffectiveMode}). Readiness is
+     * probed only for the preferred engine.
+     */
+    private VoiceMode effectiveMode(VoiceMode preferred, String speechLang)
+    {
+        boolean localReady = preferred == VoiceMode.LOCAL_NEURAL && localTtsRepository.isReady(speechLang);
+        boolean kittenReady = preferred == VoiceMode.KITTEN && kittenTtsRepository.isReady(speechLang);
+        VoiceMode mode = resolveEffectiveMode(preferred, localReady, kittenReady);
+        if (mode != preferred)
+        {
+            Log.w(TAG, preferred + " unavailable for " + speechLang + " (unsupported device, model "
+                    + "missing or language unsupported) — using the Android TTS engine for this job");
+        }
+        return mode;
+    }
+
+    /**
+     * Pure: LOCAL_NEURAL without {@code localReady} (Supertonic model missing / language not
+     * one of its 31) and KITTEN without {@code kittenReady} (device unsupported / model
+     * missing / non-English) fall back to the Android engine for the whole job.
+     */
+    static VoiceMode resolveEffectiveMode(VoiceMode preferred, boolean localReady, boolean kittenReady)
+    {
+        if (preferred == VoiceMode.LOCAL_NEURAL && !localReady)
+        {
+            return VoiceMode.ON_DEVICE;
+        }
+        if (preferred == VoiceMode.KITTEN && !kittenReady)
+        {
+            return VoiceMode.ON_DEVICE;
+        }
+        return preferred;
+    }
+
+    /**
+     * Pure: the modes whose clips {@link #gcOrphanClips} keeps live — the job's effective mode
+     * PLUS the user's preferred one. A job that fell back (model missing / re-downloading,
+     * unsupported language for this run) must never evict the preferred engine's clips.
+     */
+    static Set<VoiceMode> gcLiveModes(VoiceMode preferred, VoiceMode effective)
+    {
+        Set<VoiceMode> modes = EnumSet.of(effective);
+        modes.add(preferred);
+        return modes;
+    }
+
+    /**
+     * The voice-mode component of a clip's content key. LOCAL_NEURAL / KITTEN also carry the model
+     * identity and sampling settings (bundle/decoder, steps/threads, seed) so changing any of them re-keys local clips. MUST be used
+     * by BOTH the synthesis path and {@link #gcOrphanClips}'s live set — a mismatch makes the
+     * GC delete freshly synthesized clips.
+     */
+    static String clipModeKey(VoiceMode mode)
+    {
+        switch (mode)
+        {
+            case LOCAL_NEURAL:
+                return mode.name() + "/" + LocalTtsRepository.CLIP_KEY;
+            case KITTEN:
+                return mode.name() + "/" + KittenTtsRepository.CLIP_KEY;
+            default:
+                return mode.name();
+        }
     }
 
     /** Blocks until the shared TTS engine is ready for {@code lang}; false on failure. */
@@ -1108,9 +1387,10 @@ public class SceneAudioOrchestrator
 
     /**
      * Delete every audio file in the audiobook folder that no CURRENT line produces:
-     * content-keyed clips whose key no line yields under the active mode/voices
-     * (voice changes, speaker reassignments, text/emotion edits, mode flips all land
-     * here), ALL legacy block-named clips, and the obsolete {@code .voice_mode} marker.
+     * content-keyed clips whose key no line yields under {@code liveModes} (the job's
+     * effective AND the user's preferred mode — {@link #gcLiveModes}) and their voices
+     * (voice changes, speaker reassignments, text/direction edits, user mode flips all
+     * land here; a temporary engine fallback does not), ALL legacy block-named clips, and the obsolete {@code .voice_mode} marker.
      * Scene pages are never touched. Runs on the job thread before each scene job —
      * the live set is PROJECT-wide, so one scene's sweep can't eat another's clips.
      *
@@ -1121,8 +1401,8 @@ public class SceneAudioOrchestrator
      * languages' clips ("switching back is free"). Voice resolution (incl. the
      * Narrator→POV redirect) is language-independent and shared across all keys.</p>
      */
-    private void gcOrphanClips(int projectId, File folder, VoiceMode mode, String bookLang,
-                               List<StoryCharacter> roster, List<Scene> allScenes)
+    private void gcOrphanClips(int projectId, File folder, Set<VoiceMode> liveModes,
+                               String bookLang, List<StoryCharacter> roster, List<Scene> allScenes)
     {
         File[] files = folder.listFiles();
         if (files == null || files.length == 0)
@@ -1145,17 +1425,22 @@ public class SceneAudioOrchestrator
             for (CharacterLine line : allLines)
             {
                 Scene owner = sceneContaining(allScenes, line.getStartOffset());
-                String voice = resolveVoice(line,
-                        owner != null ? owner : new Scene(projectId, 0, 0, 0), byName, mode);
-                live.add(AudioFileNames.clipFileName(
-                        mode.name(), voice, bookLang, line.getLine(), line.getEmotion()));
-                for (String targetLang : TRANSLATION_TARGET_LANGS)
+                Scene scene = owner != null ? owner : new Scene(projectId, 0, 0, 0);
+                for (VoiceMode mode : liveModes)
                 {
-                    String translated = translationsByLang.get(targetLang).get(line.getId());
-                    if (translated != null)
+                    String voice = resolveVoice(line, scene, byName, mode);
+                    SpokenInput orig = renderFor(mode, line, line.getLine(), false);
+                    live.add(AudioFileNames.clipFileName(
+                            clipModeKey(mode), voice, bookLang, orig.text, orig.instructions));
+                    for (String targetLang : TRANSLATION_TARGET_LANGS)
                     {
-                        live.add(AudioFileNames.clipFileName(
-                                mode.name(), voice, targetLang, translated, line.getEmotion()));
+                        String translated = translationsByLang.get(targetLang).get(line.getId());
+                        if (translated != null)
+                        {
+                            SpokenInput tin = renderFor(mode, line, translated, true);
+                            live.add(AudioFileNames.clipFileName(
+                                    clipModeKey(mode), voice, targetLang, tin.text, tin.instructions));
+                        }
                     }
                 }
             }

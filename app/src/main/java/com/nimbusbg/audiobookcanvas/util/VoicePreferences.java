@@ -13,8 +13,9 @@ import java.util.List;
  * {@code res/xml/root_preferences.xml} and hosted by {@code SettingsFragment}).
  *
  * <p>The keys and defaults here MUST stay in lock-step with that preference screen. This is
- * consumed by the voice-routing flow to decide whether a character line is synthesized on-device
- * or through OpenAI's network TTS, and to validate/select OpenAI voice names.</p>
+ * consumed by the voice-routing flow to decide whether a character line is synthesized by the
+ * Android engine, the on-device Supertonic or KittenTTS model, or OpenAI's network TTS, and to validate/select
+ * OpenAI voice names.</p>
  */
 public final class VoicePreferences {
 
@@ -23,14 +24,27 @@ public final class VoicePreferences {
         /** Synthesize on the device via the Android {@code TextToSpeech} engine. */
         ON_DEVICE,
         /** Synthesize through OpenAI's network TTS endpoint. */
-        OPENAI
+        OPENAI,
+        /** Synthesize on the device with the downloaded Supertonic 3 neural model (sherpa-onnx). */
+        LOCAL_NEURAL,
+        /** Synthesize on the device with the downloaded KittenTTS 2 expressive model (English only). */
+        KITTEN
     }
 
-    /** Preference key for the "use high quality (network) voices" toggle (SwitchPreference). */
-    public static final String KEY_USE_HQ = "useHighQualityVoices";
+    /** Preference key for the "Voice engine" choice (ListPreference: system / local_neural / kitten / openai). */
+    public static final String KEY_VOICE_ENGINE = "voice_engine";
 
-    /** Preference key for the network voice provider (ListPreference). */
-    public static final String KEY_PROVIDER = "network_voice_provider";
+    public static final String ENGINE_SYSTEM = "system";
+    public static final String ENGINE_LOCAL_NEURAL = "local_neural";
+    public static final String ENGINE_OPENAI = "openai";
+    public static final String ENGINE_KITTEN = "kitten";
+
+    /**
+     * LEGACY preference key of the old "use high quality (network) voices" switch, replaced by
+     * {@link #KEY_VOICE_ENGINE}. Still read as the fallback while {@code voice_engine} is unset,
+     * so an existing "on" keeps meaning OpenAI.
+     */
+    public static final String KEY_USE_HQ = "useHighQualityVoices";
 
     /**
      * Name of the marker file, written next to an audiobook's cached per-line clips, that
@@ -69,22 +83,48 @@ public final class VoicePreferences {
     }
 
     /**
-     * Resolves the active voice mode from preferences.
-     *
-     * <p>If the {@link #KEY_USE_HQ} toggle is off (default), lines are voiced {@link VoiceMode#ON_DEVICE}.
-     * Otherwise they go through the network provider, which is OpenAI-only now, so any non-empty
-     * provider resolves to {@link VoiceMode#OPENAI}.</p>
+     * Resolves the active voice mode from preferences (see {@link #resolveMode}).
      *
      * @param ctx any context (uses the default shared preferences)
      * @return the resolved {@link VoiceMode}
      */
     public static VoiceMode getVoiceMode(Context ctx) {
-        boolean useHq = PreferenceManager.getDefaultSharedPreferences(ctx)
-                .getBoolean(KEY_USE_HQ, false);
-        if (!useHq) {
+        android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(ctx);
+        return resolveMode(prefs.getString(KEY_VOICE_ENGINE, null), prefs.getBoolean(KEY_USE_HQ, false));
+    }
+
+    /**
+     * Pure mode resolution. An explicit {@link #KEY_VOICE_ENGINE} value wins; while it is unset
+     * (or unrecognised) the legacy HQ switch decides: on → OpenAI, off → the Android engine.
+     */
+    public static VoiceMode resolveMode(String engine, boolean legacyHq) {
+        if (ENGINE_LOCAL_NEURAL.equals(engine)) {
+            return VoiceMode.LOCAL_NEURAL;
+        }
+        if (ENGINE_KITTEN.equals(engine)) {
+            return VoiceMode.KITTEN;
+        }
+        if (ENGINE_OPENAI.equals(engine)) {
+            return VoiceMode.OPENAI;
+        }
+        if (ENGINE_SYSTEM.equals(engine)) {
             return VoiceMode.ON_DEVICE;
         }
-        return VoiceMode.OPENAI;
+        return legacyHq ? VoiceMode.OPENAI : VoiceMode.ON_DEVICE;
+    }
+
+    /** The {@link #KEY_VOICE_ENGINE} value that selects {@code mode}. */
+    public static String engineValueFor(VoiceMode mode) {
+        switch (mode) {
+            case LOCAL_NEURAL:
+                return ENGINE_LOCAL_NEURAL;
+            case KITTEN:
+                return ENGINE_KITTEN;
+            case OPENAI:
+                return ENGINE_OPENAI;
+            default:
+                return ENGINE_SYSTEM;
+        }
     }
 
     /**

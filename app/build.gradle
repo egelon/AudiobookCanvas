@@ -7,6 +7,8 @@ plugins {
 android {
     namespace 'com.nimbusbg.audiobookcanvas'
     compileSdk 35
+    // Lets AGP strip native debug symbols (the :kittentts .so is ~55 MB unstripped).
+    ndkVersion '27.2.12479018'
 
     defaultConfig {
         applicationId "com.nimbusbg.audiobookcanvas"
@@ -28,6 +30,12 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // sherpa-onnx ships natives for 4 ABIs (~126 MB); minSdk-29 phones are arm64.
+            ndk { abiFilters 'arm64-v8a' }
+        }
+        debug {
+            // Phones are arm64, the emulator x86_64.
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
         }
     }
     compileOptions {
@@ -101,4 +109,21 @@ dependencies {
     def media3_version = "1.5.1"
     implementation "androidx.media3:media3-exoplayer:$media3_version"
     implementation "androidx.media3:media3-session:$media3_version"
+
+    // On-device neural TTS (Supertonic 3 via sherpa-onnx; GPL-free since v2.0.0 — never
+    // pin < 2.0, older versions bundle GPL espeak-ng). See
+    // docs/research/2026-10-29-on-device-tts-models.md.
+    // AAR-only coordinate: the umbrella 'com.github.k2-fsa:sherpa-onnx' also drags in
+    // the desktop sherpa-onnx-jvm jar (same package, duplicate classes) + desktop natives.
+    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1'
+    // Unpacks the downloaded model bundle (.tar.bz2).
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+
+    // KittenTTS 2 voice engine (llama.cpp JNI + ONNX decoder on sherpa-onnx's ONNX Runtime).
+    // arm64 only and CPU-gated: never load it before KittenSupport.isDeviceSupported().
+    implementation project(':kittentts')
+
+    // DEBUG-ONLY on-device LLM spike (upstream llama.cpp; app/src/debug LlmSpikeActivity).
+    // Must stay debugImplementation: it never ships. See llamaspike/README.md.
+    debugImplementation project(':llamaspike')
 }

@@ -38,6 +38,7 @@ import com.nimbusbg.audiobookcanvas.data.listeners.AliasesLoadedListener;
 import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
 import com.nimbusbg.audiobookcanvas.util.AliasMatcher;
 import com.nimbusbg.audiobookcanvas.util.ChunkOffsets;
+import com.nimbusbg.audiobookcanvas.util.PerformanceTags;
 import com.nimbusbg.audiobookcanvas.util.LineSpanMapper;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.CastOp;
@@ -327,6 +328,41 @@ public class AudiobookRepository
         });
     }
 
+    /** The roster for the cloud chain: active people with their aliases (Narrator / Unknown excluded). */
+    public interface ChainRosterListener
+    {
+        void onRoster(List<com.nimbusbg.audiobookcanvas.data.extraction.ExtractionChain.Person> roster);
+    }
+
+    public void buildChainRoster(int projectId, ChainRosterListener listener)
+    {
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            List<com.nimbusbg.audiobookcanvas.data.extraction.ExtractionChain.Person> out = new ArrayList<>();
+            try
+            {
+                List<StoryCharacter> characters = projectWithTextBlocksDao.getActiveCharactersForProjectSync(projectId);
+                HashMap<Integer, ArrayList<String>> aliasesByCharacter = new HashMap<>();
+                for (CharacterAlias a : characterAliasDao.getAliasesForProject(projectId))
+                {
+                    ArrayList<String> al = aliasesByCharacter.computeIfAbsent(a.getCanonicalCharacterId(), k -> new ArrayList<>());
+                    if (a.getAlias() != null && !al.contains(a.getAlias())) { al.add(a.getAlias()); }
+                }
+                for (StoryCharacter c : characters)
+                {
+                    String name = c.getName();
+                    if (name == null || name.equalsIgnoreCase("Narrator") || name.equalsIgnoreCase("Unknown")) { continue; }
+                    out.add(new com.nimbusbg.audiobookcanvas.data.extraction.ExtractionChain.Person(
+                            name, aliasesByCharacter.get(c.getId()), c.getGender(), c.getAge()));
+                }
+            }
+            catch (Exception e)
+            {
+                android.util.Log.e("AudiobookRepository", "buildChainRoster failed", e);
+            }
+            listener.onRoster(out);
+        });
+    }
+
     public void buildCastUpdateRoster(int projectId, RosterListener listener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
@@ -466,6 +502,11 @@ public class AudiobookRepository
                         if (emotion != null && !emotion.trim().isEmpty() && !"Narrator".equals(canonicalName))
                         {
                             cl.setEmotion(emotion.trim());
+                        }
+                        if (!"Narrator".equals(canonicalName))
+                        {
+                            cl.setMood(PerformanceTags.normalizeMood(gl.getMood()));
+                            cl.setPerformance(PerformanceTags.sanitize(gl.getPerformance(), gl.getLine()));
                         }
                         lines.add(cl);
                         index++;

@@ -103,6 +103,20 @@ public class TextChunkingFragment extends Fragment
             binding.loadingChunksText.setText(message);
             Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
         });
+
+        // A free cloud / on-device model detects the language: say what it is doing (loading the
+        // on-device model takes a while) instead of a bare spinner. An extraction error wins.
+        com.nimbusbg.audiobookcanvas.data.repository.ModelActivity.get().observe(getViewLifecycleOwner(), s -> {
+            if (binding == null || textChunkingViewModel.getExtractionError().getValue() != null
+                    || !com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.usesChain(requireContext()))
+            {
+                return;
+            }
+            String headline = com.nimbusbg.audiobookcanvas.util.ModelActivityText.headline(requireContext(), s);
+            if (headline == null) { return; }
+            String detail = com.nimbusbg.audiobookcanvas.util.ModelActivityText.detail(requireContext(), s);
+            binding.loadingChunksText.setText(detail != null ? headline + "\n" + detail : headline);
+        });
         
     
         textChunkingViewModel.getTextBlocksByProjectId(projectId).observe(getViewLifecycleOwner(), new Observer<List<TextBlock>>()

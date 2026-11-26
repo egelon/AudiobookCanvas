@@ -1,0 +1,150 @@
+# Turkish (tr). Conventions covered: tırnak “ ” (sentence-final mark inside, tag follows directly, TDK
+# style; also the comma-inside house style) with ‘ ’ nested; konuşma çizgisi — (tag after a comma, no
+# second dash; lead-in line ending in a comma or colon), – variant attached to the word. Apostrophe ’
+# after proper names.
+
+=== tr: story, “ ” quotes
+lang: tr
+text:
+Yağmur öğleden beri dinmemişti; Mara Voss liman idaresine vardığında paltosu sırılsıklam olmuştu.
+“Geç kaldınız.” dedi Kaptan İlya Brandt, başını defterden kaldırmadan.
+“Köprü kapalıydı. Değirmenin oradan dolaşmak zorunda kaldım.” Kollarındaki suyu silkeledi. “Kerkenez bu gece yine de yola çıkıyor mu?”
+“Bu, ağabeyinize bağlı.” Sonunda gözlerini kaldırdı. “Tomas haritaları dün getireceğine söz vermişti. Ne haritaları gördüm ne de Tomas’ı.”
+Mara midesinin kasıldığını hissetti. Tomas hayatında tek bir teslimatı bile aksatmamıştı.
+“Gelecek.” dedi Mara, hissettiğinden daha kararlı bir sesle.
+“Gelse iyi olur.” Brandt defteri şak diye kapattı. “Kırk canı İğne Kayalıkları’nın önünden tahminle geçirecek değilim.”
+Kapı gürültüyle açıldı ve on yaşlarında bir oğlan, nefes nefese, deri bir kılıfı göğsüne bastırarak içeri yuvarlandı.
+“Bayan Voss! Bayan Voss, bunu size vermemi, bir de onu beklememenizi söylememi istedi!”
+“Kim istedi, Pip? Ağabeyim nerede?”
+“Eski deniz fenerinde. Yanında iki adam vardı.” Oğlan yutkundu. “Orada olmak ister gibi bir hâli yoktu, efendim.”
+Bir saat sonra deniz feneri karanlığın içinden kırık bir diş gibi yükseldi. Mara fenerinin kapağını kapalı tuttu ve patikanın son kısmını el yordamıyla tırmandı.
+Yukarıdaki balkondan sesler süzülüyordu, alçak ve telaşsız.
+“Bize karşı çok sabırlı davrandınız Bay Voss.” diyordu bir kadın. “Umarım beni buna pişman etmezsiniz.”
+“İstediğinizi verdim.” diye karşılık verdi Tomas. Sesi kısıktı. “Bırakın evime gideyim Madam Corvin.”
+“Yakında.” dedi kadın ve usulca güldü. “Çok yakında.”
+expect:
+N| Yağmur öğleden beri dinmemişti; Mara Voss liman idaresine vardığında paltosu sırılsıklam olmuştu.
+S| “Geç kaldınız.”
+N| dedi Kaptan İlya Brandt, başını defterden kaldırmadan.
+S| “Köprü kapalıydı. Değirmenin oradan dolaşmak zorunda kaldım.”
+N| Kollarındaki suyu silkeledi.
+S| “Kerkenez bu gece yine de yola çıkıyor mu?”
+S| “Bu, ağabeyinize bağlı.”
+N| Sonunda gözlerini kaldırdı.
+S| “Tomas haritaları dün getireceğine söz vermişti. Ne haritaları gördüm ne de Tomas’ı.”
+N| Mara midesinin kasıldığını hissetti. Tomas hayatında tek bir teslimatı bile aksatmamıştı.
+S| “Gelecek.”
+N| dedi Mara, hissettiğinden daha kararlı bir sesle.
+S| “Gelse iyi olur.”
+N| Brandt defteri şak diye kapattı.
+S| “Kırk canı İğne Kayalıkları’nın önünden tahminle geçirecek değilim.”
+N| Kapı gürültüyle açıldı ve on yaşlarında bir oğlan, nefes nefese, deri bir kılıfı göğsüne bastırarak içeri yuvarlandı.
+S| “Bayan Voss! Bayan Voss, bunu size vermemi, bir de onu beklememenizi söylememi istedi!”
+S| “Kim istedi, Pip? Ağabeyim nerede?”
+S| “Eski deniz fenerinde. Yanında iki adam vardı.”
+N| Oğlan yutkundu.
+S| “Orada olmak ister gibi bir hâli yoktu, efendim.”
+N| Bir saat sonra deniz feneri karanlığın içinden kırık bir diş gibi yükseldi. Mara fenerinin kapağını kapalı tuttu ve patikanın son kısmını el yordamıyla tırmandı.
+N| Yukarıdaki balkondan sesler süzülüyordu, alçak ve telaşsız.
+S| “Bize karşı çok sabırlı davrandınız Bay Voss.”
+N| diyordu bir kadın.
+S| “Umarım beni buna pişman etmezsiniz.”
+S| “İstediğinizi verdim.”
+N| diye karşılık verdi Tomas. Sesi kısıktı.
+S| “Bırakın evime gideyim Madam Corvin.”
+S| “Yakında.”
+N| dedi kadın ve usulca güldü.
+S| “Çok yakında.”
+
+=== tr: short, — konuşma çizgisi (tag after a comma, lead-in line before the speech)
+lang: tr
+text:
+— Geç kaldınız, dedi Kaptan İlya Brandt, başını defterden kaldırmadan.
+— Köprü kapalıydı. Kerkenez bu gece yine de yola çıkıyor mu, diye sordu Mara.
+Mara midesinin kasıldığını hissetti. Tomas hayatında tek bir teslimatı bile aksatmamıştı.
+— Kim istedi, Pip? Ağabeyim nerede?
+Kadın usulca güldü,
+— Çok yakında, dedi.
+expect:
+S| — Geç kaldınız,
+N| dedi Kaptan İlya Brandt, başını defterden kaldırmadan.
+S| — Köprü kapalıydı. Kerkenez bu gece yine de yola çıkıyor mu,
+N| diye sordu Mara.
+N| Mara midesinin kasıldığını hissetti. Tomas hayatında tek bir teslimatı bile aksatmamıştı.
+S| — Kim istedi, Pip? Ağabeyim nerede?
+N| Kadın usulca güldü,
+S| — Çok yakında,
+N| dedi.
+
+=== tr: edge, – dash attached to the word, lead-in with colon
+lang: tr
+text:
+Brandt sonunda gözlerini kaldırdı ve sordu:
+–Ağabeyiniz nerede?
+–Yolda, dedi Mara.
+expect:
+N| Brandt sonunda gözlerini kaldırdı ve sordu:
+S| –Ağabeyiniz nerede?
+S| –Yolda,
+N| dedi Mara.
+
+=== tr: edge, dash speech resumed after the tag with no mark (unconfirmed form)
+lang: tr
+text:
+— Yakında, dedi kadın ve usulca güldü. Çok yakında.
+expect:
+S| — Yakında,
+N| dedi kadın ve usulca güldü.
+S| Çok yakında.
+
+=== tr: edge, speech enclosed between subject and verb of the tag
+lang: tr
+text:
+Brandt “Ağabeyiniz nerede?” diye sordu.
+Kadın “Bir gün beni anlayacaksınız.” dedi.
+expect:
+N| Brandt
+S| “Ağabeyiniz nerede?”
+N| diye sordu.
+N| Kadın
+S| “Bir gün beni anlayacaksınız.”
+N| dedi.
+
+=== tr: edge, comma inside the closing mark (house style) and question followed by a tag
+lang: tr
+text:
+“Gelecek,” dedi Mara. “Her zaman gelir.”
+“Nerede o?” diye sordu Mara.
+“Kaçın!” diye bağırdı Pip ve karanlıkta gözden kayboldu.
+expect:
+S| “Gelecek,”
+N| dedi Mara.
+S| “Her zaman gelir.”
+S| “Nerede o?”
+N| diye sordu Mara.
+S| “Kaçın!”
+N| diye bağırdı Pip ve karanlıkta gözden kayboldu.
+
+=== tr: edge, ‘ ’ quotation nested inside “ ” speech next to name apostrophes
+lang: tr
+text:
+“Tomas’ın bana tek söylediği ‘Beni beklemeyin’ oldu, sonra Corvin’in adamlarıyla gitti.” dedi Pip.
+expect:
+S| “Tomas’ın bana tek söylediği ‘Beni beklemeyin’ oldu, sonra Corvin’in adamlarıyla gitti.”
+N| dedi Pip.
+
+=== tr: edge, quoted ship name and nickname inside narration
+lang: tr
+text:
+Defterde “Kerkenez”in karşısına iki kez “gecikmiş” yazılmıştı; rıhtımdakiler eski deniz fenerine “Diş” demekten başka ad bilmezdi.
+expect:
+N| Defterde “Kerkenez”in karşısına iki kez “gecikmiş” yazılmıştı; rıhtımdakiler eski deniz fenerine “Diş” demekten başka ad bilmezdi.
+
+=== tr: edge, straight " quotes with ' apostrophes
+lang: tr
+text:
+"Tomas'ı gördün mü?" diye sordu Mara. "Brandt'ın haritaları ondaydı."
+expect:
+S| "Tomas'ı gördün mü?"
+N| diye sordu Mara.
+S| "Brandt'ın haritaları ondaydı."

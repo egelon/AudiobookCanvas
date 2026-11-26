@@ -27,6 +27,8 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterSettingsFragmentBinding;
 import com.nimbusbg.audiobookcanvas.util.CastColor;
+import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.CharacterSettingsViewModelFactory;
@@ -162,6 +164,15 @@ public class CharacterSettingsFragment extends Fragment
                 {
                     playSampleFile(samplePath);
                 }
+            }
+        });
+
+        // A Kitten preview that couldn't play (model not ready / synthesis failed).
+        characterSettingsViewModel.getPreviewError().observe(getViewLifecycleOwner(), messageRes -> {
+            if (messageRes != null)
+            {
+                Toast.makeText(requireContext(), messageRes, Toast.LENGTH_SHORT).show();
+                characterSettingsViewModel.clearPreviewError();
             }
         });
     }
@@ -308,6 +319,28 @@ public class CharacterSettingsFragment extends Fragment
                 defaultDisplay = displayNames.get(0);
             }
         }
+        else if (voiceMode == VoiceMode.LOCAL_NEURAL)
+        {
+            for (String voice : characterSettingsViewModel.getSupertonicVoices())
+            {
+                String friendly = SupertonicVoices.displayName(voice);
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            defaultDisplay = voiceIdToDisplay.get(SupertonicVoices.NARRATOR_VOICE);
+        }
+        else if (voiceMode == VoiceMode.KITTEN)
+        {
+            for (String voice : characterSettingsViewModel.getKittenVoices())
+            {
+                String friendly = KittenVoices.displayName(voice);
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            defaultDisplay = voiceIdToDisplay.get(KittenVoices.NARRATOR_VOICE);
+        }
         else // ON_DEVICE
         {
             ArrayList<String> allVoices = characterSettingsViewModel.getExtendedEnglishVoices();
@@ -377,6 +410,20 @@ public class CharacterSettingsFragment extends Fragment
             // Pre-select: use the stored voice only if it belongs to the current mode's
             // set; otherwise fall back to the mode's default.
             String friendlyCurrentVoice = voiceIdToDisplay.get(currentVoice);
+            if (friendlyCurrentVoice == null && voiceMode == VoiceMode.LOCAL_NEURAL)
+            {
+                // Show the same stable per-character preset synthesis will use
+                // (SceneAudioOrchestrator.resolveVoice), not one shared default.
+                String name = storyCharacters.get(i).getName();
+                friendlyCurrentVoice = voiceIdToDisplay.get(SupertonicVoices.defaultVoiceFor(
+                        name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
+            }
+            if (friendlyCurrentVoice == null && voiceMode == VoiceMode.KITTEN)
+            {
+                String name = storyCharacters.get(i).getName();
+                friendlyCurrentVoice = voiceIdToDisplay.get(KittenVoices.defaultVoiceFor(
+                        name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
+            }
             if (friendlyCurrentVoice == null)
             {
                 friendlyCurrentVoice = defaultDisplay;

@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400;8..144,500;8..144,700;8..144,800&display=swap" rel="stylesheet">
+<style>
+:root{--ground:#F2F4F0;--card:#FFFFFF;--ink:#17201B;--muted:#56625B;--green:#1E5B45;--gold:#C9962E;--ox:#8C2F39;--blue:#2B4C7E;--ochre:#9A6A12;
+--idle:#C5CCC6;--proc:#2B4C7E;--rev:#C9962E;--done:#1E7A52;--err:#B3261E}
+*{box-sizing:border-box;margin:0}
+body{width:390px;height:844px;overflow:hidden;background:var(--ground);font-family:'Roboto Flex',sans-serif;color:var(--ink)}
+.status{height:32px;padding:8px 20px;font-size:13px;display:flex;justify-content:space-between;font-weight:500}
+.bar{padding:8px 20px 4px;display:flex;align-items:center;justify-content:space-between}
+.bar .icons{display:flex;gap:16px}
+.ic{width:24px;height:24px;border-radius:50%;border:2px solid var(--ink);opacity:.7}
+h1{font-size:34px;line-height:40px;font-weight:800;letter-spacing:-.5px;padding:12px 20px 4px;font-variation-settings:'opsz' 72}
+.sub{padding:0 20px 14px;color:var(--muted);font-size:14px}
+.chips{display:flex;gap:8px;padding:0 20px 16px}
+.chip{height:32px;padding:0 14px;border-radius:10px;border:1px solid #C3CBC5;font-size:14px;display:flex;align-items:center;font-weight:500}
+.chip.on{background:var(--green);color:#fff;border-color:var(--green);border-radius:16px}
+.list{padding:0 16px;display:flex;flex-direction:column;gap:10px}
+.book{background:var(--card);border-radius:20px;display:flex;overflow:hidden;min-height:112px}
+.spine{width:58px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:12px 0}
+.spine .mono{color:#F3E2B5;font-weight:700;font-size:13px;letter-spacing:1px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.body{flex:1;padding:14px 16px 12px}
+.t{font-size:19px;font-weight:700;line-height:24px}
+.a{font-size:13px;color:var(--muted);margin-top:2px}
+.strip{display:flex;gap:2px;margin:12px 0 8px;height:8px}
+.strip span{border-radius:2px}
+.meta{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:12px}
+.fab{position:absolute;right:16px;bottom:96px;height:64px;padding:0 24px 0 20px;border-radius:20px;background:var(--gold);color:#2A1E04;font-weight:700;font-size:16px;display:flex;align-items:center;gap:12px;box-shadow:0 3px 8px rgba(0,0,0,.18)}
+.fab i{width:22px;height:22px;border:2.5px solid #2A1E04;border-radius:5px;display:block}
+.nav{position:absolute;bottom:0;left:0;right:0;height:80px;background:#E5EAE5;display:flex;justify-content:space-around;align-items:center}
+.nav div{display:flex;flex-direction:column;align-items:center;font-size:12px;font-weight:600;gap:4px;color:var(--muted)}
+.nav .on{color:var(--ink)}
+.nav .on i{background:#BFD9CB}
+.nav i{width:56px;height:30px;border-radius:15px;display:block}
+</style></head><body>
+<div class="status"><span>9:41</span><span>●●● 100%</span></div>
+<div class="bar"><div class="ic" style="border-radius:4px"></div><div class="icons"><div class="ic"></div><div class="ic"></div></div></div>
+<h1>Your shelf</h1>
+<div class="sub">4 books · 2 need your review</div>
+<div class="chips"><div class="chip on">All</div><div class="chip">Needs review</div><div class="chip">Listening</div></div>
+<div class="list">
+ <div class="book"><div class="spine" style="background:var(--green)"><span class="mono">PRIDE</span><span style="width:20px;height:2px;background:var(--gold)"></span></div>
+  <div class="body"><div class="t">Pride and Prejudice</div><div class="a">Jane Austen · English · 11 voices</div>
+   <div class="strip"><span style="flex:4;background:var(--done)"></span><span style="flex:3;background:var(--done)"></span><span style="flex:5;background:var(--rev)"></span><span style="flex:2;background:var(--rev)"></span><span style="flex:4;background:var(--proc)"></span><span style="flex:6;background:var(--idle)"></span><span style="flex:3;background:var(--idle)"></span></div>
+   <div class="meta"><span><b>12</b> of 61 blocks ready</span><span class="pill" style="background:#F6EAD0;color:#6B4A07">● Needs review</span></div></div></div>
+ <div class="book"><div class="spine" style="background:var(--ox)"><span class="mono">ПОД ИГОТО</span><span style="width:20px;height:2px;background:var(--gold)"></span></div>
+  <div class="body"><div class="t">Под игото</div><div class="a">Иван Вазов · Български · 23 voices</div>
+   <div class="strip"><span style="flex:5;background:var(--done)"></span><span style="flex:4;background:var(--done)"></span><span style="flex:3;background:var(--done)"></span><span style="flex:4;background:var(--done)"></span><span style="flex:2;background:var(--err)"></span><span style="flex:5;background:var(--done)"></span></div>
+   <div class="meta"><span>Ch. 7 · 1h 12m left</span><span class="pill" style="background:#F9DEDC;color:#8C1D18">● 1 block failed</span></div></div></div>
+ <div class="book"><div class="spine" style="background:var(--blue)"><span class="mono">HOUND</span><span style="width:20px;height:2px;background:var(--gold)"></span></div>
+  <div class="body"><div class="t">The Hound of the Baskervilles</div><div class="a">Arthur Conan Doyle · English · 9 voices</div>
+   <div class="strip"><span style="flex:1;background:var(--done)"></span></div>
+   <div class="meta"><span>Finished · 6h 21m</span><span class="pill" style="background:#D6EBDF;color:#0F4A31">● Ready to play</span></div></div></div>
+ <div class="book"><div class="spine" style="background:var(--ochre)"><span class="mono">DRACULA</span></div>
+  <div class="body"><div class="t">Dracula</div><div class="a">Bram Stoker · English</div>
+   <div class="strip"><span style="flex:1;background:var(--idle)"></span></div></div></div>
+</div>
+<div class="fab"><i></i>Import book</div>
+<div class="nav"><div class="on"><i></i>Shelf</div><div><i></i>Sounds</div><div><i></i>Settings</div></div>
+</body></html>

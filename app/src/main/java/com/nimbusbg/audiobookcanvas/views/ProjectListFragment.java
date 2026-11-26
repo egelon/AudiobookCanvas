@@ -127,7 +127,9 @@ public class ProjectListFragment extends Fragment
         // Settings "Validate API key" check — a merely non-empty key is not enough.
         if(!projectWithMetadataViewModel.hasValidatedApiKey())
         {
-            binding.addApiKeyText.setText(projectWithMetadataViewModel.hasApiKey()
+            binding.addApiKeyText.setText(projectWithMetadataViewModel.usesCloudModel()
+                    ? R.string.setup_analysis_text
+                    : projectWithMetadataViewModel.hasApiKey()
                     ? R.string.validate_api_key_text
                     : R.string.add_api_key_text);
             binding.apiKeyCard.setVisibility(View.VISIBLE);

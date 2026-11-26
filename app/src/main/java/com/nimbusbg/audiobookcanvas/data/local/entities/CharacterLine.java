@@ -57,6 +57,16 @@ public class CharacterLine implements Serializable {
     @ColumnInfo(name = "emotion")
     private String emotion;
 
+    // Nullable closed-vocabulary delivery mood (PerformanceTags.MOODS) for the Kitten engine;
+    // dialogue only - null for Narrator lines and lines without a valid mood.
+    @ColumnInfo(name = "mood")
+    private String mood;
+
+    // Nullable sanitized performance markup (the line + vocal-event tags / (((stress)))); dialogue
+    // only - null for Narrator lines and when sanitisation rejects the model's text.
+    @ColumnInfo(name = "performance")
+    private String performance;
+
     public CharacterLine(int projectId, String characterName, String line) {
         this.projectId = projectId;
         this.characterName = characterName;
@@ -117,5 +127,21 @@ public class CharacterLine implements Serializable {
 
     public void setEmotion(String emotion) {
         this.emotion = emotion;
+    }
+
+    public String getMood() {
+        return mood;
+    }
+
+    public void setMood(String mood) {
+        this.mood = mood;
+    }
+
+    public String getPerformance() {
+        return performance;
+    }
+
+    public void setPerformance(String performance) {
+        this.performance = performance;
     }
 }

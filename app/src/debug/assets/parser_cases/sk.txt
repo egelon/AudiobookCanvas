@@ -1,0 +1,141 @@
+# Slovak (sk). Conventions covered: „ “ quotes (comma inside the closing mark) with ‚ ‘ nested;
+# » « chevrons; dashes in place of quotation marks (tag delimiting unconfirmed: comma + dash).
+
+=== sk: story, „ “ quotes
+lang: sk
+text:
+Dážď neustal od poludnia, a kým Mara Vossová došla k prístavnej kancelárii, kabát mala premočený do nitky.
+„Meškáte,“ povedal kapitán Iľja Brandt bez toho, aby zdvihol oči od knihy.
+„Most bol zatvorený. Musela som to obísť popri mlyne.“ Striasla si vodu z rukávov. „Vypláva Sokol dnes večer?“
+„To závisí od vášho brata.“ Konečne zdvihol oči. „Tomas mi včera sľúbil mapy. Nevidel som ani mapy, ani Tomasa.“
+Mara pocítila, ako jej zviera žalúdok. Tomas ešte nikdy v živote nezmeškal jedinú dodávku.
+„Príde,“ povedala pevnejšie, než sa cítila.
+„To by mal.“ Brandt knihu s buchnutím zavrel. „Neprevediem štyridsať duší okolo Ihlových skál len tak naslepo.“
+Dvere sa rozleteli a dnu vpadol asi desaťročný chlapec, celý zadychčaný, a k hrudi si tisol kožené puzdro.
+„Slečna Vossová! Slečna Vossová, povedal, že vám mám dať toto a odkázať, aby ste naňho nečakali!“
+„Kto to povedal, Pip? Kde je môj brat?“
+„Pri starom majáku. Boli s ním dvaja muži.“ Chlapec preglgol. „Nevyzeral, že by tam chcel byť, slečna.“
+O hodinu neskôr sa maják vynoril z tmy ako vylomený zub. Mara nechala lampáš zaclonený a posledný úsek chodníka vystúpila po hmate.
+Z ochodze sa nadol niesli hlasy, tiché a neuponáhľané.
+„Mali ste s nami veľkú trpezlivosť, pán Voss,“ hovorila akási žena. „Pevne dúfam, že ma neprinútite, aby som to oľutovala.“
+„Dal som vám, čo ste žiadali,“ odpovedal Tomas. Hlas mal zachrípnutý. „Pustite ma domov, madame Corvinová.“
+„Čoskoro,“ povedala žena a ticho sa zasmiala. „Veľmi skoro.“
+expect:
+N| Dážď neustal od poludnia, a kým Mara Vossová došla k prístavnej kancelárii, kabát mala premočený do nitky.
+S| „Meškáte,“
+N| povedal kapitán Iľja Brandt bez toho, aby zdvihol oči od knihy.
+S| „Most bol zatvorený. Musela som to obísť popri mlyne.“
+N| Striasla si vodu z rukávov.
+S| „Vypláva Sokol dnes večer?“
+S| „To závisí od vášho brata.“
+N| Konečne zdvihol oči.
+S| „Tomas mi včera sľúbil mapy. Nevidel som ani mapy, ani Tomasa.“
+N| Mara pocítila, ako jej zviera žalúdok. Tomas ešte nikdy v živote nezmeškal jedinú dodávku.
+S| „Príde,“
+N| povedala pevnejšie, než sa cítila.
+S| „To by mal.“
+N| Brandt knihu s buchnutím zavrel.
+S| „Neprevediem štyridsať duší okolo Ihlových skál len tak naslepo.“
+N| Dvere sa rozleteli a dnu vpadol asi desaťročný chlapec, celý zadychčaný, a k hrudi si tisol kožené puzdro.
+S| „Slečna Vossová! Slečna Vossová, povedal, že vám mám dať toto a odkázať, aby ste naňho nečakali!“
+S| „Kto to povedal, Pip? Kde je môj brat?“
+S| „Pri starom majáku. Boli s ním dvaja muži.“
+N| Chlapec preglgol.
+S| „Nevyzeral, že by tam chcel byť, slečna.“
+N| O hodinu neskôr sa maják vynoril z tmy ako vylomený zub. Mara nechala lampáš zaclonený a posledný úsek chodníka vystúpila po hmate.
+N| Z ochodze sa nadol niesli hlasy, tiché a neuponáhľané.
+S| „Mali ste s nami veľkú trpezlivosť, pán Voss,“
+N| hovorila akási žena.
+S| „Pevne dúfam, že ma neprinútite, aby som to oľutovala.“
+S| „Dal som vám, čo ste žiadali,“
+N| odpovedal Tomas. Hlas mal zachrípnutý.
+S| „Pustite ma domov, madame Corvinová.“
+S| „Čoskoro,“
+N| povedala žena a ticho sa zasmiala.
+S| „Veľmi skoro.“
+
+=== sk: short, – dashes in place of quotation marks (delimiters unconfirmed)
+lang: sk
+text:
+– Meškáte, – povedal kapitán Iľja Brandt bez toho, aby zdvihol oči od knihy.
+– Most bol zatvorený. Musela som to obísť popri mlyne. – Striasla si vodu z rukávov. – Vypláva Sokol dnes večer?
+Mara pocítila, ako jej zviera žalúdok. Tomas ešte nikdy v živote nezmeškal jedinú dodávku.
+– Kto to povedal, Pip? Kde je môj brat?
+– Kde je? – spýtala sa Mara.
+– Čoskoro, – povedala žena a ticho sa zasmiala. – Veľmi skoro.
+expect:
+S| – Meškáte,
+N| – povedal kapitán Iľja Brandt bez toho, aby zdvihol oči od knihy.
+S| – Most bol zatvorený. Musela som to obísť popri mlyne.
+N| – Striasla si vodu z rukávov.
+S| – Vypláva Sokol dnes večer?
+N| Mara pocítila, ako jej zviera žalúdok. Tomas ešte nikdy v živote nezmeškal jedinú dodávku.
+S| – Kto to povedal, Pip? Kde je môj brat?
+S| – Kde je?
+N| – spýtala sa Mara.
+S| – Čoskoro,
+N| – povedala žena a ticho sa zasmiala.
+S| – Veľmi skoro.
+
+=== sk: short, » « chevrons
+lang: sk
+text:
+»Meškáte,« povedal kapitán Iľja Brandt bez toho, aby zdvihol oči od knihy.
+»Most bol zatvorený.« Striasla si vodu z rukávov. »Vypláva Sokol dnes večer?«
+»Kto to povedal, Pip? Kde je môj brat?«
+»Čoskoro,« povedala žena a ticho sa zasmiala. »Veľmi skoro.«
+expect:
+S| »Meškáte,«
+N| povedal kapitán Iľja Brandt bez toho, aby zdvihol oči od knihy.
+S| »Most bol zatvorený.«
+N| Striasla si vodu z rukávov.
+S| »Vypláva Sokol dnes večer?«
+S| »Kto to povedal, Pip? Kde je môj brat?«
+S| »Čoskoro,«
+N| povedala žena a ticho sa zasmiala.
+S| »Veľmi skoro.«
+
+=== sk: edge, tag inserted inside one sentence
+lang: sk
+text:
+„Ak tu do polnoci nebude,“ povedal Brandt, „nevyplávame.“
+expect:
+S| „Ak tu do polnoci nebude,“
+N| povedal Brandt,
+S| „nevyplávame.“
+
+=== sk: edge, tag first with colon
+lang: sk
+text:
+Brandt konečne zdvihol oči a spýtal sa: „Kde je váš brat?“
+expect:
+N| Brandt konečne zdvihol oči a spýtal sa:
+S| „Kde je váš brat?“
+
+=== sk: edge, question and exclamation followed by a lower-case tag
+lang: sk
+text:
+„Kde je?“ spýtala sa Mara.
+„Utekajte!“ skríkol Pip a zmizol v tme.
+expect:
+S| „Kde je?“
+N| spýtala sa Mara.
+S| „Utekajte!“
+N| skríkol Pip a zmizol v tme.
+
+=== sk: edge, ‚ ‘ quotation nested inside „ “ speech
+lang: sk
+text:
+„Povedal mi iba: ‚Nečakajte na mňa!‘“ vyhŕkol Pip.
+„Môj brat mi často hovoril: ‚Neboj sa!‘“
+expect:
+S| „Povedal mi iba: ‚Nečakajte na mňa!‘“
+N| vyhŕkol Pip.
+S| „Môj brat mi často hovoril: ‚Neboj sa!‘“
+
+=== sk: edge, quoted ship name and nickname inside narration
+lang: sk
+text:
+V knihe bol „Sokol“ dvakrát zapísaný ako „meškajúci“ a starý maják nikto v prístave nenazval inak ako „Zub“.
+expect:
+N| V knihe bol „Sokol“ dvakrát zapísaný ako „meškajúci“ a starý maják nikto v prístave nenazval inak ako „Zub“.

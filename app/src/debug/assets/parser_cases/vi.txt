@@ -1,0 +1,154 @@
+# Vietnamese (vi). Conventions covered: gạch ngang – at line start, spaced, with a second dash before
+# the tag and a third before resumed speech (resumption unconfirmed); — and hyphen-minus variants;
+# ngoặc kép “ ” and straight " ", incl. the tag-first form with a colon.
+
+=== vi: story, – dash
+lang: vi
+text:
+Mưa vẫn chưa ngớt từ giữa trưa, và khi Mara Voss tới được văn phòng bến cảng thì áo khoác của cô đã ướt sũng.
+– Cô đến muộn – thuyền trưởng Ilya Brandt nói, mắt vẫn không rời cuốn sổ cái.
+– Cầu bị chặn. Tôi phải đi vòng qua chỗ cối xay. – Cô giũ nước khỏi hai ống tay áo. – Tối nay tàu Kestrel vẫn nhổ neo chứ?
+– Chuyện đó còn tùy vào anh trai cô. – Cuối cùng ông cũng ngước mắt lên. – Hôm qua Tomas đã hứa mang hải đồ cho tôi. Tôi chẳng thấy hải đồ, cũng chẳng thấy Tomas đâu.
+Mara thấy bụng mình thắt lại. Cả đời Tomas chưa từng lỡ một chuyến giao hàng nào.
+– Anh ấy sẽ đến – cô nói, giọng quả quyết hơn những gì cô cảm thấy trong lòng.
+– Tốt nhất là thế. – Brandt gập cuốn sổ đánh sập một tiếng. – Tôi không đưa bốn mươi mạng người qua bãi Đá Kim bằng cách đoán mò đâu.
+Cánh cửa bật tung ra và một thằng bé chừng mười tuổi lao vào, thở không ra hơi, ôm chặt một ống da trước ngực.
+– Cô Voss! Cô Voss, chú ấy bảo cháu đưa cô cái này và dặn cô đừng chờ chú ấy!
+– Ai bảo hả Pip? Anh trai cô đang ở đâu?
+– Ở chỗ ngọn hải đăng cũ ạ. Có hai người đàn ông đi cùng chú ấy. – Thằng bé nuốt nước bọt. – Trông chú ấy chẳng có vẻ gì là muốn ở đó, cô ạ.
+Một giờ sau, ngọn hải đăng nhô lên giữa bóng tối như một chiếc răng gãy. Mara vẫn để đèn lồng che kín và dò dẫm leo nốt đoạn đường mòn cuối cùng.
+Từ hành lang phía trên vẳng xuống những giọng nói, trầm và thong thả.
+– Ông đã rất kiên nhẫn với chúng tôi, ông Voss ạ – một người đàn bà đang nói. – Tôi thật lòng mong ông sẽ không khiến tôi phải hối tiếc.
+– Tôi đã đưa các người thứ các người đòi – Tomas đáp. Giọng anh khàn đặc. – Hãy để tôi về nhà, bà Corvin.
+– Sắp rồi – người đàn bà nói rồi khẽ bật cười. – Sắp lắm rồi.
+expect:
+N| Mưa vẫn chưa ngớt từ giữa trưa, và khi Mara Voss tới được văn phòng bến cảng thì áo khoác của cô đã ướt sũng.
+S| – Cô đến muộn
+N| – thuyền trưởng Ilya Brandt nói, mắt vẫn không rời cuốn sổ cái.
+S| – Cầu bị chặn. Tôi phải đi vòng qua chỗ cối xay.
+N| – Cô giũ nước khỏi hai ống tay áo.
+S| – Tối nay tàu Kestrel vẫn nhổ neo chứ?
+S| – Chuyện đó còn tùy vào anh trai cô.
+N| – Cuối cùng ông cũng ngước mắt lên.
+S| – Hôm qua Tomas đã hứa mang hải đồ cho tôi. Tôi chẳng thấy hải đồ, cũng chẳng thấy Tomas đâu.
+N| Mara thấy bụng mình thắt lại. Cả đời Tomas chưa từng lỡ một chuyến giao hàng nào.
+S| – Anh ấy sẽ đến
+N| – cô nói, giọng quả quyết hơn những gì cô cảm thấy trong lòng.
+S| – Tốt nhất là thế.
+N| – Brandt gập cuốn sổ đánh sập một tiếng.
+S| – Tôi không đưa bốn mươi mạng người qua bãi Đá Kim bằng cách đoán mò đâu.
+N| Cánh cửa bật tung ra và một thằng bé chừng mười tuổi lao vào, thở không ra hơi, ôm chặt một ống da trước ngực.
+S| – Cô Voss! Cô Voss, chú ấy bảo cháu đưa cô cái này và dặn cô đừng chờ chú ấy!
+S| – Ai bảo hả Pip? Anh trai cô đang ở đâu?
+S| – Ở chỗ ngọn hải đăng cũ ạ. Có hai người đàn ông đi cùng chú ấy.
+N| – Thằng bé nuốt nước bọt.
+S| – Trông chú ấy chẳng có vẻ gì là muốn ở đó, cô ạ.
+N| Một giờ sau, ngọn hải đăng nhô lên giữa bóng tối như một chiếc răng gãy. Mara vẫn để đèn lồng che kín và dò dẫm leo nốt đoạn đường mòn cuối cùng.
+N| Từ hành lang phía trên vẳng xuống những giọng nói, trầm và thong thả.
+S| – Ông đã rất kiên nhẫn với chúng tôi, ông Voss ạ
+N| – một người đàn bà đang nói.
+S| – Tôi thật lòng mong ông sẽ không khiến tôi phải hối tiếc.
+S| – Tôi đã đưa các người thứ các người đòi
+N| – Tomas đáp. Giọng anh khàn đặc.
+S| – Hãy để tôi về nhà, bà Corvin.
+S| – Sắp rồi
+N| – người đàn bà nói rồi khẽ bật cười.
+S| – Sắp lắm rồi.
+
+=== vi: short, “ ” quotes
+lang: vi
+text:
+“Cô đến muộn,” thuyền trưởng Ilya Brandt nói, mắt vẫn không rời cuốn sổ cái.
+“Cầu bị chặn. Tôi phải đi vòng qua chỗ cối xay.” Cô giũ nước khỏi hai ống tay áo. “Tối nay tàu Kestrel vẫn nhổ neo chứ?”
+Mara thấy bụng mình thắt lại. Cả đời Tomas chưa từng lỡ một chuyến giao hàng nào.
+“Ai bảo hả Pip? Anh trai cô đang ở đâu?”
+Người đàn bà khẽ bật cười rồi nói: “Sắp lắm rồi.”
+expect:
+S| “Cô đến muộn,”
+N| thuyền trưởng Ilya Brandt nói, mắt vẫn không rời cuốn sổ cái.
+S| “Cầu bị chặn. Tôi phải đi vòng qua chỗ cối xay.”
+N| Cô giũ nước khỏi hai ống tay áo.
+S| “Tối nay tàu Kestrel vẫn nhổ neo chứ?”
+N| Mara thấy bụng mình thắt lại. Cả đời Tomas chưa từng lỡ một chuyến giao hàng nào.
+S| “Ai bảo hả Pip? Anh trai cô đang ở đâu?”
+N| Người đàn bà khẽ bật cười rồi nói:
+S| “Sắp lắm rồi.”
+
+=== vi: short, hyphen-minus typed for the dash, lead-in line with a colon
+lang: vi
+text:
+Thuyền trưởng Brandt ngước mắt lên và hỏi:
+- Anh trai cô đâu?
+- Anh ấy đang trên đường tới - Mara đáp.
+- Cô chắc chứ?
+Mara thấy bụng mình thắt lại.
+- Thưa ông, tôi chắc ạ! - cô trả lời.
+expect:
+N| Thuyền trưởng Brandt ngước mắt lên và hỏi:
+S| - Anh trai cô đâu?
+S| - Anh ấy đang trên đường tới
+N| - Mara đáp.
+S| - Cô chắc chứ?
+N| Mara thấy bụng mình thắt lại.
+S| - Thưa ông, tôi chắc ạ!
+N| - cô trả lời.
+
+=== vi: edge, — em dash variant
+lang: vi
+text:
+— Sắp rồi — người đàn bà nói rồi khẽ bật cười. — Sắp lắm rồi.
+— Hãy để tôi về nhà.
+expect:
+S| — Sắp rồi
+N| — người đàn bà nói rồi khẽ bật cười.
+S| — Sắp lắm rồi.
+S| — Hãy để tôi về nhà.
+
+=== vi: edge, question and exclamation followed by a tag
+lang: vi
+text:
+– Chú ấy đâu rồi? – Mara hỏi.
+– Chạy đi! – Pip hét lên rồi biến mất trong bóng tối.
+expect:
+S| – Chú ấy đâu rồi?
+N| – Mara hỏi.
+S| – Chạy đi!
+N| – Pip hét lên rồi biến mất trong bóng tối.
+
+=== vi: edge, unspaced hyphens in transliterated names and dates are not dialogue dashes
+lang: vi
+text:
+– Ông Bran-tơ dặn là ngày 31-1 tàu mới nhổ neo – Ma-ra nói.
+Cô Ma-ra Vốt-xơ không trả lời.
+expect:
+S| – Ông Bran-tơ dặn là ngày 31-1 tàu mới nhổ neo
+N| – Ma-ra nói.
+N| Cô Ma-ra Vốt-xơ không trả lời.
+
+=== vi: edge, spaced dash as ordinary punctuation inside narration and inside speech
+lang: vi
+text:
+Từ phía trên vẳng xuống những giọng nói – trầm và thong thả.
+– Đây không phải hải đồ – đây là bản án – Brandt nói.
+expect:
+N| Từ phía trên vẳng xuống những giọng nói – trầm và thong thả.
+S| – Đây không phải hải đồ – đây là bản án
+N| – Brandt nói.
+
+=== vi: edge, tag first with colon, quote on the same line (straight quotes)
+lang: vi
+text:
+Ông ta nói với tôi: "Tôi không đưa bốn mươi mạng người đi bằng cách đoán mò đâu."
+Bà hỏi: “Cháu tên gì?”
+expect:
+N| Ông ta nói với tôi:
+S| "Tôi không đưa bốn mươi mạng người đi bằng cách đoán mò đâu."
+N| Bà hỏi:
+S| “Cháu tên gì?”
+
+=== vi: edge, quoted ship name and nickname inside narration
+lang: vi
+text:
+Trong sổ cái, tàu “Kestrel” hai lần bị ghi là “trễ hẹn”, còn ngọn hải đăng cũ thì dân bến cảng chỉ gọi là “Cái Răng”.
+expect:
+N| Trong sổ cái, tàu “Kestrel” hai lần bị ghi là “trễ hẹn”, còn ngọn hải đăng cũ thì dân bến cảng chỉ gọi là “Cái Răng”.

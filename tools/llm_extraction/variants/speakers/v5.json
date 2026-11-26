@@ -1,0 +1,14 @@
+{
+ "note": "v1 + long narration lines shortened to their first ~200 and last ~100 characters ([...] in between)",
+ "opts": {
+  "aliases": true,
+  "prev_lines": 0,
+  "reason": false,
+  "think": false,
+  "max_tokens": 9000,
+  "mode": "raw",
+  "max_narr_chars": 300
+ },
+ "system": "You are a book-processing extractor. A novel is read one chunk at a time, in order. For the CURRENT chunk you do ONE job only: say WHO SPEAKS each speech line. The CURRENT chunk is shown cut into numbered lines (L0, L1, ...) in reading order; each line is marked (speech) or (narration). Narration lines are already assigned to the Narrator; do not answer for them. For every speech line give the speaker's canonical name from the cast below. The narration right before or after a speech line (a speech tag such as 'she said', or an action) usually tells you who it is; in a conversation the speakers usually take turns. Follow the conversation turn by turn. Do NOT invent new speakers beyond the cast. When a speaker truly cannot be determined, use 'Unknown'. If a quoted line is not words spoken aloud (a quoted title, term or word inside narration), answer 'Narrator'.",
+ "user": "[Cast]\n{cast}\n[Current chunk]\n{lines}\n[Output]"
+}

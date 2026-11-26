@@ -1,0 +1,234 @@
+package com.nimbusbg.audiobookcanvas.data.extraction;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.nimbusbg.audiobookcanvas.data.analysis.ChunkExtractionParser;
+import com.nimbusbg.audiobookcanvas.data.analysis.SemanticVocabulary;
+
+import org.junit.Test;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The cloud chain's pure parts on synthetic text. Byte parity with the PC lab is checked separately against
+ * a lab golden file (tools/llm_extraction/export_chain_golden.py), which quotes a real book and is never
+ * committed.
+ */
+public class ExtractionChainTest
+{
+    private static JsonObject person(String name, String... aliases)
+    {
+        JsonObject o = new JsonObject();
+        o.addProperty("canonical_name", name);
+        o.add("aliases", ChainText.array(Arrays.asList(aliases)));
+        o.addProperty("gender", "male");
+        o.addProperty("age", "adult");
+        return o;
+    }
+
+    private static List<ChainSegment> segs(Object... kindText)
+    {
+        List<ChainSegment> out = new ArrayList<>();
+        for (int i = 0; i < kindText.length; i += 2)
+        {
+            out.add(new ChainSegment((Boolean) kindText[i], (String) kindText[i + 1], i / 2));
+        }
+        return out;
+    }
+
+    @Test
+    public void dumpsWritesJsonLikePython()
+    {
+        JsonObject o = JsonParser.parseString("{\"a\":null,\"b\":[1,2.5,\"x\\\"y\"],\"c\":true}").getAsJsonObject();
+        assertEquals("{\"a\": null, \"b\": [1, 2.5, \"x\\\"y\"], \"c\": true}", ChainText.dumps(o));
+    }
+
+    @Test
+    public void labelsUseTheNameTheTextUsesAndNeverPronouns()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Prince Arthas Menethil", "Arthas", "he"),
+                person("Lady Jaina Proudmoore", "Jaina", "she"));
+        Map<String, String> labels = ChainLabels.make(cast, "\"Wait,\" Jaina said. Arthas turned. Arthas ran.");
+        assertEquals("Arthas", labels.get("Prince Arthas Menethil"));
+        assertEquals("Jaina", labels.get("Lady Jaina Proudmoore"));
+    }
+
+    @Test
+    public void nameTagAfterSpeechResolvesTheSpeaker()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Anduin Lothar", "Lothar"), person("Uther"));
+        List<ChainSegment> s = segs(true, "“Hold the line,”", false, "Lothar replied.");
+        assertEquals("Anduin Lothar", ChainTags.resolve(s, cast).get(0));
+    }
+
+    @Test
+    public void pureTagContinuesTheSameSpeaker()
+    {
+        List<ChainSegment> s = segs(true, "“We ride,”", false, "he said,", true, "“at dawn.”");
+        List<int[]> c = ChainTags.continuations(s);
+        assertEquals(1, c.size());
+        assertEquals(2, c.get(0)[0]);
+        assertEquals(0, c.get(0)[1]);
+    }
+
+    @Test
+    public void quotedWordInsideNarrationIsNarration()
+    {
+        List<ChainSegment> s = segs(false, "They called him the", true, "“Light’s Hope”", false, "after that.");
+        assertEquals(Collections.singletonList(1), ChainTags.scareQuotes(s));
+    }
+
+    @Test
+    public void aliasesNamingSomeoneElseOrPronounsAreDropped()
+    {
+        JsonObject m = person("Arthas", "Varian Wrynn", "she", "Prince Arthas", "the prince");
+        JsonObject cleaned = ChainRoster.cleanAliases(m, Collections.singletonList("Varian Wrynn"));
+        assertEquals(Arrays.asList("Prince Arthas", "the prince"), ChainText.strings(cleaned, "aliases"));
+    }
+
+    @Test
+    public void castEntryIsSnappedToItsRosterName()
+    {
+        List<JsonObject> snapped = ChainRoster.snapToRoster(
+                Collections.singletonList(person("Arthas Menethil")), Arrays.asList("Prince Arthas Menethil", "Uther"));
+        assertEquals("Prince Arthas Menethil", ChainText.string(snapped.get(0), "canonical_name", ""));
+        assertTrue(ChainText.strings(snapped.get(0), "aliases").contains("Arthas Menethil"));
+    }
+
+    @Test
+    public void mergeKeepsAnUnrelatedFullNameAsItsOwnPerson()
+    {
+        Map<String, JsonObject> roster = ChainRoster.newRoster();
+        roster.put("Jaina Proudmoore", person("Jaina Proudmoore", "Jaina"));
+        // linked to Jaina only through the alias 'Jaina', but a full proper name with no shared name word
+        ChainRoster.merge(roster, Collections.singletonList(person("Taretha Foxton", "Jaina")));
+        assertTrue(roster.containsKey("Taretha Foxton"));
+        assertEquals(2, roster.size());
+    }
+
+    @Test
+    public void scenesDecodeMergesADoubleMarkedTransition()
+    {
+        List<ChainSegment> s = segs(false, "a", false, "b", false, "c", false, "d", false, "e");
+        JsonObject data = JsonParser.parseString("{\"scenes\":[{\"start_line\":0},{\"start_line\":2},{\"start_line\":3}]}")
+                .getAsJsonObject();
+        List<JsonObject> out = ChainPasses.scenesDecode(s, data);
+        assertEquals(2, out.size());
+        assertEquals(0, out.get(0).get("start_line").getAsInt());
+        assertEquals(3, out.get(1).get("start_line").getAsInt());
+        assertEquals(2, out.get(0).get("end_line").getAsInt());
+        assertEquals(4, out.get(1).get("end_line").getAsInt());
+    }
+
+    @Test
+    public void soundDecodeBuildsProductionCues()
+    {
+        JsonObject data = JsonParser.parseString("{\"scene_1\":{\"place_bed\":{\"key\":\"forest\",\"intensity\":3,"
+                + "\"prominence\":6,\"distance\":\"near\"},\"extra_bed\":[],\"mood\":\"dread\",\"oneshots\":["
+                + "{\"key\":\"dread\",\"intensity\":2,\"prominence\":2,\"density_per_min\":1,\"distance\":\"far\"},"
+                + "{\"key\":\"owl\",\"intensity\":2,\"prominence\":2,\"density_per_min\":2,\"distance\":\"far\"}]}}")
+                .getAsJsonObject();
+        JsonArray cues = ChainPasses.soundDecode(data, 1).get(0);
+        assertEquals(3, cues.size());   // forest bed, dread mood bed, owl (a mood is never a oneshot)
+        assertEquals("bed", cues.get(1).getAsJsonObject().get("role").getAsString());
+        assertEquals(3, cues.get(1).getAsJsonObject().get("prominence").getAsInt());   // below the place bed
+        assertEquals("owl", cues.get(2).getAsJsonObject().get("key").getAsString());
+    }
+
+    /** End to end on a fake model: the output parses with the app's real parser and covers every line. */
+    @Test
+    public void chainOutputParsesWithTheAppParser() throws IOException
+    {
+        String text = "The hall was cold.\n“Who goes there?”\nthe guard asked.\n“A friend,”\nArthas said.";
+        LlmClient fake = (name, system, user, schema, seed, maxTokens) ->
+        {
+            switch (name)
+            {
+                case "profile":
+                    return JsonParser.parseString("{\"book_profile\":{\"language\":\"en_US\",\"title\":\"T\",\"author\":\"A\","
+                            + "\"genre\":\"fantasy\",\"genre_confidence\":0.5,\"genre_reasoning\":\"r\","
+                            + "\"narration_pov\":\"third_person\"}}").getAsJsonObject();
+                case "cast":
+                    return JsonParser.parseString("{\"cast\":[{\"canonical_name\":\"Arthas\",\"aliases\":[],\"gender\":\"male\","
+                            + "\"age\":\"young\",\"role\":\"protagonist\",\"prominence\":\"major\"},{\"canonical_name\":\"Guard\","
+                            + "\"aliases\":[\"the guard\"],\"gender\":\"male\",\"age\":\"adult\",\"role\":\"other\","
+                            + "\"prominence\":\"minor\"}]}").getAsJsonObject();
+                case "speakers":
+                    return JsonParser.parseString("{\"L1\":\"Guard\",\"L3\":\"Unknown\"}").getAsJsonObject();
+                case "scenes":
+                    return JsonParser.parseString("{\"scenes\":[{\"start_line\":0,\"description\":\"cold hall\",\"valence\":-0.2,"
+                            + "\"arousal\":0.4,\"participants\":[\"Arthas\"],\"open_at_end\":false}]}").getAsJsonObject();
+                case "sound":
+                    return JsonParser.parseString("{\"scene_1\":{\"place_bed\":{\"key\":\"wind\",\"intensity\":3,"
+                            + "\"prominence\":4,\"distance\":\"far\"},\"extra_bed\":[],\"mood\":\"none\",\"oneshots\":[]}}")
+                            .getAsJsonObject();
+                default:
+                    JsonObject d = new JsonObject();
+                    JsonObject props = schema.getAsJsonObject("properties");
+                    for (String k : props.keySet())
+                    {
+                        d.add(k, JsonParser.parseString("{\"emotion\":\"wary\",\"mood\":\"stern\"}"));
+                    }
+                    return d;
+            }
+        };
+        JsonObject out = new ExtractionChain(fake, SemanticVocabulary.KEYS)
+                .run(text, "en_US", new ArrayList<>(), null, null);
+        List<String> lines = Arrays.asList(text.split("\n", -1));
+        ChunkExtractionParser.Parsed parsed = ChunkExtractionParser.parse(out.toString(), 0, lines);
+        assertTrue(parsed.getFailedSections().toString(), parsed.getFailedSections().isEmpty());
+        assertNotNull(parsed.getNerContent());
+        assertEquals(1, parsed.getScenes().size());
+        JsonArray ner = out.getAsJsonArray("ner_block");
+        assertEquals(5, ner.size());
+        assertEquals("Guard", ner.get(1).getAsJsonObject().get("canonical_name").getAsString());
+        // 'Arthas said.' after the line: the name tag overrides the model's 'Unknown'
+        assertEquals("Arthas", ner.get(3).getAsJsonObject().get("canonical_name").getAsString());
+        assertEquals("stern", ner.get(3).getAsJsonObject().get("mood").getAsString());
+        assertEquals("", ner.get(0).getAsJsonObject().get("mood").getAsString());
+    }
+
+    @Test
+    public void salvageKeepsTheCompleteMembersOfACutReply()
+    {
+        JsonObject o = JsonSalvage.parseObject("{\"L0\": \"Arthas\", \"L2\": \"Jai");
+        assertNotNull(o);
+        assertEquals("Arthas", o.get("L0").getAsString());
+        assertFalse(o.has("L2"));
+        assertNull(JsonSalvage.parseObject("not json"));
+    }
+
+    @Test
+    public void geminiRelaxDropsLongEnumsAndBoundsThenSnapBringsValuesBack()
+    {
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < 50; i++) { many.add("key_" + i); }
+        JsonObject schema = new JsonObject();
+        JsonObject props = new JsonObject();
+        props.add("k", ChainText.enumOf(many));
+        JsonObject n = ChainText.type("integer");
+        n.addProperty("minimum", 1);
+        n.addProperty("maximum", 10);
+        props.add("n", n);
+        schema = ChainText.obj(props);
+        JsonObject relaxed = GeminiClient.relax(schema, 40);
+        assertFalse(relaxed.getAsJsonObject("properties").getAsJsonObject("k").has("enum"));
+        assertFalse(relaxed.getAsJsonObject("properties").getAsJsonObject("n").has("maximum"));
+        JsonElement snapped = GeminiClient.snap(JsonParser.parseString("{\"k\":\"key_7x\",\"n\":42}"), schema);
+        assertEquals("key_7", snapped.getAsJsonObject().get("k").getAsString());
+        assertEquals(10, snapped.getAsJsonObject().get("n").getAsInt());
+    }
+}

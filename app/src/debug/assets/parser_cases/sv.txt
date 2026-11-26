@@ -1,0 +1,165 @@
+# Swedish (sv). Conventions covered: citattecken ” ” (U+201D on both sides, comma after the closing
+# mark) with ’ ’ nested; talstreck – (tag after a comma or directly after ? !; speech resumed with a
+# new dash or with no mark at all); » » (same mark on both sides).
+
+=== sv: story, ” ” quotes
+lang: sv
+text:
+Regnet hade inte avtagit sedan middagstid, och när Mara Voss kom fram till hamnkontoret var hennes kappa genomblöt.
+”Ni är sen”, sa kapten Ilja Brandt utan att se upp från liggaren.
+”Bron var avstängd. Jag fick gå runt förbi kvarnen.” Hon skakade vattnet ur ärmarna. ”Seglar Tornfalken fortfarande i kväll?”
+”Det beror på er bror.” Till slut lyfte han blicken. ”Tomas lovade mig sjökorten i går. Jag har varken sett sjökorten eller Tomas.”
+Mara kände hur det knöt sig i magen. Tomas hade aldrig i sitt liv missat en leverans.
+”Han kommer”, sa hon, fastare än hon kände sig.
+”Det är bäst för honom.” Brandt slog igen liggaren med en smäll. ”Jag tar inte fyrtio själar förbi Nålklipporna på en gissning.”
+Dörren flög upp och en pojke på kanske tio år tumlade in, andfådd, med ett läderfodral tryckt mot bröstet.
+”Fröken Voss! Fröken Voss, han sa att jag skulle ge er det här och säga att ni inte ska vänta på honom!”
+”Vem sa det, Pip? Var är min bror?”
+”Vid den gamla fyren. Det var två män med honom.” Pojken svalde. ”Han såg inte ut att vilja vara där, fröken.”
+En timme senare reste sig fyren ur mörkret som en avbruten tand. Mara lät lyktan vara avskärmad och tog sig uppför den sista biten av stigen på känn.
+Röster drev ner från balkongen, låga och utan brådska.
+”Ni har haft stort tålamod med oss, herr Voss”, sa en kvinna. ”Jag hoppas verkligen att ni inte får mig att ångra det.”
+”Jag gav er det ni bad om”, svarade Tomas. Hans röst var hes. ”Låt mig gå hem, madame Corvin.”
+”Snart”, sa kvinnan och skrattade lågt. ”Mycket snart.”
+expect:
+N| Regnet hade inte avtagit sedan middagstid, och när Mara Voss kom fram till hamnkontoret var hennes kappa genomblöt.
+S| ”Ni är sen”,
+N| sa kapten Ilja Brandt utan att se upp från liggaren.
+S| ”Bron var avstängd. Jag fick gå runt förbi kvarnen.”
+N| Hon skakade vattnet ur ärmarna.
+S| ”Seglar Tornfalken fortfarande i kväll?”
+S| ”Det beror på er bror.”
+N| Till slut lyfte han blicken.
+S| ”Tomas lovade mig sjökorten i går. Jag har varken sett sjökorten eller Tomas.”
+N| Mara kände hur det knöt sig i magen. Tomas hade aldrig i sitt liv missat en leverans.
+S| ”Han kommer”,
+N| sa hon, fastare än hon kände sig.
+S| ”Det är bäst för honom.”
+N| Brandt slog igen liggaren med en smäll.
+S| ”Jag tar inte fyrtio själar förbi Nålklipporna på en gissning.”
+N| Dörren flög upp och en pojke på kanske tio år tumlade in, andfådd, med ett läderfodral tryckt mot bröstet.
+S| ”Fröken Voss! Fröken Voss, han sa att jag skulle ge er det här och säga att ni inte ska vänta på honom!”
+S| ”Vem sa det, Pip? Var är min bror?”
+S| ”Vid den gamla fyren. Det var två män med honom.”
+N| Pojken svalde.
+S| ”Han såg inte ut att vilja vara där, fröken.”
+N| En timme senare reste sig fyren ur mörkret som en avbruten tand. Mara lät lyktan vara avskärmad och tog sig uppför den sista biten av stigen på känn.
+N| Röster drev ner från balkongen, låga och utan brådska.
+S| ”Ni har haft stort tålamod med oss, herr Voss”,
+N| sa en kvinna.
+S| ”Jag hoppas verkligen att ni inte får mig att ångra det.”
+S| ”Jag gav er det ni bad om”,
+N| svarade Tomas. Hans röst var hes.
+S| ”Låt mig gå hem, madame Corvin.”
+S| ”Snart”,
+N| sa kvinnan och skrattade lågt.
+S| ”Mycket snart.”
+
+=== sv: short, talstreck – (speech resumed with a new dash)
+lang: sv
+text:
+– Ni är sen, sa kapten Ilja Brandt utan att se upp från liggaren.
+– Bron var avstängd. Jag fick gå runt förbi kvarnen, sa hon och skakade vattnet ur ärmarna. – Seglar Tornfalken fortfarande i kväll?
+Mara kände hur det knöt sig i magen. Tomas hade aldrig i sitt liv missat en leverans.
+– Vem sa det, Pip? Var är min bror?
+– Var är han? frågade hon igen.
+– Snart, sa kvinnan och skrattade lågt. – Mycket snart.
+expect:
+S| – Ni är sen,
+N| sa kapten Ilja Brandt utan att se upp från liggaren.
+S| – Bron var avstängd. Jag fick gå runt förbi kvarnen,
+N| sa hon och skakade vattnet ur ärmarna.
+S| – Seglar Tornfalken fortfarande i kväll?
+N| Mara kände hur det knöt sig i magen. Tomas hade aldrig i sitt liv missat en leverans.
+S| – Vem sa det, Pip? Var är min bror?
+S| – Var är han?
+N| frågade hon igen.
+S| – Snart,
+N| sa kvinnan och skrattade lågt.
+S| – Mycket snart.
+
+=== sv: edge, talstreck, speech resumed with no mark
+lang: sv
+text:
+– Kom! Skynda er! ropade Pip. Ni kan inte ana vad jag har sett!
+– Snart, sa kvinnan och skrattade lågt. Mycket snart.
+expect:
+S| – Kom! Skynda er!
+N| ropade Pip.
+S| Ni kan inte ana vad jag har sett!
+S| – Snart,
+N| sa kvinnan och skrattade lågt.
+S| Mycket snart.
+
+=== sv: edge, talstreck, narration (not speech) after the tag
+lang: sv
+text:
+– Aj! skrek Pip och vände på huvudet. Det gjorde ont ända upp i axeln.
+expect:
+S| – Aj!
+N| skrek Pip och vände på huvudet. Det gjorde ont ända upp i axeln.
+
+=== sv: short, » » chevrons (same mark on both sides)
+lang: sv
+text:
+»Ni är sen», sa kapten Ilja Brandt utan att se upp från liggaren.
+»Bron var avstängd.» Hon skakade vattnet ur ärmarna. »Seglar Tornfalken fortfarande i kväll?»
+»Vem sa det, Pip? Var är min bror?»
+»Snart», sa kvinnan och skrattade lågt. »Mycket snart.»
+expect:
+S| »Ni är sen»,
+N| sa kapten Ilja Brandt utan att se upp från liggaren.
+S| »Bron var avstängd.»
+N| Hon skakade vattnet ur ärmarna.
+S| »Seglar Tornfalken fortfarande i kväll?»
+S| »Vem sa det, Pip? Var är min bror?»
+S| »Snart»,
+N| sa kvinnan och skrattade lågt.
+S| »Mycket snart.»
+
+=== sv: edge, tag inserted inside one sentence
+lang: sv
+text:
+”Om han inte är här vid midnatt”, sa Brandt, ”så seglar vi inte.”
+expect:
+S| ”Om han inte är här vid midnatt”,
+N| sa Brandt,
+S| ”så seglar vi inte.”
+
+=== sv: edge, tag first with colon (quote on the same line, dash on the next line)
+lang: sv
+text:
+Brandt såg till slut upp och frågade: ”Var är er bror?”
+Mara svarade utan att tveka:
+– Han är på väg.
+expect:
+N| Brandt såg till slut upp och frågade:
+S| ”Var är er bror?”
+N| Mara svarade utan att tveka:
+S| – Han är på väg.
+
+=== sv: edge, question and exclamation followed by a lower-case tag
+lang: sv
+text:
+”Var är han?” frågade hon.
+”Spring!” ropade Pip och försvann i mörkret.
+expect:
+S| ”Var är han?”
+N| frågade hon.
+S| ”Spring!”
+N| ropade Pip och försvann i mörkret.
+
+=== sv: edge, ’ ’ quotation nested inside ” ” speech
+lang: sv
+text:
+”Han sa bara: ’Vänta inte på mig’, och sedan sprang han”, berättade Pip.
+expect:
+S| ”Han sa bara: ’Vänta inte på mig’, och sedan sprang han”,
+N| berättade Pip.
+
+=== sv: edge, quoted ship name and nickname inside narration
+lang: sv
+text:
+I liggaren stod ”Tornfalken” två gånger antecknad som ”försenad”, och den gamla fyren kallades aldrig annat än ”Tanden” nere på kajen.
+expect:
+N| I liggaren stod ”Tornfalken” två gånger antecknad som ”försenad”, och den gamla fyren kallades aldrig annat än ”Tanden” nere på kajen.

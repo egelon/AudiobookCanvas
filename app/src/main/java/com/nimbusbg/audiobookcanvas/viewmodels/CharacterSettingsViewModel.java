@@ -8,14 +8,20 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.listeners.TtsUtteranceListener;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.LocalTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.KittenTtsRepository;
+import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
@@ -25,6 +31,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import okhttp3.Call;
 import okhttp3.Response;
@@ -33,6 +41,8 @@ public class CharacterSettingsViewModel extends AndroidViewModel
 {
     private final AudiobookRepository databaseRepository;
     private final TtsRepository ttsRepository;
+    private final LocalTtsRepository localTtsRepository;
+    private final KittenTtsRepository kittenTtsRepository;
     private int projectId;
     private String voiceSampleText;
     private GptApiRepository gptApiRepository;
@@ -47,12 +57,19 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     // fragment can play it (OpenAI previews are files; on-device previews play
     // straight through the TTS engine and never post here).
     private final MutableLiveData<String> sampleReady = new MutableLiveData<>();
+    // A string resource to toast when a Kitten preview can't play (null = nothing pending;
+    // the fragment clears it after showing so a re-observe doesn't repeat it).
+    private final MutableLiveData<Integer> previewError = new MutableLiveData<>();
+    // Off-main-thread readiness probe for Kitten previews (it reads files).
+    private final ExecutorService previewExecutor = Executors.newSingleThreadExecutor();
 
     public CharacterSettingsViewModel(@NonNull Application application, int projectId)
     {
         super(application);
         this.databaseRepository = new AudiobookRepository(application);
         this.ttsRepository = new TtsRepository(application);
+        this.localTtsRepository = new LocalTtsRepository(application);
+        this.kittenTtsRepository = new KittenTtsRepository(application);
         this.gptApiRepository = new GptApiRepository(application);
         this.mediaStorageRepository = new MediaStorageRepository(application);
         this.projectId = projectId;
@@ -126,6 +143,18 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         return VoicePreferences.getVoiceMode(getApplication());
     }
 
+    /** @return the Supertonic voice ids (used to populate the spinner in LOCAL_NEURAL mode). */
+    public List<String> getSupertonicVoices()
+    {
+        return SupertonicVoices.ALL_VOICES;
+    }
+
+    /** @return the Kitten voice ids (spinner contents in KITTEN mode; the voices are English). */
+    public List<String> getKittenVoices()
+    {
+        return KittenVoices.ALL_VOICES;
+    }
+
     /**
      * @return the canonical OpenAI voice names (used to populate the spinner in OPENAI mode).
      */
@@ -147,6 +176,17 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         if (getVoiceMode() == VoiceMode.ON_DEVICE)
         {
             ttsRepository.playVoiceSample(voice, voiceSampleText);
+            return;
+        }
+        if (getVoiceMode() == VoiceMode.LOCAL_NEURAL)
+        {
+            previewLocalVoice(voice);
+            return;
+        }
+
+        if (getVoiceMode() == VoiceMode.KITTEN)
+        {
+            previewKittenVoice(voice);
             return;
         }
 
@@ -191,11 +231,110 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     }
 
     /**
+     * Supertonic preview: synthesized on the shared engine thread into one reused WAV, then
+     * posted to {@link #getSampleReady()}. Speaks Bulgarian for Bulgarian books, else English.
+     * A missing model is a no-op (Settings offers the download).
+     */
+    private void previewLocalVoice(String voice)
+    {
+        MetadataWithCharacters metadata = metadataWithCharacters.getValue();
+        String bookLang = metadata != null && metadata.audiobookData != null
+                ? metadata.audiobookData.getLanguage() : null;
+        boolean bulgarian = "bg".equals(SupertonicVoices.langFor(bookLang));
+        String lang = bulgarian ? "bg_BG" : "en_US";
+        String text = bulgarian ? "Ето как звучи избраният глас." : voiceSampleText;
+        if (!localTtsRepository.isReady(lang))
+        {
+            Log.w("CharacterSettingsVM", "Supertonic model not installed — no preview");
+            return;
+        }
+        File sample = mediaStorageRepository.getAudioFile(
+                mediaStorageRepository.getAppDirectory().getAbsolutePath(), "voice_sample.wav");
+        localTtsRepository.synthesizeToFile(text, voice, lang, sample, new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                sampleReady.postValue(sample.getAbsolutePath());
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e("CharacterSettingsVM", "Supertonic preview failed for " + voice);
+            }
+        });
+    }
+
+    /**
+     * Kitten preview: always an English sample (the voices are English-only, whatever the book's
+     * language). The readiness probe runs on a background thread (it reads files), synthesis on
+     * Kitten's engine thread into one reused WAV. Not ready / failed posts a {@link #getPreviewError}
+     * toast. The first preview in a process loads the model (slow).
+     */
+    private void previewKittenVoice(String voice)
+    {
+        final String lang = "en_US";
+        previewExecutor.execute(() -> {
+            if (!kittenTtsRepository.isReady(lang))
+            {
+                Log.w("CharacterSettingsVM", "Kitten not ready (model missing or device unsupported) — no preview");
+                previewError.postValue(R.string.kitten_preview_not_ready);
+                return;
+            }
+            synthesizeKittenPreview(voice, lang);
+        });
+    }
+
+    private void synthesizeKittenPreview(String voice, String lang)
+    {
+        File sample = mediaStorageRepository.getAudioFile(
+                mediaStorageRepository.getAppDirectory().getAbsolutePath(), "voice_sample.wav");
+        kittenTtsRepository.synthesizeToFile(voiceSampleText, voice, lang, sample, new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                sampleReady.postValue(sample.getAbsolutePath());
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e("CharacterSettingsVM", "Kitten preview failed for " + voice);
+                previewError.postValue(R.string.kitten_preview_failed);
+            }
+        });
+    }
+
+    /**
      * @return emits the absolute path of a freshly synthesized OpenAI voice sample, ready to play.
      */
     public LiveData<String> getSampleReady()
     {
         return sampleReady;
+    }
+
+    /** @return a string resource to toast when a voice preview couldn't play; null when none. */
+    public LiveData<Integer> getPreviewError()
+    {
+        return previewError;
+    }
+
+    /** The fragment showed the {@link #getPreviewError} toast. */
+    public void clearPreviewError()
+    {
+        previewError.setValue(null);
     }
 
     public void waitForTTS(TtsInitListener listener)
@@ -244,5 +383,6 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         // TTS engine must be released here (genuine teardown) rather than from the
         // fragment's onDestroyView, which runs on every configuration change.
         ttsRepository.destroyTTS();
+        previewExecutor.shutdown();
     }
 }

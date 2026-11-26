@@ -1,0 +1,133 @@
+# Hungarian (hu). Conventions covered: gondolatjel – spaced, at paragraph start (AkH 259);
+# „ ” quotes with the tag joined by dashes, tag inside one pair, » « nested (AkH 257).
+
+=== hu: story, – dash
+lang: hu
+text:
+Dél óta nem állt el az eső, és mire Mara Voss a kikötői irodához ért, a kabátja teljesen átázott.
+– Elkésett – mondta Ilja Brandt kapitány, fel sem nézve a főkönyvből.
+– Le volt zárva a híd. A malom felé kellett kerülnöm. – Lerázta a vizet a kabátujjáról. – Kifut még ma este a Vércse?
+– Az a bátyjától függ. – A kapitány végre felemelte a tekintetét. – Tomas tegnapra ígérte a térképeket. Nem láttam se a térképeket, se Tomast.
+Mara érezte, hogy összeszorul a gyomra. Tomas soha életében nem mulasztott el egyetlen szállítást sem.
+– Jönni fog – mondta határozottabban, mint ahogy érezte.
+– Ajánlom is. – Brandt csattanva becsukta a főkönyvet. – Találomra nem viszek el negyven lelket a Tű-sziklák mellett.
+Kivágódott az ajtó, és egy tíz év körüli fiú esett be rajta lélekszakadva, bőrtokot szorítva a mellkasához.
+– Voss kisasszony! Voss kisasszony, azt mondta, adjam oda ezt magának, és mondjam meg, hogy ne várjon rá!
+– Ki mondta, Pip? Hol van a bátyám?
+– A régi világítótoronynál. Két férfi volt vele. – A fiú nyelt egyet. – Nem úgy nézett ki, mint aki szívesen van ott, kisasszony.
+Egy órával később a világítótorony úgy meredt ki a sötétből, mint egy letört fog. Mara letakarva hagyta a lámpást, és tapogatózva kapaszkodott fel az ösvény utolsó szakaszán.
+A körerkélyről hangok szűrődtek le, halkan és ráérősen.
+– Nagyon türelmes volt velünk, Voss úr – mondta éppen egy nő. – Őszintén remélem, hogy nem kell megbánnom.
+– Megadtam, amit kértek – felelte Tomas. Rekedt volt a hangja. – Engedjen haza, Madame Corvin.
+– Hamarosan – mondta a nő, és halkan felnevetett. – Nagyon hamar.
+expect:
+N| Dél óta nem állt el az eső, és mire Mara Voss a kikötői irodához ért, a kabátja teljesen átázott.
+S| – Elkésett
+N| – mondta Ilja Brandt kapitány, fel sem nézve a főkönyvből.
+S| – Le volt zárva a híd. A malom felé kellett kerülnöm.
+N| – Lerázta a vizet a kabátujjáról.
+S| – Kifut még ma este a Vércse?
+S| – Az a bátyjától függ.
+N| – A kapitány végre felemelte a tekintetét.
+S| – Tomas tegnapra ígérte a térképeket. Nem láttam se a térképeket, se Tomast.
+N| Mara érezte, hogy összeszorul a gyomra. Tomas soha életében nem mulasztott el egyetlen szállítást sem.
+S| – Jönni fog
+N| – mondta határozottabban, mint ahogy érezte.
+S| – Ajánlom is.
+N| – Brandt csattanva becsukta a főkönyvet.
+S| – Találomra nem viszek el negyven lelket a Tű-sziklák mellett.
+N| Kivágódott az ajtó, és egy tíz év körüli fiú esett be rajta lélekszakadva, bőrtokot szorítva a mellkasához.
+S| – Voss kisasszony! Voss kisasszony, azt mondta, adjam oda ezt magának, és mondjam meg, hogy ne várjon rá!
+S| – Ki mondta, Pip? Hol van a bátyám?
+S| – A régi világítótoronynál. Két férfi volt vele.
+N| – A fiú nyelt egyet.
+S| – Nem úgy nézett ki, mint aki szívesen van ott, kisasszony.
+N| Egy órával később a világítótorony úgy meredt ki a sötétből, mint egy letört fog. Mara letakarva hagyta a lámpást, és tapogatózva kapaszkodott fel az ösvény utolsó szakaszán.
+N| A körerkélyről hangok szűrődtek le, halkan és ráérősen.
+S| – Nagyon türelmes volt velünk, Voss úr
+N| – mondta éppen egy nő.
+S| – Őszintén remélem, hogy nem kell megbánnom.
+S| – Megadtam, amit kértek
+N| – felelte Tomas. Rekedt volt a hangja.
+S| – Engedjen haza, Madame Corvin.
+S| – Hamarosan
+N| – mondta a nő, és halkan felnevetett.
+S| – Nagyon hamar.
+
+=== hu: short, „ ” quotes with the tag joined by dashes
+lang: hu
+text:
+„Elkésett” – mondta Ilja Brandt kapitány, fel sem nézve a főkönyvből.
+„Le volt zárva a híd – felelte Mara, és lerázta a vizet a kabátujjáról. – Kifut még ma este a Vércse?”
+Mara érezte, hogy összeszorul a gyomra. Tomas soha életében nem mulasztott el egyetlen szállítást sem.
+„Ki mondta, Pip? Hol van a bátyám?”
+„Hamarosan – mondta a nő, és halkan felnevetett. – Nagyon hamar.”
+expect:
+S| „Elkésett”
+N| – mondta Ilja Brandt kapitány, fel sem nézve a főkönyvből.
+S| „Le volt zárva a híd
+N| – felelte Mara, és lerázta a vizet a kabátujjáról.
+S| – Kifut még ma este a Vércse?”
+N| Mara érezte, hogy összeszorul a gyomra. Tomas soha életében nem mulasztott el egyetlen szállítást sem.
+S| „Ki mondta, Pip? Hol van a bátyám?”
+S| „Hamarosan
+N| – mondta a nő, és halkan felnevetett.
+S| – Nagyon hamar.”
+
+=== hu: edge, tag inside one sentence (dash, then comma after the closing dash; and inside one quote pair)
+lang: hu
+text:
+– Ha éjfélig nem jön meg – mondta Brandt –, nem futunk ki.
+„Ha éjfélig nem jön meg – mondta Brandt –, nem futunk ki.”
+expect:
+S| – Ha éjfélig nem jön meg
+N| – mondta Brandt –,
+S| nem futunk ki.
+S| „Ha éjfélig nem jön meg
+N| – mondta Brandt –,
+S| nem futunk ki.”
+
+=== hu: edge, tag first with colon, speech on the next line
+lang: hu
+text:
+Brandt végre felnézett, és megkérdezte:
+– Hol van a bátyja?
+expect:
+N| Brandt végre felnézett, és megkérdezte:
+S| – Hol van a bátyja?
+
+=== hu: edge, question and exclamation followed by a lower-case tag
+lang: hu
+text:
+– Hol van? – kérdezte Mara.
+– Fusson! – kiáltotta Pip, és eltűnt a sötétben.
+expect:
+S| – Hol van?
+N| – kérdezte Mara.
+S| – Fusson!
+N| – kiáltotta Pip, és eltűnt a sötétben.
+
+=== hu: edge, parenthetical dashes inside speech and inside narration
+lang: hu
+text:
+– Tomas – a tulajdon bátyám – még soha nem késett el – mondta Mara.
+A kapitány – aki két éjszakája nem aludt – nem válaszolt.
+expect:
+S| – Tomas – a tulajdon bátyám – még soha nem késett el
+N| – mondta Mara.
+N| A kapitány – aki két éjszakája nem aludt – nem válaszolt.
+
+=== hu: edge, » « quotation nested inside „ ” speech
+lang: hu
+text:
+„Csak annyit mondott: »Ne várjanak rám!«, aztán elfutott” – mesélte Pip.
+expect:
+S| „Csak annyit mondott: »Ne várjanak rám!«, aztán elfutott”
+N| – mesélte Pip.
+
+=== hu: edge, quoted ship name and nickname inside narration
+lang: hu
+text:
+A főkönyvben a „Vércse” kétszer is „késik” megjegyzéssel szerepelt, a régi világítótornyot pedig a rakparton mindenki csak „a Fog”-nak hívta.
+expect:
+N| A főkönyvben a „Vércse” kétszer is „késik” megjegyzéssel szerepelt, a régi világítótornyot pedig a rakparton mindenki csak „a Fog”-nak hívta.

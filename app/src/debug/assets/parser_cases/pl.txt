@@ -1,0 +1,161 @@
+# Polish (pl). Conventions covered: dialogue dash, spaced, with półpauza – and with pauza —;
+# „ ” quotes for inline speech, quotations and thoughts with the tag joined by a dash.
+
+=== pl: story, – dash
+lang: pl
+text:
+Deszcz nie ustawał od południa i zanim Mara Voss dotarła do kapitanatu portu, jej płaszcz przemókł na wylot.
+– Spóźniła się pani – powiedział kapitan Ilja Brandt, nie podnosząc wzroku znad księgi.
+– Most był zamknięty. Musiałam iść naokoło, koło młyna. – Strząsnęła wodę z rękawów. – Czy „Pustułka” nadal wypływa dziś wieczorem?
+– To zależy od pani brata. – Wreszcie podniósł oczy. – Tomas obiecał mi mapy na wczoraj. Nie widziałem ani map, ani Tomasa.
+Mara poczuła, jak ściska ją w żołądku. Tomas nigdy w życiu nie zawalił żadnej dostawy.
+– Przyjdzie – powiedziała pewniej, niż się czuła.
+– Oby. – Brandt zatrzasnął księgę. – Nie przeprowadzę czterdziestu dusz obok Iglic na chybił trafił.
+Drzwi otworzyły się z hukiem i do środka wpadł może dziesięcioletni chłopiec, zdyszany, przyciskając do piersi skórzaną tubę.
+– Panno Voss! Panno Voss, kazał to pani oddać i powiedzieć, żeby pani na niego nie czekała!
+– Kto kazał, Pip? Gdzie jest mój brat?
+– Przy starej latarni. Było z nim dwóch mężczyzn. – Chłopiec przełknął ślinę. – Nie wyglądał, jakby chciał tam być, proszę pani.
+Godzinę później latarnia wyłoniła się z ciemności jak ułamany ząb. Mara zostawiła lampę przysłoniętą i ostatni odcinek ścieżki pokonała po omacku.
+Z galerii spływały głosy, ciche i niespieszne.
+– Był pan wobec nas bardzo cierpliwy, panie Voss – mówiła jakaś kobieta. – Mam szczerą nadzieję, że nie każe mi pan tego żałować.
+– Dałem wam to, o co prosiliście – odparł Tomas. Głos miał ochrypły. – Proszę mnie puścić do domu, madame Corvin.
+– Niedługo – powiedziała kobieta i zaśmiała się cicho. – Już niedługo.
+expect:
+N| Deszcz nie ustawał od południa i zanim Mara Voss dotarła do kapitanatu portu, jej płaszcz przemókł na wylot.
+S| – Spóźniła się pani
+N| – powiedział kapitan Ilja Brandt, nie podnosząc wzroku znad księgi.
+S| – Most był zamknięty. Musiałam iść naokoło, koło młyna.
+N| – Strząsnęła wodę z rękawów.
+S| – Czy „Pustułka” nadal wypływa dziś wieczorem?
+S| – To zależy od pani brata.
+N| – Wreszcie podniósł oczy.
+S| – Tomas obiecał mi mapy na wczoraj. Nie widziałem ani map, ani Tomasa.
+N| Mara poczuła, jak ściska ją w żołądku. Tomas nigdy w życiu nie zawalił żadnej dostawy.
+S| – Przyjdzie
+N| – powiedziała pewniej, niż się czuła.
+S| – Oby.
+N| – Brandt zatrzasnął księgę.
+S| – Nie przeprowadzę czterdziestu dusz obok Iglic na chybił trafił.
+N| Drzwi otworzyły się z hukiem i do środka wpadł może dziesięcioletni chłopiec, zdyszany, przyciskając do piersi skórzaną tubę.
+S| – Panno Voss! Panno Voss, kazał to pani oddać i powiedzieć, żeby pani na niego nie czekała!
+S| – Kto kazał, Pip? Gdzie jest mój brat?
+S| – Przy starej latarni. Było z nim dwóch mężczyzn.
+N| – Chłopiec przełknął ślinę.
+S| – Nie wyglądał, jakby chciał tam być, proszę pani.
+N| Godzinę później latarnia wyłoniła się z ciemności jak ułamany ząb. Mara zostawiła lampę przysłoniętą i ostatni odcinek ścieżki pokonała po omacku.
+N| Z galerii spływały głosy, ciche i niespieszne.
+S| – Był pan wobec nas bardzo cierpliwy, panie Voss
+N| – mówiła jakaś kobieta.
+S| – Mam szczerą nadzieję, że nie każe mi pan tego żałować.
+S| – Dałem wam to, o co prosiliście
+N| – odparł Tomas. Głos miał ochrypły.
+S| – Proszę mnie puścić do domu, madame Corvin.
+S| – Niedługo
+N| – powiedziała kobieta i zaśmiała się cicho.
+S| – Już niedługo.
+
+=== pl: short, — em dash
+lang: pl
+text:
+— Spóźniła się pani — powiedział kapitan Ilja Brandt, nie podnosząc wzroku znad księgi.
+— Most był zamknięty. Musiałam iść naokoło, koło młyna. — Strząsnęła wodę z rękawów. — Czy „Pustułka” nadal wypływa dziś wieczorem?
+Mara poczuła, jak ściska ją w żołądku. Tomas nigdy w życiu nie zawalił żadnej dostawy.
+— Kto kazał, Pip? Gdzie jest mój brat?
+— Był pan wobec nas bardzo cierpliwy, panie Voss — mówiła jakaś kobieta. — Mam szczerą nadzieję, że nie każe mi pan tego żałować.
+— Niedługo — powiedziała kobieta i zaśmiała się cicho. — Już niedługo.
+expect:
+S| — Spóźniła się pani
+N| — powiedział kapitan Ilja Brandt, nie podnosząc wzroku znad księgi.
+S| — Most był zamknięty. Musiałam iść naokoło, koło młyna.
+N| — Strząsnęła wodę z rękawów.
+S| — Czy „Pustułka” nadal wypływa dziś wieczorem?
+N| Mara poczuła, jak ściska ją w żołądku. Tomas nigdy w życiu nie zawalił żadnej dostawy.
+S| — Kto kazał, Pip? Gdzie jest mój brat?
+S| — Był pan wobec nas bardzo cierpliwy, panie Voss
+N| — mówiła jakaś kobieta.
+S| — Mam szczerą nadzieję, że nie każe mi pan tego żałować.
+S| — Niedługo
+N| — powiedziała kobieta i zaśmiała się cicho.
+S| — Już niedługo.
+
+=== pl: short, „ ” quotes for inline speech, tag joined by a dash
+lang: pl
+text:
+„Spóźniła się pani” – powiedział kapitan Ilja Brandt, nie podnosząc wzroku znad księgi.
+Mara poczuła, jak ściska ją w żołądku. Tomas nigdy w życiu nie zawalił żadnej dostawy.
+Brandt podniósł wreszcie oczy i zapytał: „Gdzie jest pani brat?”.
+„Przyjdzie”.
+„Niedługo” – powiedziała kobieta i zaśmiała się cicho.
+expect:
+S| „Spóźniła się pani”
+N| – powiedział kapitan Ilja Brandt, nie podnosząc wzroku znad księgi.
+N| Mara poczuła, jak ściska ją w żołądku. Tomas nigdy w życiu nie zawalił żadnej dostawy.
+N| Brandt podniósł wreszcie oczy i zapytał:
+S| „Gdzie jest pani brat?”.
+S| „Przyjdzie”.
+S| „Niedługo”
+N| – powiedziała kobieta i zaśmiała się cicho.
+
+=== pl: edge, tag inside one sentence
+lang: pl
+text:
+– Jeśli nie zjawi się do północy – powiedział Brandt – nie wypływamy.
+expect:
+S| – Jeśli nie zjawi się do północy
+N| – powiedział Brandt
+S| – nie wypływamy.
+
+=== pl: edge, question and exclamation followed by a lower-case tag
+lang: pl
+text:
+– Gdzie on jest? – zapytała Mara.
+– Uciekajcie! – krzyknął Pip i zniknął w ciemności.
+expect:
+S| – Gdzie on jest?
+N| – zapytała Mara.
+S| – Uciekajcie!
+N| – krzyknął Pip i zniknął w ciemności.
+
+=== pl: edge, tag first with colon, speech on the next line
+lang: pl
+text:
+Brandt podniósł wreszcie oczy i zapytał:
+– Gdzie jest pani brat?
+expect:
+N| Brandt podniósł wreszcie oczy i zapytał:
+S| – Gdzie jest pani brat?
+
+=== pl: edge, parenthetical dashes inside speech; ordinary dash inside narration
+lang: pl
+text:
+– Tomas – mój rodzony brat – nigdy się nie spóźnia – powiedziała Mara.
+Z góry dobiegały głosy – ciche i niespieszne.
+expect:
+S| – Tomas – mój rodzony brat – nigdy się nie spóźnia
+N| – powiedziała Mara.
+N| Z góry dobiegały głosy – ciche i niespieszne.
+
+=== pl: edge, quoted thought is narration
+lang: pl
+text:
+„Przyjdzie – pomyślała Mara. – Zawsze przychodzi”.
+– Przyjdzie – powiedziała na głos.
+expect:
+N| „Przyjdzie – pomyślała Mara. – Zawsze przychodzi”.
+S| – Przyjdzie
+N| – powiedziała na głos.
+
+=== pl: edge, „ ” quotation nested inside dash speech
+lang: pl
+text:
+– Powiedział tylko: „Nie czekajcie na mnie” i pobiegł – opowiadał Pip.
+expect:
+S| – Powiedział tylko: „Nie czekajcie na mnie” i pobiegł
+N| – opowiadał Pip.
+
+=== pl: edge, quoted ship name and nickname inside narration
+lang: pl
+text:
+W księdze „Pustułka” dwukrotnie figurowała jako „opóźniona”, a starej latarni nikt na nabrzeżu nie nazywał inaczej niż „Zębem”.
+expect:
+N| W księdze „Pustułka” dwukrotnie figurowała jako „opóźniona”, a starej latarni nikt na nabrzeżu nie nazywał inaczej niż „Zębem”.

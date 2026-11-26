@@ -55,6 +55,35 @@
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
                     tools:text="~2m 10s left" />
+                <!-- What the analysis model is doing right now (ModelActivity): shown while a free cloud or
+                     on-device model works, so a ~20-minute on-device chunk never looks frozen. -->
+                <TextView
+                    android:id="@+id/modelActivityText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                    android:visibility="gone"
+                    tools:text="On-device Gemma · step 3 of 6: working out who says each line"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/modelActivityDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                    android:visibility="gone"
+                    tools:text="Writing the answer… 212 tokens (8.4/s) · 1 m 12 s"
+                    tools:visibility="visible" />
+
+                <com.google.android.material.progressindicator.LinearProgressIndicator
+                    android:id="@+id/modelActivityProgress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:indeterminate="true"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
 
             <!-- HALT BANNER -->

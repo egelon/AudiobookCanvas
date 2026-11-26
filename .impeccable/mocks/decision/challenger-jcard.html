@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=390">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400;8..144,500;8..144,700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#2340A8;--pencil:#8A8F98;--red:#D7262E;--text:#14161A}
+*{box-sizing:border-box;margin:0}
+body{width:390px;height:844px;overflow:hidden;background:#fff;font-family:'Roboto Flex',sans-serif;color:var(--text)}
+.status{height:32px;padding:8px 20px;font-size:13px;display:flex;justify-content:space-between}
+h1{font-size:30px;font-weight:700;padding:18px 20px 4px;color:var(--ink);text-transform:uppercase;letter-spacing:1px}
+.rule{height:3px;background:var(--red);margin:6px 20px 14px}
+.side{padding:6px 20px;font-size:13px;font-weight:700;color:var(--ink);letter-spacing:2px}
+.tr{display:flex;justify-content:space-between;align-items:baseline;padding:12px 20px;border-bottom:1px solid #DCE2F2}
+.tr .n{font-weight:600;font-size:17px}.tr .m{font-size:12.5px;color:var(--pencil);margin-top:2px}
+.tr .time{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);font-size:15px}
+.tr.pending .n,.tr.pending .time{color:var(--pencil)}
+.fab{position:absolute;right:16px;bottom:96px;height:60px;padding:0 22px;border-radius:18px;background:var(--ink);color:#fff;font-weight:700;display:flex;align-items:center}
+.nav{position:absolute;bottom:0;left:0;right:0;height:80px;background:#F1F3FA;display:flex;justify-content:space-around;align-items:center;font-size:12px;font-weight:600;color:var(--pencil)}
+.nav div{display:flex;flex-direction:column;align-items:center;gap:4px}.nav i{width:56px;height:30px;border-radius:15px;display:block}.nav .on i{background:#D9E0F7}
+</style></head><body>
+<div class="status"><span>9:41</span><span>●●● 100%</span></div>
+<h1>My tapes</h1><div class="rule"></div>
+<div class="side">SIDE A · LISTENING</div>
+<div class="tr"><div><div class="n">Под игото</div><div class="m">Иван Вазов · ch. 7 of 37</div></div><span class="time">1:12:40</span></div>
+<div class="tr"><div><div class="n">The Hound of the Baskervilles</div><div class="m">Conan Doyle · finished</div></div><span class="time">6:21:05</span></div>
+<div class="side" style="margin-top:14px">SIDE B · IN PRODUCTION</div>
+<div class="tr"><div><div class="n">Pride and Prejudice</div><div class="m">12 of 61 blocks · needs review</div></div><span class="time" style="color:var(--red)">0:48:12</span></div>
+<div class="tr pending"><div><div class="n">Dracula</div><div class="m">not started</div></div><span class="time">–:––</span></div>
+<div class="fab">+ New tape</div>
+<div class="nav"><div class="on"><i></i>Tapes</div><div><i></i>Sounds</div><div><i></i>Settings</div></div>
+</body></html>

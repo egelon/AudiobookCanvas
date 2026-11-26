@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only additions, merged into debug builds only (never in release). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Registers the on-device Gemma engine (LocalLlm) at process start: Settings -> Book
+             analysis -> "On-device Gemma". Serves no data. -->
+        <provider
+            android:name=".debug.LocalGemmaRegistrar"
+            android:authorities="${applicationId}.localgemma"
+            android:exported="false" />
+
+        <!-- Phase-0 Supertonic 3 on-device TTS spike. Has its own "Supertonic spike"
+             launcher icon (debug builds only), or launch with:
+             adb shell am start -n com.nimbusbg.audiobookcanvas/.debug.SupertonicSpikeActivity
+             Own taskAffinity so the icon opens a separate task instead of resurfacing
+             the main app's task. -->
+        <activity
+            android:name=".debug.SupertonicSpikeActivity"
+            android:exported="true"
+            android:label="Supertonic spike"
+            android:taskAffinity="com.nimbusbg.audiobookcanvas.supertonicspike"
+            android:theme="@style/Theme.AudiobookCanvas">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- On-device LLM extraction spike (llama.cpp + GGUF via :llamaspike). Own "LLM spike"
+             launcher icon (debug builds only), or launch with:
+             adb shell am start -n com.nimbusbg.audiobookcanvas/.debug.LlmSpikeActivity
+             (add e.g. "- -es model qwen - -es run en" without the spaces to run hands-free). -->
+        <activity
+            android:name=".debug.LlmSpikeActivity"
+            android:exported="true"
+            android:label="LLM spike"
+            android:taskAffinity="com.nimbusbg.audiobookcanvas.llmspike"
+            android:theme="@style/Theme.AudiobookCanvas">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

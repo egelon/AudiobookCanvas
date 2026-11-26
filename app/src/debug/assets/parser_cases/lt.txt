@@ -1,0 +1,130 @@
+# Lithuanian (lt). Conventions covered: dash – spaced, with punctuation + dash on both sides of the
+# tag; „ “ quotes for inline speech with comma + dash before the tag, ‚ ‘ nested.
+
+=== lt: story, – dash
+lang: lt
+text:
+Lietus nesiliovė nuo pat vidurdienio, ir kol Mara Vos pasiekė uosto kontorą, jos paltas buvo kiaurai permirkęs.
+– Vėluojate, – tarė kapitonas Ilja Brantas, nepakeldamas akių nuo knygos.
+– Tiltas buvo uždarytas. Teko eiti aplinkui, pro malūną. – Ji nusipurtė vandenį nuo rankovių. – Ar „Pelėsakalis“ šįvakar vis dar išplaukia?
+– Tai priklauso nuo jūsų brolio. – Jis pagaliau pakėlė akis. – Tomas vakar pažadėjo man jūrlapius. Nemačiau nei jūrlapių, nei Tomo.
+Mara pajuto, kaip susitraukia skrandis. Tomas per visą gyvenimą nebuvo pavėlavęs pristatyti nė vienos siuntos.
+– Jis ateis, – pasakė ji tvirčiau, nei jautėsi.
+– Tegu geriau ateina. – Brantas trinktelėjęs užvertė knygą. – Aš neplukdysiu keturiasdešimties sielų pro Adatų uolas spėliodamas.
+Durys atsilapojo, ir vidun uždusęs įgriuvo gal dešimties metų berniukas, prie krūtinės spausdamas odinį dėklą.
+– Panele Vos! Panele Vos, jis liepė jums tai atiduoti ir pasakyti, kad jo nelauktumėt!
+– Kas liepė, Pipai? Kur mano brolis?
+– Prie senojo švyturio. Su juo buvo du vyrai. – Berniukas nurijo seiles. – Neatrodė, kad jis norėtų ten būti, panele.
+Po valandos švyturys iškilo iš tamsos lyg nulūžęs dantis. Mara paliko žibintą uždengtą ir paskutinę tako atkarpą įveikė apgraibomis.
+Iš galerijos sklido balsai, tylūs ir neskubrūs.
+– Jūs buvote mums labai kantrus, pone Vosai, – kalbėjo kažkokia moteris. – Labai tikiuosi, kad nepriversite manęs dėl to gailėtis.
+– Daviau jums, ko prašėte, – atsakė Tomas. Jo balsas buvo užkimęs. – Leiskite man grįžti namo, madam Korven.
+– Greitai, – tarė moteris ir tyliai nusijuokė. – Labai greitai.
+expect:
+N| Lietus nesiliovė nuo pat vidurdienio, ir kol Mara Vos pasiekė uosto kontorą, jos paltas buvo kiaurai permirkęs.
+S| – Vėluojate,
+N| – tarė kapitonas Ilja Brantas, nepakeldamas akių nuo knygos.
+S| – Tiltas buvo uždarytas. Teko eiti aplinkui, pro malūną.
+N| – Ji nusipurtė vandenį nuo rankovių.
+S| – Ar „Pelėsakalis“ šįvakar vis dar išplaukia?
+S| – Tai priklauso nuo jūsų brolio.
+N| – Jis pagaliau pakėlė akis.
+S| – Tomas vakar pažadėjo man jūrlapius. Nemačiau nei jūrlapių, nei Tomo.
+N| Mara pajuto, kaip susitraukia skrandis. Tomas per visą gyvenimą nebuvo pavėlavęs pristatyti nė vienos siuntos.
+S| – Jis ateis,
+N| – pasakė ji tvirčiau, nei jautėsi.
+S| – Tegu geriau ateina.
+N| – Brantas trinktelėjęs užvertė knygą.
+S| – Aš neplukdysiu keturiasdešimties sielų pro Adatų uolas spėliodamas.
+N| Durys atsilapojo, ir vidun uždusęs įgriuvo gal dešimties metų berniukas, prie krūtinės spausdamas odinį dėklą.
+S| – Panele Vos! Panele Vos, jis liepė jums tai atiduoti ir pasakyti, kad jo nelauktumėt!
+S| – Kas liepė, Pipai? Kur mano brolis?
+S| – Prie senojo švyturio. Su juo buvo du vyrai.
+N| – Berniukas nurijo seiles.
+S| – Neatrodė, kad jis norėtų ten būti, panele.
+N| Po valandos švyturys iškilo iš tamsos lyg nulūžęs dantis. Mara paliko žibintą uždengtą ir paskutinę tako atkarpą įveikė apgraibomis.
+N| Iš galerijos sklido balsai, tylūs ir neskubrūs.
+S| – Jūs buvote mums labai kantrus, pone Vosai,
+N| – kalbėjo kažkokia moteris.
+S| – Labai tikiuosi, kad nepriversite manęs dėl to gailėtis.
+S| – Daviau jums, ko prašėte,
+N| – atsakė Tomas. Jo balsas buvo užkimęs.
+S| – Leiskite man grįžti namo, madam Korven.
+S| – Greitai,
+N| – tarė moteris ir tyliai nusijuokė.
+S| – Labai greitai.
+
+=== lt: short, „ “ quotes for inline speech
+lang: lt
+text:
+„Vėluojate“, – tarė kapitonas Ilja Brantas, nepakeldamas akių nuo knygos.
+Mara pajuto, kaip susitraukia skrandis. Tomas per visą gyvenimą nebuvo pavėlavęs pristatyti nė vienos siuntos.
+„Kas liepė, Pipai? Kur mano brolis?“ – paklausė Mara.
+„Jis ateis.“
+Moteris tyliai nusijuokė ir tarė: „Labai greitai.“
+expect:
+S| „Vėluojate“,
+N| – tarė kapitonas Ilja Brantas, nepakeldamas akių nuo knygos.
+N| Mara pajuto, kaip susitraukia skrandis. Tomas per visą gyvenimą nebuvo pavėlavęs pristatyti nė vienos siuntos.
+S| „Kas liepė, Pipai? Kur mano brolis?“
+N| – paklausė Mara.
+S| „Jis ateis.“
+N| Moteris tyliai nusijuokė ir tarė:
+S| „Labai greitai.“
+
+=== lt: edge, tag inside one sentence
+lang: lt
+text:
+– Jei iki vidurnakčio jis neateis, – tarė Brantas, – mes neišplauksime.
+expect:
+S| – Jei iki vidurnakčio jis neateis,
+N| – tarė Brantas,
+S| – mes neišplauksime.
+
+=== lt: edge, question and exclamation followed by a lower-case tag
+lang: lt
+text:
+– Kur jis? – paklausė Mara.
+– Bėkite! – sušuko Pipas ir dingo tamsoje.
+expect:
+S| – Kur jis?
+N| – paklausė Mara.
+S| – Bėkite!
+N| – sušuko Pipas ir dingo tamsoje.
+
+=== lt: edge, tag first with colon (speech on the next line and on the same line)
+lang: lt
+text:
+Brantas pagaliau pakėlė akis ir paklausė:
+– Kur jūsų brolis?
+Mara nedvejodama atsakė: – Jis jau pakeliui.
+expect:
+N| Brantas pagaliau pakėlė akis ir paklausė:
+S| – Kur jūsų brolis?
+N| Mara nedvejodama atsakė:
+S| – Jis jau pakeliui.
+
+=== lt: edge, ordinary dash inside speech and inside narration
+lang: lt
+text:
+– Tai ne jūrlapis – tai nuosprendis, – tarė Brantas.
+Iš viršaus sklido balsai – tylūs ir neskubrūs.
+expect:
+S| – Tai ne jūrlapis – tai nuosprendis,
+N| – tarė Brantas.
+N| Iš viršaus sklido balsai – tylūs ir neskubrūs.
+
+=== lt: edge, ‚ ‘ quotation nested inside „ “ speech
+lang: lt
+text:
+„Jis tepasakė: ‚Nelaukite manęs!‘ – ir nubėgo“, – papasakojo Pipas.
+expect:
+S| „Jis tepasakė: ‚Nelaukite manęs!‘ – ir nubėgo“,
+N| – papasakojo Pipas.
+
+=== lt: edge, quoted ship name and nickname inside narration
+lang: lt
+text:
+Knygoje „Pelėsakalis“ du kartus buvo įrašytas kaip „vėluojantis“, o senąjį švyturį krantinėje visi vadino tiesiog „Dantimi“.
+expect:
+N| Knygoje „Pelėsakalis“ du kartus buvo įrašytas kaip „vėluojantis“, o senąjį švyturį krantinėje visi vadino tiesiog „Dantimi“.

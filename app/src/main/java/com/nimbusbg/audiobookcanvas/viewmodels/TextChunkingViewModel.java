@@ -122,12 +122,15 @@ public class TextChunkingViewModel extends AndroidViewModel
                     @Override
                     public void OnSampleLoaded(String sample)
                     {
-                        gptApiRepository.getTextLanguage(sample, "langSample", new ApiResponseListener()
+                        // Free cloud / on-device models: a short sample is plenty to name the language and
+                        // keeps the on-device model's prompt reading to seconds instead of a minute.
+                        String langSample = com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.usesChain(getApplication())
+                                && sample != null && sample.length() > 2000 ? sample.substring(0, 2000) : sample;
+                        gptApiRepository.getTextLanguage(langSample, "langSample", new ApiResponseListener()
                         {
                             @Override
                             public void OnResponse(@NonNull Call call, @NonNull Response response)
                             {
-                                Log.d("TextChunkingViewModel", "OnResponse received for request: " + call.request().body().toString());
                                 OnLanguageResponse(response);
                             }
 
@@ -176,6 +179,7 @@ public class TextChunkingViewModel extends AndroidViewModel
                 {
                     Log.d("gptResponse", "error: " + gptResponse.getError().getMessage());
                     Log.d("gptResponse", "error type: " + gptResponse.getError().getType());
+                    OnLanguageError(gptResponse.getError().getMessage());
                 }
                 else
                 {
@@ -233,18 +237,21 @@ public class TextChunkingViewModel extends AndroidViewModel
                         
                     } catch (com.google.gson.JsonSyntaxException ex) {
                         Log.d("ProcessTextFileViewModel", "storeCharactersForTextBlock couldn't parse completion json: " + ex);
+                        OnLanguageError("unreadable language reply");
                     }
                 }
             }
             catch (com.google.gson.JsonSyntaxException ex)
             {
                 Log.d("TextChunkingViewModel", "OnCompletionResponse Problem parsing response: " + ex);
+                OnLanguageError("unreadable reply");
             }
         }
         catch (IOException e)
         {
             // Handle the exception.
             Log.d("TextChunkingViewModel", "OnCompletionResponse exception: " + e.getMessage());
+            OnLanguageError(e.getMessage());
         }
     }
     
@@ -254,7 +261,13 @@ public class TextChunkingViewModel extends AndroidViewModel
         // The pass failed/was canceled and produced no text blocks, so allow a
         // future getTextFileLanguage() call to retry it.
         chunkingStarted = false;
-        if (error.equals("Canceled"))
+        if (!"Canceled".equals(error))
+        {
+            // Say why instead of spinning forever (the fragment shows extractionError); back + re-pick retries.
+            extractionError.postValue("Could not detect the book's language: " + (error != null ? error : "unknown error")
+                    + ". Go back and pick the file again to retry.");
+        }
+        if ("Canceled".equals(error))
         {
             Log.d("TextChunkingViewModel", "request was canceled");
         }

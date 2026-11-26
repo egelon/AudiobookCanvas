@@ -1,0 +1,182 @@
+# French (fr). Conventions covered: tiret cadratin — alone (incise set off by commas only, speech
+# resumed with no mark); « » around a whole exchange with — per reply; « » around single lines with
+# the incise inside; demi-cadratin – variant. No-break space U+00A0 inside « » and before ? ! :
+# Apostrophe is ’ (U+2019) except in the plain-text edge.
+
+=== fr: story, — tiret alone
+lang: fr
+text:
+La pluie n’avait pas cessé depuis midi, et lorsque Mara Voss atteignit le bureau du port, son manteau était trempé jusqu’à la doublure.
+— Vous êtes en retard, dit le capitaine Ilya Brandt sans lever les yeux du registre.
+— Le pont était fermé. J’ai dû faire le tour par le moulin, répondit-elle en secouant l’eau de ses manches. La Crécerelle appareille toujours ce soir ?
+— Cela dépend de votre frère, dit-il en levant enfin les yeux. Tomas m’avait promis les cartes pour hier. Je n’ai vu ni les cartes ni Tomas.
+Mara sentit son estomac se nouer. De sa vie, Tomas n’avait jamais manqué une livraison.
+— Il viendra, dit-elle, avec plus d’assurance qu’elle n’en éprouvait.
+— Il a intérêt, lâcha Brandt en refermant le registre d’un coup sec. Je ne ferai pas passer quarante âmes au large des Aiguilles à l’aveuglette.
+La porte s’ouvrit à la volée et un garçon d’une dizaine d’années déboula dans la pièce, hors d’haleine, serrant contre sa poitrine un étui de cuir.
+— Mademoiselle Voss ! Mademoiselle Voss, il a dit de vous donner ça et de vous dire de ne pas l’attendre !
+— Qui a dit ça, Pip ? Où est mon frère ?
+— Au vieux phare. Il y avait deux hommes avec lui, dit le garçon en déglutissant. Il n’avait pas l’air d’avoir envie d’être là, mademoiselle.
+Une heure plus tard, le phare surgit de l’obscurité comme une dent cassée. Mara laissa la lanterne voilée et gravit à tâtons la fin du sentier.
+Des voix descendaient de la galerie, basses et tranquilles.
+— Vous avez été très patient avec nous, monsieur Voss, disait une femme. J’espère vraiment que vous ne me le ferez pas regretter.
+— Je vous ai donné ce que vous demandiez, répondit Tomas d’une voix rauque. Laissez-moi rentrer chez moi, madame Corvin.
+— Bientôt, dit la femme avec un rire léger. Très bientôt.
+expect:
+N| La pluie n’avait pas cessé depuis midi, et lorsque Mara Voss atteignit le bureau du port, son manteau était trempé jusqu’à la doublure.
+S| — Vous êtes en retard,
+N| dit le capitaine Ilya Brandt sans lever les yeux du registre.
+S| — Le pont était fermé. J’ai dû faire le tour par le moulin,
+N| répondit-elle en secouant l’eau de ses manches.
+S| La Crécerelle appareille toujours ce soir ?
+S| — Cela dépend de votre frère,
+N| dit-il en levant enfin les yeux.
+S| Tomas m’avait promis les cartes pour hier. Je n’ai vu ni les cartes ni Tomas.
+N| Mara sentit son estomac se nouer. De sa vie, Tomas n’avait jamais manqué une livraison.
+S| — Il viendra,
+N| dit-elle, avec plus d’assurance qu’elle n’en éprouvait.
+S| — Il a intérêt,
+N| lâcha Brandt en refermant le registre d’un coup sec.
+S| Je ne ferai pas passer quarante âmes au large des Aiguilles à l’aveuglette.
+N| La porte s’ouvrit à la volée et un garçon d’une dizaine d’années déboula dans la pièce, hors d’haleine, serrant contre sa poitrine un étui de cuir.
+S| — Mademoiselle Voss ! Mademoiselle Voss, il a dit de vous donner ça et de vous dire de ne pas l’attendre !
+S| — Qui a dit ça, Pip ? Où est mon frère ?
+S| — Au vieux phare. Il y avait deux hommes avec lui,
+N| dit le garçon en déglutissant.
+S| Il n’avait pas l’air d’avoir envie d’être là, mademoiselle.
+N| Une heure plus tard, le phare surgit de l’obscurité comme une dent cassée. Mara laissa la lanterne voilée et gravit à tâtons la fin du sentier.
+N| Des voix descendaient de la galerie, basses et tranquilles.
+S| — Vous avez été très patient avec nous, monsieur Voss,
+N| disait une femme.
+S| J’espère vraiment que vous ne me le ferez pas regretter.
+S| — Je vous ai donné ce que vous demandiez,
+N| répondit Tomas d’une voix rauque.
+S| Laissez-moi rentrer chez moi, madame Corvin.
+S| — Bientôt,
+N| dit la femme avec un rire léger.
+S| Très bientôt.
+
+=== fr: short, « » around the whole exchange with — per reply
+lang: fr
+text:
+« Vous êtes en retard, dit le capitaine Ilya Brandt sans lever les yeux du registre.
+— Le pont était fermé. J’ai dû faire le tour par le moulin, répondit-elle en secouant l’eau de ses manches. La Crécerelle appareille toujours ce soir ?
+— Cela dépend de votre frère.
+— Il viendra. »
+Mara sentit son estomac se nouer. De sa vie, Tomas n’avait jamais manqué une livraison.
+expect:
+S| « Vous êtes en retard,
+N| dit le capitaine Ilya Brandt sans lever les yeux du registre.
+S| — Le pont était fermé. J’ai dû faire le tour par le moulin,
+N| répondit-elle en secouant l’eau de ses manches.
+S| La Crécerelle appareille toujours ce soir ?
+S| — Cela dépend de votre frère.
+S| — Il viendra. »
+N| Mara sentit son estomac se nouer. De sa vie, Tomas n’avait jamais manqué une livraison.
+
+=== fr: short, « » around single lines, incise inside the guillemets
+lang: fr
+text:
+« Vous êtes en retard », dit le capitaine Ilya Brandt sans lever les yeux du registre.
+« Le pont était fermé, répondit-elle en secouant l’eau de ses manches. La Crécerelle appareille toujours ce soir ? »
+Mara sentit son estomac se nouer. De sa vie, Tomas n’avait jamais manqué une livraison.
+« Qui a dit ça, Pip ? Où est mon frère ? »
+« Bientôt, dit la femme avec un rire léger. Très bientôt. »
+expect:
+S| « Vous êtes en retard »,
+N| dit le capitaine Ilya Brandt sans lever les yeux du registre.
+S| « Le pont était fermé,
+N| répondit-elle en secouant l’eau de ses manches.
+S| La Crécerelle appareille toujours ce soir ? »
+N| Mara sentit son estomac se nouer. De sa vie, Tomas n’avait jamais manqué une livraison.
+S| « Qui a dit ça, Pip ? Où est mon frère ? »
+S| « Bientôt,
+N| dit la femme avec un rire léger.
+S| Très bientôt. »
+
+=== fr: edge, incise inside guillemets within one sentence
+lang: fr
+text:
+« Si votre frère n’est pas là à minuit, déclara Brandt, nous n’appareillerons pas. »
+expect:
+S| « Si votre frère n’est pas là à minuit,
+N| déclara Brandt,
+S| nous n’appareillerons pas. »
+
+=== fr: edge, question and exclamation followed by a lower-case incise
+lang: fr
+text:
+— Où est-il ? demanda-t-elle.
+— Courez ! cria Pip avant de disparaître dans le noir.
+expect:
+S| — Où est-il ?
+N| demanda-t-elle.
+S| — Courez !
+N| cria Pip avant de disparaître dans le noir.
+
+=== fr: edge, tag first with colon
+lang: fr
+text:
+Brandt leva enfin les yeux et demanda : « Où est votre frère ? »
+expect:
+N| Brandt leva enfin les yeux et demanda :
+S| « Où est votre frère ? »
+
+=== fr: edge, one reply over two paragraphs (guillemet de suite)
+lang: fr
+text:
+« Les Aiguilles ont pris onze navires depuis mon enfance, dit Brandt.
+« Vous me pardonnerez donc de ne pas appareiller sur une simple promesse. »
+expect:
+S| « Les Aiguilles ont pris onze navires depuis mon enfance,
+N| dit Brandt.
+S| « Vous me pardonnerez donc de ne pas appareiller sur une simple promesse. »
+
+=== fr: edge, elisions and “ ” quotation nested inside dash speech
+lang: fr
+text:
+— Il m’a juste dit : “Ne m’attendez pas”, et il s’est sauvé, raconta Pip.
+— C’est tout ce qu’il t’a dit ? s’étonna-t-elle.
+expect:
+S| — Il m’a juste dit : “Ne m’attendez pas”, et il s’est sauvé,
+N| raconta Pip.
+S| — C’est tout ce qu’il t’a dit ?
+N| s’étonna-t-elle.
+
+=== fr: edge, plain text with straight apostrophes and ordinary spaces
+lang: fr
+text:
+- J'arrive, dit-elle. N'attendez pas plus longtemps.
+"Il viendra", dit-elle. "J'en suis sûre."
+expect:
+S| - J'arrive,
+N| dit-elle.
+S| N'attendez pas plus longtemps.
+S| "Il viendra",
+N| dit-elle.
+S| "J'en suis sûre."
+
+=== fr: edge, quoted ship name and nickname inside narration
+lang: fr
+text:
+Sur le registre, la « Crécerelle » figurait deux fois comme « en retard », et sur le quai personne n’appelait le vieux phare autrement que « la Dent ».
+expect:
+N| Sur le registre, la « Crécerelle » figurait deux fois comme « en retard », et sur le quai personne n’appelait le vieux phare autrement que « la Dent ».
+
+=== fr: edge, demi-cadratin – in place of the tiret
+lang: fr
+text:
+– Bientôt, dit la femme avec un rire léger. Très bientôt.
+– Laissez-moi rentrer chez moi.
+expect:
+S| – Bientôt,
+N| dit la femme avec un rire léger.
+S| Très bientôt.
+S| – Laissez-moi rentrer chez moi.
+
+=== fr: edge, quoted thought is narration
+lang: fr
+text:
+« Il viendra, pensa Mara. Il vient toujours. »
+expect:
+N| « Il viendra, pensa Mara. Il vient toujours. »

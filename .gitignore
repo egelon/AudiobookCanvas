@@ -29,3 +29,10 @@ __pycache__/
 web-bundles/
 # Root-only: the BMAD-generated root AGENTS.md. Nested contract docs (DOX) must stay tracked.
 /AGENTS.md
+# Model files are hosted by the user, never committed (KittenTTS decoder exports etc.).
+*.onnx
+*.onnx.data
+# On-device LLM spike models are side-loaded, never committed (llamaspike/README.md).
+*.gguf
+# Built / pulled APKs are never committed.
+*.apk

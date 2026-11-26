@@ -1,0 +1,193 @@
+# English (en). Conventions covered: “ ” double quotes (US) with ‘ ’ nested; ‘ ’ single quotes (UK)
+# with “ ” nested; straight " and '; edge cases incl. the quotation dash (Joyce style).
+
+=== en: story, “ ” double quotes
+lang: en
+text:
+The rain had not let up since noon, and by the time Mara Voss reached the harbour office her coat was soaked through.
+“You’re late,” said Captain Ilya Brandt without looking up from the ledger.
+“The bridge was closed. I had to walk around by the mill.” She shook the water from her sleeves. “Is the Kestrel still sailing tonight?”
+“That depends on your brother.” He finally raised his eyes. “Tomas promised me the charts yesterday. I have seen neither the charts nor Tomas.”
+Mara felt her stomach tighten. Tomas had never missed a delivery in his life.
+“He’ll come,” she said, more firmly than she felt.
+“He had better.” Brandt closed the ledger with a snap. “I am not taking forty souls past the Needle Rocks on guesswork.”
+The door banged open and a boy of perhaps ten tumbled in, breathless, clutching a leather tube to his chest.
+“Miss Voss! Miss Voss, he said to give you this and to tell you not to wait for him!”
+“Who said, Pip? Where is my brother?”
+“At the old lighthouse. There were two men with him.” The boy swallowed. “He didn’t look like he wanted to be there, miss.”
+An hour later the lighthouse rose out of the dark like a broken tooth. Mara left the lantern shuttered and climbed the last of the path by feel.
+Voices drifted down from the gallery, low and unhurried.
+“You have been very patient with us, Mr. Voss,” a woman was saying. “I do hope you will not make me regret it.”
+“I gave you what you asked for,” Tomas answered. His voice was hoarse. “Let me go home, Madame Corvin.”
+“Soon,” the woman said, and laughed softly. “Very soon.”
+expect:
+N| The rain had not let up since noon, and by the time Mara Voss reached the harbour office her coat was soaked through.
+S| “You’re late,”
+N| said Captain Ilya Brandt without looking up from the ledger.
+S| “The bridge was closed. I had to walk around by the mill.”
+N| She shook the water from her sleeves.
+S| “Is the Kestrel still sailing tonight?”
+S| “That depends on your brother.”
+N| He finally raised his eyes.
+S| “Tomas promised me the charts yesterday. I have seen neither the charts nor Tomas.”
+N| Mara felt her stomach tighten. Tomas had never missed a delivery in his life.
+S| “He’ll come,”
+N| she said, more firmly than she felt.
+S| “He had better.”
+N| Brandt closed the ledger with a snap.
+S| “I am not taking forty souls past the Needle Rocks on guesswork.”
+N| The door banged open and a boy of perhaps ten tumbled in, breathless, clutching a leather tube to his chest.
+S| “Miss Voss! Miss Voss, he said to give you this and to tell you not to wait for him!”
+S| “Who said, Pip? Where is my brother?”
+S| “At the old lighthouse. There were two men with him.”
+N| The boy swallowed.
+S| “He didn’t look like he wanted to be there, miss.”
+N| An hour later the lighthouse rose out of the dark like a broken tooth. Mara left the lantern shuttered and climbed the last of the path by feel.
+N| Voices drifted down from the gallery, low and unhurried.
+S| “You have been very patient with us, Mr. Voss,”
+N| a woman was saying.
+S| “I do hope you will not make me regret it.”
+S| “I gave you what you asked for,”
+N| Tomas answered. His voice was hoarse.
+S| “Let me go home, Madame Corvin.”
+S| “Soon,”
+N| the woman said, and laughed softly.
+S| “Very soon.”
+
+=== en: short, ‘ ’ single quotes (UK)
+lang: en
+text:
+‘You’re late,’ said Captain Ilya Brandt without looking up from the ledger.
+‘The bridge was closed. I had to walk around by the mill.’ She shook the water from her sleeves. ‘Is the Kestrel still sailing tonight?’
+Mara felt her stomach tighten. Tomas had never missed a delivery in his life.
+‘Who said, Pip? Where is my brother?’
+‘At the old lighthouse. There were two men with him.’ The boy swallowed. ‘He didn’t look like he wanted to be there, miss.’
+‘Soon,’ the woman said, and laughed softly. ‘Very soon.’
+expect:
+S| ‘You’re late,’
+N| said Captain Ilya Brandt without looking up from the ledger.
+S| ‘The bridge was closed. I had to walk around by the mill.’
+N| She shook the water from her sleeves.
+S| ‘Is the Kestrel still sailing tonight?’
+N| Mara felt her stomach tighten. Tomas had never missed a delivery in his life.
+S| ‘Who said, Pip? Where is my brother?’
+S| ‘At the old lighthouse. There were two men with him.’
+N| The boy swallowed.
+S| ‘He didn’t look like he wanted to be there, miss.’
+S| ‘Soon,’
+N| the woman said, and laughed softly.
+S| ‘Very soon.’
+
+=== en: short, straight " quotes and ' apostrophes
+lang: en
+text:
+"You're late," said Captain Ilya Brandt without looking up from the ledger.
+"The bridge was closed. I had to walk around by the mill." She shook the water from her sleeves. "Is the Kestrel still sailing tonight?"
+Mara felt her stomach tighten. Tomas had never missed a delivery in his life.
+"Who said, Pip? Where is my brother?"
+"At the old lighthouse. There were two men with him." The boy swallowed. "He didn't look like he wanted to be there, miss."
+"Soon," the woman said, and laughed softly. "Very soon."
+expect:
+S| "You're late,"
+N| said Captain Ilya Brandt without looking up from the ledger.
+S| "The bridge was closed. I had to walk around by the mill."
+N| She shook the water from her sleeves.
+S| "Is the Kestrel still sailing tonight?"
+N| Mara felt her stomach tighten. Tomas had never missed a delivery in his life.
+S| "Who said, Pip? Where is my brother?"
+S| "At the old lighthouse. There were two men with him."
+N| The boy swallowed.
+S| "He didn't look like he wanted to be there, miss."
+S| "Soon,"
+N| the woman said, and laughed softly.
+S| "Very soon."
+
+=== en: edge, ‘ ’ nested inside “ ”
+lang: en
+text:
+“He said, ‘Don’t wait for me,’ and then he ran,” Pip told her.
+“Did he say ‘the lighthouse’ or ‘the light’?”
+expect:
+S| “He said, ‘Don’t wait for me,’ and then he ran,”
+N| Pip told her.
+S| “Did he say ‘the lighthouse’ or ‘the light’?”
+
+=== en: edge, “ ” nested inside ‘ ’ (UK)
+lang: en
+text:
+‘He said, “Don’t wait for me,” and then he ran,’ Pip told her.
+‘And you’re sure he said “Madame Corvin”?’
+expect:
+S| ‘He said, “Don’t wait for me,” and then he ran,’
+N| Pip told her.
+S| ‘And you’re sure he said “Madame Corvin”?’
+
+=== en: edge, quoted nickname and term inside narration
+lang: en
+text:
+Everyone on the quay called the old lighthouse “the Tooth”, and that winter the harbour ledger had twice listed the Kestrel as “overdue”.
+expect:
+N| Everyone on the quay called the old lighthouse “the Tooth”, and that winter the harbour ledger had twice listed the Kestrel as “overdue”.
+
+=== en: edge, apostrophes and elisions next to ‘ ’ dialogue
+lang: en
+text:
+‘’Tis the sailors’ own fault,’ said Pip. ‘They’re sayin’ she won’t sail, an’ nobody’ll tell ’em otherwise.’
+The boys’ voices carried across the water. ‘That’s Brandt’s boat,’ one of them said.
+expect:
+S| ‘’Tis the sailors’ own fault,’
+N| said Pip.
+S| ‘They’re sayin’ she won’t sail, an’ nobody’ll tell ’em otherwise.’
+N| The boys’ voices carried across the water.
+S| ‘That’s Brandt’s boat,’
+N| one of them said.
+
+=== en: edge, one speech over two paragraphs (opening mark repeated, no closing mark on the first)
+lang: en
+text:
+“The Needle Rocks have taken eleven ships since I was a boy,” said Brandt. “I knew men on four of them.
+“So you will forgive me, Miss Voss, if I do not sail on a promise.”
+expect:
+S| “The Needle Rocks have taken eleven ships since I was a boy,”
+N| said Brandt.
+S| “I knew men on four of them.
+S| “So you will forgive me, Miss Voss, if I do not sail on a promise.”
+
+=== en: edge, tag first
+lang: en
+text:
+Brandt looked up at last and said, “Where is your brother?”
+She answered without thinking: “On his way.”
+expect:
+N| Brandt looked up at last and said,
+S| “Where is your brother?”
+N| She answered without thinking:
+S| “On his way.”
+
+=== en: edge, question and exclamation followed by a lower-case tag
+lang: en
+text:
+“Where is he?” she demanded.
+“Run!” cried Pip, and he was gone before she could stop him.
+expect:
+S| “Where is he?”
+N| she demanded.
+S| “Run!”
+N| cried Pip, and he was gone before she could stop him.
+
+=== en: edge, quoted thought is narration
+lang: en
+text:
+“He will come,” Mara thought. “He always comes.”
+expect:
+N| “He will come,” Mara thought. “He always comes.”
+
+=== en: edge, quotation dash (Joyce style), tag not delimited
+lang: en
+text:
+― You’re late, said Captain Brandt without looking up from the ledger.
+― The bridge was closed.
+expect:
+S| ― You’re late,
+N| said Captain Brandt without looking up from the ledger.
+S| ― The bridge was closed.

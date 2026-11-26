@@ -67,7 +67,8 @@ import java.util.concurrent.Executors;
 // (span-anchored, FK -> audiobookProject), textBlock drops background_track_*, and the
 // legacy MusicTrack entity is gone. Pre-release: NO migration by design — the
 // destructive fallback wipes dev installs (see data/CLAUDE.md).
-}, version = 13, exportSchema = true)
+// v14: characterLine gains nullable mood + performance (Kitten TTS markup). Again NO migration.
+}, version = 14, exportSchema = true)
 
 @TypeConverters({Converters.class})
 

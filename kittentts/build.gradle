@@ -1,0 +1,40 @@
+// KittenTTS 2 voice engine (release library): llama.cpp/GGML speech language model + ONNX
+// waveform decoder, both run natively in libkittenjni.so. The decoder runs on the ONNX Runtime
+// that sherpa-onnx already ships in the APK (dlopen'd at runtime; no ORT dependency here) and
+// there is NO PyTorch. arm64 only, built for ARMv8.6 dotprod+i8mm: callers must pass
+// KittenSupport.isDeviceSupported() before anything loads the native library.
+// See kittentts/README.md.
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'com.nimbusbg.kittentts'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        minSdk 29
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                // Self-contained .so: nothing else in the APK ships libc++_shared.so.
+                // 16 KB page-size compatible ELF (Android 15+ devices / Play requirement): NDK r27 links with
+                // max-page-size=16384 when this is on (r28+ does it by default).
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}

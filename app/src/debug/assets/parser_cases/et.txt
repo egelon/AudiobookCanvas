@@ -1,0 +1,149 @@
+# Estonian (et). Conventions covered: „ “ quotes (comma inside the closing mark; the comma-outside
+# variant as an edge) with « » nested; straight " "; „ ” substitution; dash-introduced dialogue
+# (unconfirmed convention, comma + dash around the tag).
+
+=== et: story, „ “ quotes
+lang: et
+text:
+Vihm polnud keskpäevast saadik järele andnud ja selleks ajaks, kui Mara Voss sadamakontorisse jõudis, oli tema mantel läbimärg.
+„Te jäite hiljaks,“ ütles kapten Ilja Brandt arveraamatult pilku tõstmata.
+„Sild oli suletud. Pidin veski kaudu ringi minema.“ Ta raputas varrukatelt vett. „Kas Tuuletallaja läheb täna õhtul ikka veel teele?“
+„See sõltub teie vennast.“ Lõpuks tõstis ta silmad. „Tomas lubas mulle kaardid eile tuua. Ma pole näinud ei kaarte ega Tomast.“
+Mara tundis, kuidas tal kõhus külmaks tõmbus. Tomas polnud elu sees ühtki saadetist toomata jätnud.
+„Ta tuleb,“ ütles Mara kindlamalt, kui ta end tundis.
+„Parem oleks.“ Brandt lõi raamatu plaksuga kinni. „Ma ei vii nelikümmend hinge huupi Nõelakaljudest mööda.“
+Uks paiskus lahti ja sisse komberdas umbes kümneaastane poiss, hingetu, nahast toru vastu rinda surutud.
+„Preili Voss! Preili Voss, ta käskis selle teile anda ja öelda, et te teda ei ootaks!“
+„Kes käskis, Pip? Kus mu vend on?“
+„Vana tuletorni juures. Temaga oli kaks meest.“ Poiss neelatas. „Ta ei näinud välja, nagu tahaks ta seal olla, preili.“
+Tund aega hiljem kerkis tuletorn pimedusest nagu murdunud hammas. Mara jättis laterna kinni kaetuks ja ronis raja viimase lõigu üles käsikaudu.
+Rõdult kandus alla hääli, vaikseid ja kiirustamatuid.
+„Te olete meiega väga kannatlik olnud, härra Voss,“ rääkis üks naine. „Ma väga loodan, et te ei pane mind seda kahetsema.“
+„Ma andsin teile, mida te küsisite,“ vastas Tomas. Tema hääl oli kähe. „Laske mul koju minna, madame Corvin.“
+„Varsti,“ ütles naine ja naeris tasa. „Õige varsti.“
+expect:
+N| Vihm polnud keskpäevast saadik järele andnud ja selleks ajaks, kui Mara Voss sadamakontorisse jõudis, oli tema mantel läbimärg.
+S| „Te jäite hiljaks,“
+N| ütles kapten Ilja Brandt arveraamatult pilku tõstmata.
+S| „Sild oli suletud. Pidin veski kaudu ringi minema.“
+N| Ta raputas varrukatelt vett.
+S| „Kas Tuuletallaja läheb täna õhtul ikka veel teele?“
+S| „See sõltub teie vennast.“
+N| Lõpuks tõstis ta silmad.
+S| „Tomas lubas mulle kaardid eile tuua. Ma pole näinud ei kaarte ega Tomast.“
+N| Mara tundis, kuidas tal kõhus külmaks tõmbus. Tomas polnud elu sees ühtki saadetist toomata jätnud.
+S| „Ta tuleb,“
+N| ütles Mara kindlamalt, kui ta end tundis.
+S| „Parem oleks.“
+N| Brandt lõi raamatu plaksuga kinni.
+S| „Ma ei vii nelikümmend hinge huupi Nõelakaljudest mööda.“
+N| Uks paiskus lahti ja sisse komberdas umbes kümneaastane poiss, hingetu, nahast toru vastu rinda surutud.
+S| „Preili Voss! Preili Voss, ta käskis selle teile anda ja öelda, et te teda ei ootaks!“
+S| „Kes käskis, Pip? Kus mu vend on?“
+S| „Vana tuletorni juures. Temaga oli kaks meest.“
+N| Poiss neelatas.
+S| „Ta ei näinud välja, nagu tahaks ta seal olla, preili.“
+N| Tund aega hiljem kerkis tuletorn pimedusest nagu murdunud hammas. Mara jättis laterna kinni kaetuks ja ronis raja viimase lõigu üles käsikaudu.
+N| Rõdult kandus alla hääli, vaikseid ja kiirustamatuid.
+S| „Te olete meiega väga kannatlik olnud, härra Voss,“
+N| rääkis üks naine.
+S| „Ma väga loodan, et te ei pane mind seda kahetsema.“
+S| „Ma andsin teile, mida te küsisite,“
+N| vastas Tomas. Tema hääl oli kähe.
+S| „Laske mul koju minna, madame Corvin.“
+S| „Varsti,“
+N| ütles naine ja naeris tasa.
+S| „Õige varsti.“
+
+=== et: short, dash-introduced dialogue (unconfirmed convention)
+lang: et
+text:
+– Te jäite hiljaks, – ütles kapten Ilja Brandt arveraamatult pilku tõstmata.
+– Sild oli suletud. Pidin veski kaudu ringi minema. – Ta raputas varrukatelt vett. – Kas Tuuletallaja läheb täna õhtul ikka veel teele?
+Mara tundis, kuidas tal kõhus külmaks tõmbus. Tomas polnud elu sees ühtki saadetist toomata jätnud.
+– Kes käskis, Pip? Kus mu vend on?
+– Varsti, – ütles naine ja naeris tasa. – Õige varsti.
+expect:
+S| – Te jäite hiljaks,
+N| – ütles kapten Ilja Brandt arveraamatult pilku tõstmata.
+S| – Sild oli suletud. Pidin veski kaudu ringi minema.
+N| – Ta raputas varrukatelt vett.
+S| – Kas Tuuletallaja läheb täna õhtul ikka veel teele?
+N| Mara tundis, kuidas tal kõhus külmaks tõmbus. Tomas polnud elu sees ühtki saadetist toomata jätnud.
+S| – Kes käskis, Pip? Kus mu vend on?
+S| – Varsti,
+N| – ütles naine ja naeris tasa.
+S| – Õige varsti.
+
+=== et: short, straight " quotes
+lang: et
+text:
+"Te jäite hiljaks," ütles kapten Ilja Brandt arveraamatult pilku tõstmata.
+"Sild oli suletud." Ta raputas varrukatelt vett. "Kas Tuuletallaja läheb täna õhtul ikka veel teele?"
+"Kes käskis, Pip? Kus mu vend on?"
+"Varsti," ütles naine ja naeris tasa. "Õige varsti."
+expect:
+S| "Te jäite hiljaks,"
+N| ütles kapten Ilja Brandt arveraamatult pilku tõstmata.
+S| "Sild oli suletud."
+N| Ta raputas varrukatelt vett.
+S| "Kas Tuuletallaja läheb täna õhtul ikka veel teele?"
+S| "Kes käskis, Pip? Kus mu vend on?"
+S| "Varsti,"
+N| ütles naine ja naeris tasa.
+S| "Õige varsti."
+
+=== et: edge, comma outside the closing mark; „ ” with U+201D closing
+lang: et
+text:
+„Ta tuleb“, ütles Mara kindlalt.
+„Ta tuleb,” ütles Mara, „ta on alati tulnud.”
+expect:
+S| „Ta tuleb“,
+N| ütles Mara kindlalt.
+S| „Ta tuleb,”
+N| ütles Mara,
+S| „ta on alati tulnud.”
+
+=== et: edge, tag inserted inside one sentence
+lang: et
+text:
+„Kui teda keskööks siin ei ole,“ ütles Brandt, „siis me välja ei sõida.“
+expect:
+S| „Kui teda keskööks siin ei ole,“
+N| ütles Brandt,
+S| „siis me välja ei sõida.“
+
+=== et: edge, tag first with colon
+lang: et
+text:
+Brandt tõstis lõpuks pilgu ja küsis: „Kus teie vend on?“
+expect:
+N| Brandt tõstis lõpuks pilgu ja küsis:
+S| „Kus teie vend on?“
+
+=== et: edge, question and exclamation followed by a lower-case tag
+lang: et
+text:
+„Kus ta on?“ küsis Mara.
+„Jookske!“ hüüdis Pip ja kadus pimedusse.
+expect:
+S| „Kus ta on?“
+N| küsis Mara.
+S| „Jookske!“
+N| hüüdis Pip ja kadus pimedusse.
+
+=== et: edge, « » quotation nested inside „ “ speech
+lang: et
+text:
+„Ta ütles ainult: «Ärge mind oodake!» ja pistis jooksu,“ rääkis Pip.
+expect:
+S| „Ta ütles ainult: «Ärge mind oodake!» ja pistis jooksu,“
+N| rääkis Pip.
+
+=== et: edge, quoted ship name and nickname inside narration
+lang: et
+text:
+Arveraamatus oli „Tuuletallaja“ kahel korral kirjas kui „hilinenud“ ja vana tuletorni ei kutsunud sadamas keegi teisiti kui „Hambaks“.
+expect:
+N| Arveraamatus oli „Tuuletallaja“ kahel korral kirjas kui „hilinenud“ ja vana tuletorni ei kutsunud sadamas keegi teisiti kui „Hambaks“.

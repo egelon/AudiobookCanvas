@@ -25,6 +25,9 @@ import android.widget.Toast;
 
 import com.google.android.material.chip.Chip;
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
+import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
+import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
@@ -224,6 +227,21 @@ public class TextPreparationFragment extends Fragment
             binding.etaText.setText(formatEta(eta));
         });
 
+        // 1b) What the analysis model is doing (free cloud / on-device): model loading, the chain
+        //     step, and live token progress, ticking once a second so a slow step visibly moves.
+        ModelActivity.get().observe(getViewLifecycleOwner(), this::renderModelActivity);
+        modelTicker = new Runnable()
+        {
+            @Override
+            public void run()
+            {
+                if (binding == null) { return; }
+                renderModelActivity(ModelActivity.get().getValue());
+                binding.getRoot().postDelayed(this, 1000);
+            }
+        };
+        binding.getRoot().postDelayed(modelTicker, 1000);
+
         // 2) Cast-so-far panel (chips).
         processTextFileViewModel.getActiveCharacters().observe(getViewLifecycleOwner(), this::renderCast);
 
@@ -263,6 +281,40 @@ public class TextPreparationFragment extends Fragment
     }
 
     /** Header count from persisted chunk states: NOT_REVIEWED/REVIEWED both mean "done". */
+    private Runnable modelTicker;
+
+    private void renderModelActivity(ModelActivity.State s)
+    {
+        if (binding == null) { return; }
+        String headline = ModelActivityText.headline(requireContext(), s);
+        boolean show = headline != null && LlmProviderPreferences.usesChain(requireContext());
+        binding.modelActivityText.setVisibility(show ? View.VISIBLE : View.GONE);
+        String detail = show ? ModelActivityText.detail(requireContext(), s) : null;
+        binding.modelActivityDetail.setVisibility(detail != null ? View.VISIBLE : View.GONE);
+        boolean busy = show && s.phase != ModelActivity.Phase.FAILED && s.phase != ModelActivity.Phase.MODEL_LOADED;
+        if (!show)
+        {
+            binding.modelActivityProgress.setVisibility(View.GONE);
+            return;
+        }
+        binding.modelActivityText.setText(headline);
+        if (detail != null) { binding.modelActivityDetail.setText(detail); }
+        float f = ModelActivityText.fraction(s);
+        boolean indeterminate = f < 0;
+        if (binding.modelActivityProgress.isIndeterminate() != indeterminate)
+        {
+            // Material indicators may not switch mode while shown.
+            binding.modelActivityProgress.setVisibility(View.INVISIBLE);
+            binding.modelActivityProgress.setIndeterminate(indeterminate);
+        }
+        if (!indeterminate)
+        {
+            binding.modelActivityProgress.setMax(1000);
+            binding.modelActivityProgress.setProgressCompat(Math.round(f * 1000), true);
+        }
+        binding.modelActivityProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+    }
+
     private void renderProgressFromBlocks()
     {
         if (binding == null || latestBlocks.isEmpty()) { return; }

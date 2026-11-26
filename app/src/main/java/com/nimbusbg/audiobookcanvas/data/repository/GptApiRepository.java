@@ -9,6 +9,11 @@ import androidx.annotation.NonNull;
 import androidx.preference.PreferenceManager;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.nimbusbg.audiobookcanvas.data.extraction.OpenRouterClient;
+import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.analysis.SemanticVocabulary;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
@@ -31,7 +36,11 @@ import java.util.List;
 
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.MediaType;
+import okhttp3.Protocol;
 import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
 import okhttp3.Response;
 
 public class GptApiRepository
@@ -298,6 +307,15 @@ public class GptApiRepository
     public void extractChunk(String previousChunk, String currentChunk, String rosterJson,
                              String carryStateJson, String tag, ApiResponseListener listener)
     {
+        enqueueCompletion(buildExtractChunkRequest(previousChunk, currentChunk, rosterJson, carryStateJson),
+                "tag: " + tag + " (extract)", listener);
+    }
+
+    // The exact extraction request (prompt + strict schema), with no network or key involved.
+    // Static so the debug-only LlmSpikeActivity can run the SAME request on an on-device model.
+    public static GptChatRequest buildExtractChunkRequest(String previousChunk, String currentChunk,
+                                                          String rosterJson, String carryStateJson)
+    {
         GptChatRequest requestBody = new GptChatRequest();
         requestBody.setModel("gpt-5.4");
         requestBody.setResponse_format(new GptResponseFormat(new ChunkExtractionResponseSchema().getSchema()));
@@ -339,7 +357,7 @@ public class GptApiRepository
                 "vocabulary listed at the end of these instructions - never invent a key outside that list.\n" +
                 "[ner_block] Produce line-by-line speaker attribution for the CURRENT chunk, exactly one entry per current-chunk line, " +
                 "in order. Each entry has 'line' (the input line copied verbatim), 'character', 'surface_form', 'canonical_name', " +
-                "'is_new_entity', 'confidence' (a number in [0,1]) and 'emotion'. Narration lines are spoken by 'Narrator'; dialogue lines are " +
+                "'is_new_entity', 'confidence' (a number in [0,1]), 'emotion', 'mood' and 'performance'. Narration lines are spoken by 'Narrator'; dialogue lines are " +
                 "spoken by some other character - map each speaker to the cast/roster and do NOT invent new speakers beyond the cast you " +
                 "returned. When a dialogue speaker cannot be determined, use 'Unknown' (never the Narrator). " +
                 "'emotion' is a voice-acting direction for how the line should be PERFORMED: for a DIALOGUE line, give a short phrase " +
@@ -348,6 +366,7 @@ public class GptApiRepository
                 "'playful teasing, light and quick', 'whispered urgency'). Derive it from the scene context and the surrounding narration, " +
                 "not just the line's own words. For NARRATION lines 'emotion' MUST be an empty string - the Narrator's delivery is never " +
                 "directed. Use an empty string too for dialogue that is genuinely neutral.\n" +
+                "'mood' is the single best match for the DIALOGUE line's delivery from: angry, contemplative, excited, joyful, mundane, nervous, sad, stern, surprised, tender; empty string for narration. 'performance' is the dialogue line copied EXACTLY (every word and punctuation mark unchanged) with optional voice-acting markup inserted: vocal events <sigh> <laugh> <gasp> <sob> <giggle> <scoff> <growl> <gulp> <um> <pause> placed where they would be heard, and (((word))) around at most one or two words that carry the stress. Use markup sparingly - only where a performer clearly would. Empty string for narration and when no markup fits.\n" +
                 "Allowed sound_cues keys: " + SemanticVocabulary.KEYS_CSV;
 
         List<GptChatMessage> messages = new ArrayList<>();
@@ -378,7 +397,7 @@ public class GptApiRepository
         // this prevents truncated JSON (finish_reason=length).
         requestBody.setMax_completion_tokens(32000);
 
-        enqueueCompletion(requestBody, "tag: " + tag + " (extract)", listener);
+        return requestBody;
     }
 
     // Per-scene translation (Phase 6, Amendment D): ONE gpt-5.4 call translates ONE scene's lines
@@ -469,8 +488,82 @@ public class GptApiRepository
     
     private void enqueueCompletion(GptChatRequest requestBody, String logLabel, ApiResponseListener listener)
     {
+        if (LlmProviderPreferences.usesChain(appContext))
+        {
+            enqueueCloudCompletion(requestBody, logLabel, listener);
+            return;
+        }
         Log.d("GptApiRepository", logLabel + "\nrequestBody:\n" + requestBody.toString());
         enqueueRequest(openaiCompletionsEndpoint, new Gson().toJson(requestBody), listener);
+    }
+
+    /**
+     * A free cloud model is selected (Settings &rarr; Book analysis): the SAME system prompt, user prompt and
+     * strict schema go to that provider through {@link CloudLlmRepository#completeJson}, and the reply is handed
+     * to the listener wrapped as an OpenAI chat-completions response ({@code choices[0].message.content}), so
+     * every caller (language detection, translation) parses it unchanged. The {@link Call} passed back is never
+     * executed; it only carries the request.
+     */
+    private void enqueueCloudCompletion(GptChatRequest requestBody, String logLabel, ApiResponseListener listener)
+    {
+        JsonObject r = new Gson().toJsonTree(requestBody).getAsJsonObject();
+        StringBuilder system = new StringBuilder(), user = new StringBuilder();
+        if (r.has("messages"))
+        {
+            for (JsonElement m : r.getAsJsonArray("messages"))
+            {
+                JsonObject mo = m.getAsJsonObject();
+                String content = mo.has("content") && !mo.get("content").isJsonNull() ? mo.get("content").getAsString() : "";
+                ("system".equals(mo.get("role").getAsString()) ? system : user).append(content);
+            }
+        }
+        JsonObject js = r.getAsJsonObject("response_format").getAsJsonObject("json_schema");
+        String name = js.has("name") ? js.get("name").getAsString() : "response";
+        JsonObject schema = js.getAsJsonObject("schema");
+        int maxTokens = r.has("max_completion_tokens") ? r.get("max_completion_tokens").getAsInt() : 8000;
+        // Shaped like the OpenAI request it replaces (POST + JSON body): callers may inspect
+        // call.request().body() (TextChunkingViewModel logs it), and a body-less GET made that NPE.
+        final Request placeholder = new Request.Builder().url(openaiCompletionsEndpoint)
+                .post(RequestBody.create(r.toString(), MediaType.get("application/json"))).build();
+        final Call call = OpenRouterClient.http().newCall(placeholder);
+        Log.d("GptApiRepository", logLabel + " -> " + LlmProviderPreferences.getProvider(appContext));
+        CloudLlmRepository.completeJson(appContext, name, system.toString(), user.toString(), schema, maxTokens,
+                new CloudLlmRepository.ContentListener()
+        {
+            @Override
+            public void onContent(String json)
+            {
+                JsonObject message = new JsonObject();
+                message.addProperty("role", "assistant");
+                message.addProperty("content", json);
+                JsonObject choice = new JsonObject();
+                choice.addProperty("index", 0);
+                choice.add("message", message);
+                choice.addProperty("finish_reason", "stop");
+                JsonArray choices = new JsonArray();
+                choices.add(choice);
+                JsonObject completion = new JsonObject();
+                completion.add("choices", choices);
+                Response response = new Response.Builder().request(placeholder).protocol(Protocol.HTTP_1_1)
+                        .code(200).message("OK")
+                        .body(ResponseBody.create(completion.toString(), MediaType.get("application/json")))
+                        .build();
+                try
+                {
+                    listener.OnResponse(call, response);
+                }
+                catch (IOException e)
+                {
+                    listener.OnError(call, e);
+                }
+            }
+
+            @Override
+            public void onError(String message)
+            {
+                listener.OnError(call, new IOException(message));
+            }
+        });
     }
 
     private void enqueueRequest(String endpoint, String jsonRequestBody, ApiResponseListener responseListener)

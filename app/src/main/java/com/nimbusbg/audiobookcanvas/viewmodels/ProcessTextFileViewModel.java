@@ -12,6 +12,8 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.Gson;
+import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
+import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
@@ -50,7 +52,10 @@ import androidx.core.content.ContextCompat;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
+import com.nimbusbg.audiobookcanvas.util.RunGeneration;
 import com.nimbusbg.audiobookcanvas.util.SpanResolver;
+import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
@@ -218,13 +223,23 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         sceneRepository = new SceneRepository(application);
         processingStateRepository = new ProcessingStateRepository(application);
         soundscapeResolutionRepository = new SoundscapeResolutionRepository(application);
-        // When synthesis runs through OpenAI (a BYO API key, HQ voices on), auto-assign a
-        // gender-appropriate OpenAI voice; otherwise fall back to a random on-device voice.
+        // Auto-assign a gender-appropriate voice from the ACTIVE engine's catalog (OpenAI,
+        // Supertonic or Kitten, round-robin so same-gender characters differ); the Android engine
+        // falls back to a random on-device voice.
         voiceNameProvider = (gender) ->
         {
-            if (VoicePreferences.getVoiceMode(application) == VoiceMode.OPENAI)
+            VoiceMode mode = VoicePreferences.getVoiceMode(application);
+            if (mode == VoiceMode.OPENAI)
             {
                 return VoicePreferences.openAiVoiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            if (mode == VoiceMode.LOCAL_NEURAL)
+            {
+                return SupertonicVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            if (mode == VoiceMode.KITTEN)
+            {
+                return KittenVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
             }
             return ttsRepository.getRandomVoiceName();
         };
@@ -450,8 +465,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
+            // The service stop is NOT issued here: with auto-generate audio ON the scene
+            // bakes outlive extraction, so resolveProjectSoundscape (the tail of the
+            // tiling callback, after the last enqueue) decides when to stop.
             sceneRepository.tileProjectToSourceLength(projectId, this::resolveProjectSoundscape);
-            stopProcessingService();
             return;
         }
 
@@ -503,6 +520,35 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         // The chunk's lines drive scene byte-offset mapping (0-based within the chunk).
         final List<String> lines = Arrays.asList(blockText.split("\n", -1));
 
+        // A free cloud model (Settings -> Book analysis): the multi-pass chain replaces the single
+        // gpt-5.4 call. It needs the roster WITH aliases, and returns the same production JSON, so
+        // parsing and persistence below are shared.
+        if (LlmProviderPreferences.usesChain(getApplication()))
+        {
+            databaseRepository.buildChainRoster(projectId, roster ->
+            {
+                if (stopped) { return; }
+                CloudLlmRepository.extractChunk(getApplication(), blockText, chainLanguage(), roster,
+                        buildCarryStateJson(), null, new CloudLlmRepository.ContentListener()
+                {
+                    @Override
+                    public void onContent(String json)
+                    {
+                        if (stopped) { return; }
+                        onExtractedContent(blocks, i, block, blockText, lines, tag, json);
+                    }
+
+                    @Override
+                    public void onError(String message)
+                    {
+                        if (stopped) { return; }   // a stopped run's cancelled step is not a failure to retry
+                        failChunk(blocks, i, "extract error: " + message);
+                    }
+                });
+            });
+            return;
+        }
+
         // Step 1: current cast roster ("name | gender | age", Narrator excluded) — the
         // roster the unified extractor reconciles against.
         databaseRepository.buildCastUpdateRoster(projectId, new RosterListener()
@@ -531,25 +577,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                             failChunk(blocks, i, "extract: empty/truncated response");
                             return;
                         }
-
-                        ChunkExtractionParser.Parsed parsed =
-                                ChunkExtractionParser.parse(content, block.getStartOffset(), lines);
-
-                        // NER is the essential section: without it the chunk has no
-                        // attributed lines, so treat a missing/unparseable ner_block as a
-                        // chunk failure (retryable).
-                        if (parsed.getNerContent() == null)
-                        {
-                            failChunk(blocks, i,
-                                    "extract: missing/unparseable ner_block " + parsed.getFailedSections());
-                            return;
-                        }
-
-                        // book_profile is folded into the genre mirror ONLY when the chunk
-                        // succeeds (in persistExtraction's onInsert), not here — otherwise a
-                        // retried chunk (NER failed once) would fold on every attempt and,
-                        // because the prompt EXTENDs the running reasoning, compound it.
-                        persistExtraction(blocks, i, block, blockText, parsed, tag);
+                        onExtractedContent(blocks, i, block, blockText, lines, tag, content);
                     }
 
                     @Override
@@ -560,6 +588,45 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                 });
             }
         });
+    }
+
+    /** One chunk's production JSON (gpt-5.4's single call or the cloud chain): parse, then persist. */
+    private void onExtractedContent(final List<TextBlock> blocks, final int i, final TextBlock block,
+                                    final String blockText, final List<String> lines, final String tag,
+                                    final String content)
+    {
+        ChunkExtractionParser.Parsed parsed =
+                ChunkExtractionParser.parse(content, block.getStartOffset(), lines);
+
+        // NER is the essential section: without it the chunk has no
+        // attributed lines, so treat a missing/unparseable ner_block as a
+        // chunk failure (retryable).
+        if (parsed.getNerContent() == null)
+        {
+            failChunk(blocks, i,
+                    "extract: missing/unparseable ner_block " + parsed.getFailedSections());
+            return;
+        }
+
+        // book_profile is folded into the genre mirror ONLY when the chunk
+        // succeeds (in persistExtraction's onInsert), not here — otherwise a
+        // retried chunk (NER failed once) would fold on every attempt and,
+        // because the prompt EXTENDs the running reasoning, compound it.
+        persistExtraction(blocks, i, block, blockText, parsed, tag);
+    }
+
+    /** The book's language as a hint for the chain's speech/narration splitter (null when not known yet). */
+    private String chainLanguage()
+    {
+        try
+        {
+            return currentProjectWithTextBlocks.getValue() != null
+                    ? currentProjectWithTextBlocks.getValue().audiobookData.getLanguage() : null;
+        }
+        catch (RuntimeException e)
+        {
+            return null;
+        }
     }
 
     /**
@@ -806,6 +873,32 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         // With everything tiled and (asynchronously) resolved, sweep the whole book
         // for scenes still missing a page — catches any that raced mid-run enqueues.
         autoEnqueueSceneAudio();
+        if (stopped)
+        {
+            return; // the stop path already stopped the service
+        }
+        // enqueueReadyScenes is synchronous, so every scene is already counted by the
+        // orchestrator here — only now is it safe to ask "tell me when idle".
+        if (GenerationPreferences.isAutoGenerateAudio(getApplication()))
+        {
+            // Keep the service/wake lock alive until queued audio finishes. The runnable
+            // captures only the Application, never this ViewModel (which may be cleared
+            // overnight), and onCleared leaves the service alone while it is pending.
+            final Application app = getApplication();
+            deferredStopPending = true;
+            final int generation = RunGeneration.current();
+            SceneAudioOrchestrator.getInstance(app).runWhenIdle(() -> {
+                // A newer run (any project) owns the service now — don't kill its wake lock.
+                if (RunGeneration.isCurrent(generation))
+                {
+                    stopProcessingService(app);
+                }
+            });
+        }
+        else
+        {
+            stopProcessingService();
+        }
     }
 
     /**
@@ -968,6 +1061,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
         Log.d("ProcessTextFileViewModel", "stopRequests");
         gptApiRepository.stopQueuedRequests();
+        CloudLlmRepository.cancelRunning();   // an on-device step in flight stops too
         stopProcessingService();
 
         // Revert any in-flight block so the UI controls (Continue/Retry) settle correctly.
@@ -1001,9 +1095,14 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // Foreground processing service (keeps the run alive with the screen off)
     // ----------------------------------------------------------------------------------------
 
+    /** True once an idle-triggered service stop is registered; onCleared must not pre-empt it. */
+    private volatile boolean deferredStopPending;
+
     /** Start (or no-op if already running) the foreground service + wake lock for the run. */
     private void startProcessingService()
     {
+        deferredStopPending = false;
+        RunGeneration.next(); // invalidates any earlier run's deferred stop
         try
         {
             // Let the notification's Stop action reach this driver.
@@ -1042,9 +1141,15 @@ public class ProcessTextFileViewModel extends AndroidViewModel
      */
     private void stopProcessingService()
     {
+        stopProcessingService(getApplication());
+    }
+
+    /** Static so an idle callback can run it after this ViewModel has been cleared. */
+    private static void stopProcessingService(Application app)
+    {
         try
         {
-            getApplication().stopService(new Intent(getApplication(), ProcessingService.class));
+            app.stopService(new Intent(app, ProcessingService.class));
         }
         catch (Exception e)
         {
@@ -1062,7 +1167,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         stopped = true;
         gptApiRepository.stopQueuedRequests();
         backoffExecutor.shutdownNow();
-        stopProcessingService();
+        if (!deferredStopPending)
+        {
+            stopProcessingService();
+        }
         ProcessingController.clearStopHandler(stopHandler);
     }
 }

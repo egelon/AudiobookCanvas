@@ -24,7 +24,11 @@ package com.nimbusbg.audiobookcanvas.data.network;
  *   <li>{@code ner_block} — the per-line dialogue/narration attribution the audio
  *       pipeline consumes ({@code CharacterLinesResponseSchema}'s {@code characterLines}
  *       item shape plus a per-line {@code emotion}: a short performance direction for
- *       dialogue lines, fed to the TTS {@code instructions} field; empty for narration).</li>
+ *       dialogue lines, fed to the TTS {@code instructions} field; empty for narration;
+ *       a closed-vocabulary {@code mood} - one of ten moods or {@code ""} for narration - and a
+ *       {@code performance} string: the line copied verbatim with optional voice-acting markup
+ *       (vocal-event tags, {@code (((stressed)))} words) consumed by the Kitten engine and
+ *       sanitised by {@code PerformanceTags}).</li>
  * </ul>
  *
  * <p>{@code strict:true}; every object sets {@code additionalProperties:false} and
@@ -270,6 +274,25 @@ public class ChunkExtractionResponseSchema
                 "            },\n" +
                 "            \"emotion\": {\n" +
                 "              \"type\": \"string\"\n" +
+                "            },\n" +
+                "            \"mood\": {\n" +
+                "              \"type\": \"string\",\n" +
+                "              \"enum\": [\n" +
+                "                \"angry\",\n" +
+                "                \"contemplative\",\n" +
+                "                \"excited\",\n" +
+                "                \"joyful\",\n" +
+                "                \"mundane\",\n" +
+                "                \"nervous\",\n" +
+                "                \"sad\",\n" +
+                "                \"stern\",\n" +
+                "                \"surprised\",\n" +
+                "                \"tender\",\n" +
+                "                \"\"\n" +
+                "              ]\n" +
+                "            },\n" +
+                "            \"performance\": {\n" +
+                "              \"type\": \"string\"\n" +
                 "            }\n" +
                 "          },\n" +
                 "          \"required\": [\n" +
@@ -279,7 +302,9 @@ public class ChunkExtractionResponseSchema
                 "            \"canonical_name\",\n" +
                 "            \"is_new_entity\",\n" +
                 "            \"confidence\",\n" +
-                "            \"emotion\"\n" +
+                "            \"emotion\",\n" +
+                "            \"mood\",\n" +
+                "            \"performance\"\n" +
                 "          ],\n" +
                 "          \"additionalProperties\": false\n" +
                 "        }\n" +

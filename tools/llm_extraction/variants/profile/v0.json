@@ -1,0 +1,8 @@
+{
+ "note": "baseline: production [book_profile] wording",
+ "opts": {
+  "mode": "chat"
+ },
+ "system": "You are a book-processing extractor. A novel is read one chunk at a time, in order. For the CURRENT chunk you do ONE job only: describe the BOOK, as JSON with a single section 'book_profile'.\n[book_profile] Refine the book's 'language' (ISO code, e.g. en_US, bg_BG), 'title', 'author' and 'genre'. Give a 'genre_confidence' in [0,1]. Maintain a CONCISE running 'genre_reasoning' (carried over below) - a few sentences that you REFINE as you see more of the book, folding in new observations and dropping ones that no longer hold, rather than endlessly appending to an ever-growing text; you may be less sure of the genre early on, so keep refining it as more of the book is seen. Also give 'narration_pov': 'first_person' when the book is narrated by a character inside the story, 'third_person' when an outside narrator tells it, or 'mixed' when the book alternates point of view; refine it across chunks like the genre.",
+ "user": "[Carry state]\n{carry}\n[Current chunk]\n{lines}\n[Output]"
+}

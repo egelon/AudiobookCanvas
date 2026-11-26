@@ -1,0 +1,144 @@
+# Latvian (lv). Conventions covered: dash — spaced (comma or ? ! before the tag dash; speech after a
+# colon on the same line), – variant; quotes „ ” and straight " " (comma inside the closing mark),
+# « » nested.
+
+=== lv: story, — dash
+lang: lv
+text:
+Lietus nebija mitējies kopš pusdienlaika, un, kad Mara Vosa sasniedza ostas kantori, viņas mētelis bija izmircis cauri.
+— Jūs kavējat, — sacīja kapteinis Iļja Brants, nepaceldams acis no grāmatas.
+— Tilts bija slēgts. Man nācās iet apkārt gar dzirnavām. — Viņa nopurināja ūdeni no piedurknēm. — Vai «Lauku piekūns» šovakar vēl izbrauc?
+— Tas atkarīgs no jūsu brāļa. — Viņš beidzot pacēla acis. — Tomass man vakar apsolīja kartes. Neesmu redzējis ne kartes, ne Tomasu.
+Mara juta, kā sažņaudzas kuņģis. Tomass nekad mūžā nebija nokavējis nevienu piegādi.
+— Viņš atnāks, — viņa teica stingrāk, nekā jutās.
+— Labāk lai atnāk. — Brants ar blīkšķi aizcirta grāmatu. — Es nevedīšu četrdesmit dvēseles gar Adatu klintīm uz labu laimi.
+Durvis atsprāga vaļā, un iekšā aizelsies iegāzās kādus desmit gadus vecs zēns, piespiedis pie krūtīm ādas futrāli.
+— Vosas jaunkundz! Vosas jaunkundz, viņš lika jums atdot šo un pateikt, lai jūs viņu negaidāt!
+— Kas lika, Pip? Kur ir mans brālis?
+— Pie vecās bākas. Kopā ar viņu bija divi vīrieši. — Zēns norija siekalas. — Neizskatījās, ka viņš gribētu tur atrasties, jaunkundz.
+Pēc stundas bāka iznira no tumsas kā nolūzis zobs. Mara atstāja lukturi aizsegtu un pēdējo takas posmu uzkāpa taustoties.
+No galerijas lejup plūda balsis, klusas un nesteidzīgas.
+— Jūs esat bijis ļoti pacietīgs pret mums, Vosa kungs, — runāja kāda sieviete. — Es ļoti ceru, ka jūs neliksiet man to nožēlot.
+— Es jums iedevu to, ko prasījāt, — atbildēja Tomass. Viņa balss bija aizsmakusi. — Laidiet mani mājās, Korvēnas kundze.
+— Drīz, — sieviete sacīja un klusi iesmējās. — Pavisam drīz.
+expect:
+N| Lietus nebija mitējies kopš pusdienlaika, un, kad Mara Vosa sasniedza ostas kantori, viņas mētelis bija izmircis cauri.
+S| — Jūs kavējat,
+N| — sacīja kapteinis Iļja Brants, nepaceldams acis no grāmatas.
+S| — Tilts bija slēgts. Man nācās iet apkārt gar dzirnavām.
+N| — Viņa nopurināja ūdeni no piedurknēm.
+S| — Vai «Lauku piekūns» šovakar vēl izbrauc?
+S| — Tas atkarīgs no jūsu brāļa.
+N| — Viņš beidzot pacēla acis.
+S| — Tomass man vakar apsolīja kartes. Neesmu redzējis ne kartes, ne Tomasu.
+N| Mara juta, kā sažņaudzas kuņģis. Tomass nekad mūžā nebija nokavējis nevienu piegādi.
+S| — Viņš atnāks,
+N| — viņa teica stingrāk, nekā jutās.
+S| — Labāk lai atnāk.
+N| — Brants ar blīkšķi aizcirta grāmatu.
+S| — Es nevedīšu četrdesmit dvēseles gar Adatu klintīm uz labu laimi.
+N| Durvis atsprāga vaļā, un iekšā aizelsies iegāzās kādus desmit gadus vecs zēns, piespiedis pie krūtīm ādas futrāli.
+S| — Vosas jaunkundz! Vosas jaunkundz, viņš lika jums atdot šo un pateikt, lai jūs viņu negaidāt!
+S| — Kas lika, Pip? Kur ir mans brālis?
+S| — Pie vecās bākas. Kopā ar viņu bija divi vīrieši.
+N| — Zēns norija siekalas.
+S| — Neizskatījās, ka viņš gribētu tur atrasties, jaunkundz.
+N| Pēc stundas bāka iznira no tumsas kā nolūzis zobs. Mara atstāja lukturi aizsegtu un pēdējo takas posmu uzkāpa taustoties.
+N| No galerijas lejup plūda balsis, klusas un nesteidzīgas.
+S| — Jūs esat bijis ļoti pacietīgs pret mums, Vosa kungs,
+N| — runāja kāda sieviete.
+S| — Es ļoti ceru, ka jūs neliksiet man to nožēlot.
+S| — Es jums iedevu to, ko prasījāt,
+N| — atbildēja Tomass. Viņa balss bija aizsmakusi.
+S| — Laidiet mani mājās, Korvēnas kundze.
+S| — Drīz,
+N| — sieviete sacīja un klusi iesmējās.
+S| — Pavisam drīz.
+
+=== lv: short, „ ” quotes
+lang: lv
+text:
+„Jūs kavējat,” sacīja kapteinis Iļja Brants, nepaceldams acis no grāmatas.
+„Tilts bija slēgts. Man nācās iet apkārt gar dzirnavām.” Viņa nopurināja ūdeni no piedurknēm. „Vai «Lauku piekūns» šovakar vēl izbrauc?”
+Mara juta, kā sažņaudzas kuņģis. Tomass nekad mūžā nebija nokavējis nevienu piegādi.
+„Kas lika, Pip? Kur ir mans brālis?”
+„Drīz,” sieviete sacīja un klusi iesmējās. „Pavisam drīz.”
+expect:
+S| „Jūs kavējat,”
+N| sacīja kapteinis Iļja Brants, nepaceldams acis no grāmatas.
+S| „Tilts bija slēgts. Man nācās iet apkārt gar dzirnavām.”
+N| Viņa nopurināja ūdeni no piedurknēm.
+S| „Vai «Lauku piekūns» šovakar vēl izbrauc?”
+N| Mara juta, kā sažņaudzas kuņģis. Tomass nekad mūžā nebija nokavējis nevienu piegādi.
+S| „Kas lika, Pip? Kur ir mans brālis?”
+S| „Drīz,”
+N| sieviete sacīja un klusi iesmējās.
+S| „Pavisam drīz.”
+
+=== lv: short, straight " quotes
+lang: lv
+text:
+"Jūs kavējat," sacīja kapteinis Iļja Brants, nepaceldams acis no grāmatas.
+"Tilts bija slēgts." Viņa nopurināja ūdeni no piedurknēm. "Vai kuģis šovakar vēl izbrauc?"
+"Kur ir mans brālis?" Mara jautāja zēnam. "Runā taču!"
+"Drīz," sieviete sacīja un klusi iesmējās. "Pavisam drīz."
+expect:
+S| "Jūs kavējat,"
+N| sacīja kapteinis Iļja Brants, nepaceldams acis no grāmatas.
+S| "Tilts bija slēgts."
+N| Viņa nopurināja ūdeni no piedurknēm.
+S| "Vai kuģis šovakar vēl izbrauc?"
+S| "Kur ir mans brālis?"
+N| Mara jautāja zēnam.
+S| "Runā taču!"
+S| "Drīz,"
+N| sieviete sacīja un klusi iesmējās.
+S| "Pavisam drīz."
+
+=== lv: edge, – en dash variant
+lang: lv
+text:
+– Jūs kavējat, – sacīja kapteinis Brants.
+– Tilts bija slēgts.
+expect:
+S| – Jūs kavējat,
+N| – sacīja kapteinis Brants.
+S| – Tilts bija slēgts.
+
+=== lv: edge, tag inside one sentence
+lang: lv
+text:
+— Ja viņš līdz pusnaktij neatnāks, — sprieda Brants, — mēs neizbrauksim.
+expect:
+S| — Ja viņš līdz pusnaktij neatnāks,
+N| — sprieda Brants,
+S| — mēs neizbrauksim.
+
+=== lv: edge, tag first with colon, speech on the same line
+lang: lv
+text:
+Brants beidzot pacēla acis un jautāja: — Kur ir jūsu brālis?
+Mara atbildēja bez vilcināšanās: "Viņš jau ir ceļā."
+expect:
+N| Brants beidzot pacēla acis un jautāja:
+S| — Kur ir jūsu brālis?
+N| Mara atbildēja bez vilcināšanās:
+S| "Viņš jau ir ceļā."
+
+=== lv: edge, question and exclamation followed by a tag
+lang: lv
+text:
+— Kur viņš ir? — jautāja Mara.
+— Bēdziet! — iesaucās Pips un pazuda tumsā.
+expect:
+S| — Kur viņš ir?
+N| — jautāja Mara.
+S| — Bēdziet!
+N| — iesaucās Pips un pazuda tumsā.
+
+=== lv: edge, quoted ship name and nickname inside narration
+lang: lv
+text:
+Grāmatā „Lauku piekūns” divreiz bija ierakstīts kā „nokavējies”, un veco bāku piestātnē neviens nesauca citādi kā par „Zobu”.
+expect:
+N| Grāmatā „Lauku piekūns” divreiz bija ierakstīts kā „nokavējies”, un veco bāku piestātnē neviens nesauca citādi kā par „Zobu”.

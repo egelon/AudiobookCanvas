@@ -11,6 +11,8 @@ The project's durable written knowledge: the authoritative architecture referenc
 - `architecture/` — the **authoritative, source-grounded** per-layer deep dives (file/line refs, Mermaid diagrams, gotchas). `index.md` is the map; the root CLAUDE.md `## Architecture` summary is orientation only and defers here.
 - `soundscape-implementation/` — soundscape design + `AMBIENCE_MANIFEST.md` format notes.
 - `superpowers/plans/` — dated planning docs, named `YYYY-MM-DD-<slug>.md`.
+- `superpowers/specs/` — dated design docs (intent, goals/non-goals, approaches, decisions), named `YYYY-MM-DD-<slug>-design.md`; the input to a matching plan.
+- `research/` — dated, source-cited research reports (e.g. model/library evaluations), named `YYYY-MM-DD-<slug>.md`; historical once dated, like plans.
 - A stale `doc/architecture/` (singular) also exists at the repo root; `docs/architecture/` (plural) is the live one.
 
 ## Local Contracts

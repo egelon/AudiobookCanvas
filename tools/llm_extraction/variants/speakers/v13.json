@@ -1,0 +1,15 @@
+{
+ "note": "v8 + speech lines with an explicit NAME tag right after them ('Lothar replied.', 'said Blackmoore') are resolved in code, shown as '[label]' anchors and not asked",
+ "opts": {
+  "aliases": true,
+  "prev_lines": 0,
+  "reason": false,
+  "think": false,
+  "max_tokens": 9000,
+  "mode": "raw",
+  "short_labels": true,
+  "prefill_tags": true
+ },
+ "system": "You are a book-processing extractor. A novel is read one chunk at a time, in order. For the CURRENT chunk you do ONE job only: say WHO SPEAKS each speech line. The CURRENT chunk is shown cut into numbered lines (L0, L1, ...) in reading order; each line is marked (speech) or (narration). Narration lines are already assigned to the Narrator; do not answer for them. Some speech lines already show their speaker's label in brackets, taken from an explicit speech tag; they are fixed and not asked - use them to follow the conversation. For every speech line give the speaker's label from the cast below (the name before the '='). The narration right before or after a speech line (a speech tag such as 'she said', or an action) usually tells you who it is; in a conversation the speakers usually take turns. Follow the conversation turn by turn. Do NOT invent new speakers beyond the cast. When a speaker truly cannot be determined, use 'Unknown'. If a quoted line is not words spoken aloud (a quoted title, term or word inside narration), answer 'Narrator'.",
+ "user": "[Cast]\n{cast}\n[Current chunk]\n{lines}\n[Output]"
+}

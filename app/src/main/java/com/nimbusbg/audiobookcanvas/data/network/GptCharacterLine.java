@@ -12,6 +12,10 @@ public class GptCharacterLine
     // Short performance direction for dialogue lines (emotion/pacing/tone), fed to the
     // TTS 'instructions' field; empty for narration/neutral lines. Null on legacy responses.
     String emotion;
+    // Closed-vocabulary delivery mood (PerformanceTags.MOODS) or "" for narration; null on legacy responses.
+    String mood;
+    // The line verbatim with optional voice-acting markup, or "" for narration; null on legacy responses.
+    String performance;
 
     public String getReasoning()
     {
@@ -91,6 +95,26 @@ public class GptCharacterLine
     public void setEmotion(String emotion)
     {
         this.emotion = emotion;
+    }
+
+    public String getMood()
+    {
+        return mood;
+    }
+
+    public void setMood(String mood)
+    {
+        this.mood = mood;
+    }
+
+    public String getPerformance()
+    {
+        return performance;
+    }
+
+    public void setPerformance(String performance)
+    {
+        this.performance = performance;
     }
 
     public GptCharacterLine(String line, String character)

@@ -15,4 +15,14 @@ public interface TtsUtteranceListener
     {
         OnUtteranceError(s);
     }
+
+    /**
+     * Optional progress between {@link #OnUtteranceStart} and the terminal callback, for
+     * engines that speak one utterance in several slow pieces (Kitten: once per finished
+     * piece, {@code piecesDone} of {@code piecesTotal}). Carries no result and may fire zero
+     * or more times. Default: ignored.
+     */
+    default void OnUtteranceProgress(String s, int piecesDone, int piecesTotal)
+    {
+    }
 }

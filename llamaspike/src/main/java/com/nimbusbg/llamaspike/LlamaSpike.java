@@ -1,0 +1,181 @@
+package com.nimbusbg.llamaspike;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * DEBUG-ONLY: one GGUF chat model loaded through upstream llama.cpp (CPU). See
+ * {@code llamaspike/README.md}.
+ *
+ * <p>NOT thread-safe: confine an instance to one thread ({@link #cancel()} is the exception).
+ * The native library is built for ARMv8.6 dotprod + i8mm, so callers must pass the same CPU
+ * gate as KittenTTS ({@code KittenSupport.isDeviceSupported}) BEFORE the first {@link #load}.</p>
+ */
+public final class LlamaSpike implements AutoCloseable
+{
+    /** Called on the generating thread; return false to stop early. */
+    public interface Progress
+    {
+        /** {@code piece} is the newest token's UTF-8 bytes (may split a character); null while the prompt is read. */
+        boolean onProgress(int promptDone, int promptTotal, int generated, byte[] piece);
+    }
+
+    public static final class Result
+    {
+        /** The reply with any thinking block removed; the JSON when a schema was given. */
+        public String content;
+        public String reasoning;
+        /** Everything the model emitted, unparsed. */
+        public String raw;
+        /** The fully rendered prompt (chat template applied). */
+        public String prompt;
+        public int promptTokens;
+        public int genTokens;
+        public long promptMs;
+        public long genMs;
+        /** eos, max_tokens, context_full, stop_string or cancelled. */
+        public String stop;
+        public String chatFormat;
+
+        public double promptTokensPerSec()
+        {
+            return promptMs <= 0 ? 0 : promptTokens * 1000.0 / promptMs;
+        }
+
+        public double genTokensPerSec()
+        {
+            return genMs <= 0 ? 0 : genTokens * 1000.0 / genMs;
+        }
+    }
+
+    private static boolean libraryLoaded;
+
+    private long handle;
+
+    private LlamaSpike(long handle)
+    {
+        this.handle = handle;
+    }
+
+    private static synchronized void ensureLibrary()
+    {
+        if (!libraryLoaded)
+        {
+            System.loadLibrary("llamaspike");
+            libraryLoaded = true;
+        }
+    }
+
+    public static String systemInfo()
+    {
+        ensureLibrary();
+        return nativeSystemInfo();
+    }
+
+    /** Loads the model and allocates a context of {@code contextTokens}. Throws IllegalStateException on failure. */
+    public static LlamaSpike load(File gguf, int contextTokens, int threads)
+    {
+        return load(gguf, contextTokens, threads, threads);
+    }
+
+    /**
+     * As {@link #load(File, int, int)}, with a separate thread count for reading the prompt
+     * ({@code threadsBatch}, compute-bound) and for generating ({@code threads}, memory-bound).
+     */
+    public static LlamaSpike load(File gguf, int contextTokens, int threads, int threadsBatch)
+    {
+        ensureLibrary();
+        return new LlamaSpike(nativeLoad(gguf.getAbsolutePath(), contextTokens, threads, threadsBatch));
+    }
+
+    public String modelInfo()
+    {
+        return nativeModelInfo(handle);
+    }
+
+    /**
+     * One chat completion. {@code schemaJson} (a plain JSON Schema object, or null/empty) is
+     * compiled to a grammar that the sampler cannot leave, so the reply always matches it
+     * unless generation stops early ({@link Result#stop} other than {@code eos}).
+     */
+    public Result generate(String[] roles, String[] contents, String schemaJson, boolean thinking,
+                           int maxTokens, float temperature, int seed, Progress progress)
+    {
+        byte[][] r = new byte[roles.length][];
+        byte[][] c = new byte[contents.length][];
+        for (int i = 0; i < roles.length; i++)
+        {
+            r[i] = utf8(roles[i]);
+            c[i] = utf8(contents[i]);
+        }
+        byte[][] out = nativeGenerate(handle, r, c, utf8(schemaJson == null ? "" : schemaJson),
+                thinking, maxTokens, temperature, seed, progress);
+
+        Result result = new Result();
+        result.content = text(out[0]);
+        result.reasoning = text(out[1]);
+        result.raw = text(out[2]);
+        result.prompt = text(out[4]);
+        Map<String, String> stats = new HashMap<>();
+        for (String pair : text(out[3]).split(";"))
+        {
+            int eq = pair.indexOf('=');
+            if (eq > 0)
+            {
+                stats.put(pair.substring(0, eq), pair.substring(eq + 1));
+            }
+        }
+        result.promptTokens = Integer.parseInt(stats.get("prompt_tokens"));
+        result.genTokens = Integer.parseInt(stats.get("gen_tokens"));
+        result.promptMs = Long.parseLong(stats.get("prompt_ms"));
+        result.genMs = Long.parseLong(stats.get("gen_ms"));
+        result.stop = stats.get("stop");
+        result.chatFormat = stats.get("format");
+        return result;
+    }
+
+    /** Safe from any thread: asks the running {@link #generate} to stop at the next token. */
+    public static void cancel()
+    {
+        if (libraryLoaded)
+        {
+            nativeCancel();
+        }
+    }
+
+    @Override
+    public void close()
+    {
+        if (handle != 0)
+        {
+            nativeFree(handle);
+            handle = 0;
+        }
+    }
+
+    private static byte[] utf8(String s)
+    {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String text(byte[] b)
+    {
+        return new String(b, StandardCharsets.UTF_8);
+    }
+
+    private static native String nativeSystemInfo();
+
+    private static native long nativeLoad(String path, int contextTokens, int threads, int threadsBatch);
+
+    private static native String nativeModelInfo(long handle);
+
+    private static native void nativeCancel();
+
+    private static native void nativeFree(long handle);
+
+    private static native byte[][] nativeGenerate(long handle, byte[][] roles, byte[][] contents, byte[] schema,
+                                                  boolean thinking, int maxTokens, float temperature, int seed,
+                                                  Progress progress);
+}

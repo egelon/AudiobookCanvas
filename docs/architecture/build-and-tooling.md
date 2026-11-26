@@ -15,7 +15,8 @@ This document describes how Audiobook Canvas is built, configured at runtime, an
 |------|------|------|
 | Root build script | Declares plugin versions (`apply false`) | `build.gradle` |
 | App module build script | SDK levels, `compileOptions`, Room schema arg, dependency list | `app/build.gradle` |
-| Settings | Repositories (incl. JitPack), module include | `settings.gradle` |
+| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`) | `settings.gradle` |
+| KittenTTS 2 engine library | NDK/CMake native build (llama.cpp LM + ONNX decoder), CPU gate, decoder conversion tools | `kittentts/` ([README](../../kittentts/README.md)) |
 | Gradle properties | JVM args, AndroidX flags, `buildconfig` toggle | `gradle.properties` |
 | Wrapper config | Gradle distribution version | `gradle/wrapper/gradle-wrapper.properties` |
 | Manifest | Permissions, foreground service, Application class, single Activity | `app/src/main/AndroidManifest.xml` |
@@ -79,11 +80,16 @@ flowchart LR
 | **Tokenisation** | `com.knuddels:jtokkit:1.1.0` (GPT token counting for chunk sizing) |
 | UI | `material:1.14.0` (Material 3 Expressive themes for Views), `appcompat:1.6.1`, `cardview:1.0.0`, `recyclerview:1.2.1`, `constraintlayout:2.1.4`, `preference:1.2.0`, `legacy-support-v4:1.0.0` |
 | **Playback** | `androidx.media3:media3-exoplayer:1.5.1`, `media3-session:1.5.1` (background audiobook player — `PlaybackService`; playback only, the bake stays raw `MediaCodec`/`MediaMuxer`) |
+| **On-device TTS** | `com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1` (Supertonic; also ships the `libonnxruntime.so` 1.28.2 that `:kittentts` reuses), `commons-compress:1.27.1`, `project(':kittentts')` (KittenTTS 2) |
 | Test | `junit:4.13.2`, `robolectric:4.11.1` (`testImplementation`), `androidx.test:core:1.5.0`, `androidx.arch.core:core-testing:2.2.0`, `androidx.test.ext:junit:1.1.5`, `espresso-core:3.5.1` |
 
 `settings.gradle` declares `RepositoriesMode.FAIL_ON_PROJECT_REPOS` with `google()`, `mavenCentral()`, and `maven { url 'https://jitpack.io' }` (kept although the former `android_audio_mixer` JitPack dependency is removed — audio decode/mix/encode is all platform `MediaCodec`/`MediaMuxer` now).
 
 > **No DOCX-specific heavyweight library** (e.g. Apache POI) is on the classpath — DOCX extraction is done by reading the `.docx` zip's `word/document.xml` directly (jsoup/commons-text), keeping the APK small. See `DocxFileRepository` in the [Repository Layer](repository-layer.md).
+
+### Native code: the `:kittentts` module
+
+`:kittentts` is the only module with native code of its own (see its [README](../../kittentts/README.md)). It needs NDK `27.2.12479018` + CMake `3.22.1` from the SDK and network on the first configure (FetchContent pulls kitten-tts-2-cpp and three ONNX Runtime C API headers, all pinned by commit/sha256). It builds arm64-v8a only with `-march=armv8.6-a+dotprod+i8mm+fp16`, links NO ONNX Runtime (it `dlopen`s sherpa-onnx's copy) and has no PyTorch. `app/build.gradle` sets the same `ndkVersion` so AGP can strip the library's debug symbols. The decoder `.onnx` is produced on a PC by `kittentts/tools/` and never committed (`*.onnx`, `*.onnx.data` gitignored).
 
 ### Runtime configuration
 

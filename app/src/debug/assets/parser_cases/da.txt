@@ -1,0 +1,176 @@
+# Danish (da). Conventions covered: » « chevrons (comma inside) with › ‹ nested; „ “ quotes;
+# ” ” quotes; replikstreg – (tag after a comma, no second dash; speech resumed with a new dash or
+# with no mark at all).
+
+=== da: story, » « chevrons
+lang: da
+text:
+Regnen var ikke holdt op siden middag, og da Mara Voss nåede havnekontoret, var hendes frakke gennemblødt.
+»De kommer for sent,« sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+»Broen var spærret. Jeg måtte gå udenom forbi møllen.« Hun rystede vandet af ærmerne. »Sejler Tårnfalken stadig i aften?«
+»Det afhænger af Deres bror.« Endelig løftede han blikket. »Tomas lovede mig søkortene i går. Jeg har hverken set søkortene eller Tomas.«
+Mara mærkede, hvordan det snørede sig sammen i maven. Tomas havde aldrig i sit liv misset en levering.
+»Han kommer,« sagde hun, mere fast end hun følte sig.
+»Det må han hellere.« Brandt smækkede protokollen i. »Jeg sejler ikke fyrre sjæle forbi Nåleklipperne på gætværk.«
+Døren fløj op, og en dreng på vel ti år tumlede ind, forpustet, med et læderhylster knuget ind til brystet.
+»Frøken Voss! Frøken Voss, han sagde, jeg skulle give Dem det her og sige, at De ikke skal vente på ham!«
+»Hvem sagde det, Pip? Hvor er min bror?«
+»Ved det gamle fyrtårn. Der var to mænd sammen med ham.« Drengen sank. »Han så ikke ud, som om han havde lyst til at være der, frøken.«
+En time senere rejste fyrtårnet sig af mørket som en knækket tand. Mara lod lygten være blændet og gik det sidste stykke af stien i blinde.
+Stemmer drev ned fra galleriet, lave og uden hast.
+»De har været meget tålmodig med os, hr. Voss,« sagde en kvinde. »Jeg håber sandelig ikke, De får mig til at fortryde det.«
+»Jeg har givet Dem det, De bad om,« svarede Tomas. Hans stemme var hæs. »Lad mig gå hjem, madame Corvin.«
+»Snart,« sagde kvinden og lo sagte. »Meget snart.«
+expect:
+N| Regnen var ikke holdt op siden middag, og da Mara Voss nåede havnekontoret, var hendes frakke gennemblødt.
+S| »De kommer for sent,«
+N| sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+S| »Broen var spærret. Jeg måtte gå udenom forbi møllen.«
+N| Hun rystede vandet af ærmerne.
+S| »Sejler Tårnfalken stadig i aften?«
+S| »Det afhænger af Deres bror.«
+N| Endelig løftede han blikket.
+S| »Tomas lovede mig søkortene i går. Jeg har hverken set søkortene eller Tomas.«
+N| Mara mærkede, hvordan det snørede sig sammen i maven. Tomas havde aldrig i sit liv misset en levering.
+S| »Han kommer,«
+N| sagde hun, mere fast end hun følte sig.
+S| »Det må han hellere.«
+N| Brandt smækkede protokollen i.
+S| »Jeg sejler ikke fyrre sjæle forbi Nåleklipperne på gætværk.«
+N| Døren fløj op, og en dreng på vel ti år tumlede ind, forpustet, med et læderhylster knuget ind til brystet.
+S| »Frøken Voss! Frøken Voss, han sagde, jeg skulle give Dem det her og sige, at De ikke skal vente på ham!«
+S| »Hvem sagde det, Pip? Hvor er min bror?«
+S| »Ved det gamle fyrtårn. Der var to mænd sammen med ham.«
+N| Drengen sank.
+S| »Han så ikke ud, som om han havde lyst til at være der, frøken.«
+N| En time senere rejste fyrtårnet sig af mørket som en knækket tand. Mara lod lygten være blændet og gik det sidste stykke af stien i blinde.
+N| Stemmer drev ned fra galleriet, lave og uden hast.
+S| »De har været meget tålmodig med os, hr. Voss,«
+N| sagde en kvinde.
+S| »Jeg håber sandelig ikke, De får mig til at fortryde det.«
+S| »Jeg har givet Dem det, De bad om,«
+N| svarede Tomas. Hans stemme var hæs.
+S| »Lad mig gå hjem, madame Corvin.«
+S| »Snart,«
+N| sagde kvinden og lo sagte.
+S| »Meget snart.«
+
+=== da: short, „ “ quotes
+lang: da
+text:
+„De kommer for sent,“ sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+„Broen var spærret. Jeg måtte gå udenom forbi møllen.“ Hun rystede vandet af ærmerne. „Sejler Tårnfalken stadig i aften?“
+Mara mærkede, hvordan det snørede sig sammen i maven. Tomas havde aldrig i sit liv misset en levering.
+„Hvem sagde det, Pip? Hvor er min bror?“
+„De har været meget tålmodig med os, hr. Voss,“ sagde en kvinde. „Jeg håber sandelig ikke, De får mig til at fortryde det.“
+„Snart,“ sagde kvinden og lo sagte. „Meget snart.“
+expect:
+S| „De kommer for sent,“
+N| sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+S| „Broen var spærret. Jeg måtte gå udenom forbi møllen.“
+N| Hun rystede vandet af ærmerne.
+S| „Sejler Tårnfalken stadig i aften?“
+N| Mara mærkede, hvordan det snørede sig sammen i maven. Tomas havde aldrig i sit liv misset en levering.
+S| „Hvem sagde det, Pip? Hvor er min bror?“
+S| „De har været meget tålmodig med os, hr. Voss,“
+N| sagde en kvinde.
+S| „Jeg håber sandelig ikke, De får mig til at fortryde det.“
+S| „Snart,“
+N| sagde kvinden og lo sagte.
+S| „Meget snart.“
+
+=== da: short, replikstreg – (speech resumed with a new dash)
+lang: da
+text:
+– De kommer for sent, sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+– Broen var spærret. Jeg måtte gå udenom forbi møllen, sagde hun og rystede vandet af ærmerne. – Sejler Tårnfalken stadig i aften?
+Mara mærkede, hvordan det snørede sig sammen i maven. Tomas havde aldrig i sit liv misset en levering.
+– Hvem sagde det, Pip? Hvor er min bror?
+– Hvor er han? spurgte hun igen.
+– Snart, sagde kvinden og lo sagte. – Meget snart.
+expect:
+S| – De kommer for sent,
+N| sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+S| – Broen var spærret. Jeg måtte gå udenom forbi møllen,
+N| sagde hun og rystede vandet af ærmerne.
+S| – Sejler Tårnfalken stadig i aften?
+N| Mara mærkede, hvordan det snørede sig sammen i maven. Tomas havde aldrig i sit liv misset en levering.
+S| – Hvem sagde det, Pip? Hvor er min bror?
+S| – Hvor er han?
+N| spurgte hun igen.
+S| – Snart,
+N| sagde kvinden og lo sagte.
+S| – Meget snart.
+
+=== da: edge, replikstreg, speech resumed with no mark
+lang: da
+text:
+– Snart, sagde kvinden og lo sagte. Meget snart.
+– Av! råbte Pip og trak hånden til sig. Det gjorde ondt i hele armen.
+expect:
+S| – Snart,
+N| sagde kvinden og lo sagte.
+S| Meget snart.
+S| – Av!
+N| råbte Pip og trak hånden til sig. Det gjorde ondt i hele armen.
+
+=== da: short, ” ” quotes (same mark on both sides)
+lang: da
+text:
+”De kommer for sent,” sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+”Broen var spærret.” Hun rystede vandet af ærmerne. ”Sejler Tårnfalken stadig i aften?”
+”Hvem sagde det, Pip? Hvor er min bror?”
+”Snart,” sagde kvinden og lo sagte. ”Meget snart.”
+expect:
+S| ”De kommer for sent,”
+N| sagde kaptajn Ilya Brandt uden at se op fra protokollen.
+S| ”Broen var spærret.”
+N| Hun rystede vandet af ærmerne.
+S| ”Sejler Tårnfalken stadig i aften?”
+S| ”Hvem sagde det, Pip? Hvor er min bror?”
+S| ”Snart,”
+N| sagde kvinden og lo sagte.
+S| ”Meget snart.”
+
+=== da: edge, tag inserted inside one sentence
+lang: da
+text:
+»Hvis han ikke er her ved midnat,« sagde Brandt, »sejler vi ikke.«
+expect:
+S| »Hvis han ikke er her ved midnat,«
+N| sagde Brandt,
+S| »sejler vi ikke.«
+
+=== da: edge, tag first with colon
+lang: da
+text:
+Brandt så endelig op og spurgte: »Hvor er Deres bror?«
+expect:
+N| Brandt så endelig op og spurgte:
+S| »Hvor er Deres bror?«
+
+=== da: edge, question and exclamation followed by a lower-case tag
+lang: da
+text:
+»Hvor er han?« spurgte hun.
+»Løb!« råbte Pip og forsvandt i mørket.
+expect:
+S| »Hvor er han?«
+N| spurgte hun.
+S| »Løb!«
+N| råbte Pip og forsvandt i mørket.
+
+=== da: edge, › ‹ quotation nested inside » « speech
+lang: da
+text:
+»Han sagde bare: ›Vent ikke på mig!‹ og så løb han,« fortalte Pip.
+expect:
+S| »Han sagde bare: ›Vent ikke på mig!‹ og så løb han,«
+N| fortalte Pip.
+
+=== da: edge, quoted ship name and nickname inside narration
+lang: da
+text:
+I protokollen stod »Tårnfalken« to gange opført som »forsinket«, og det gamle fyrtårn hed aldrig andet end »Tanden« nede på kajen.
+expect:
+N| I protokollen stod »Tårnfalken« to gange opført som »forsinket«, og det gamle fyrtårn hed aldrig andet end »Tanden« nede på kajen.

@@ -1,0 +1,157 @@
+# Finnish (fi). Conventions covered: ” ” quotes (U+201D on both sides, comma after the closing mark)
+# with ’ ’ nested; vuorosanaviiva – (tag after a comma, speech resumed with a new dash); » » (same
+# mark on both sides).
+
+=== fi: story, ” ” quotes
+lang: fi
+text:
+Sade ei ollut hellittänyt puolenpäivän jälkeen, ja kun Mara Voss ehti satamakonttorille, hänen takkinsa oli läpimärkä.
+”Olette myöhässä”, sanoi kapteeni Ilja Brandt nostamatta katsettaan tilikirjasta.
+”Silta oli suljettu. Minun piti kiertää myllyn kautta.” Hän ravisti veden hihoistaan. ”Lähteekö Tuulihaukka yhä tänä iltana?”
+”Se riippuu veljestänne.” Hän kohotti viimein katseensa. ”Tomas lupasi minulle merikortit eilen. En ole nähnyt kortteja enkä Tomasia.”
+Mara tunsi vatsansa kiristyvän. Tomas ei ollut eläessään jättänyt yhtäkään toimitusta väliin.
+”Hän tulee kyllä”, Mara sanoi lujemmin kuin miltä hänestä tuntui.
+”Parasta olisi.” Brandt läimäytti tilikirjan kiinni. ”Minä en vie neljääkymmentä sielua Neulakarien ohi arvailun varassa.”
+Ovi paiskautui auki, ja sisään kompuroi ehkä kymmenvuotias poika hengästyneenä, nahkainen putkilo rintaansa vasten puristettuna.
+”Neiti Voss! Neiti Voss, hän käski antaa tämän teille ja sanoa, ettei teidän pidä odottaa häntä!”
+”Kuka käski, Pip? Missä veljeni on?”
+”Vanhalla majakalla. Hänen kanssaan oli kaksi miestä.” Poika nielaisi. ”Ei hän näyttänyt siltä, että olisi halunnut olla siellä, neiti.”
+Tuntia myöhemmin majakka kohosi pimeydestä kuin katkennut hammas. Mara piti lyhdyn peitettynä ja kiipesi polun loppupään tunnustellen.
+Parvelta kantautui alas ääniä, matalia ja kiireettömiä.
+”Olette ollut hyvin kärsivällinen meidän kanssamme, herra Voss”, eräs nainen sanoi. ”Toivon todella, ettette saa minua katumaan sitä.”
+”Annoin teille sen, mitä pyysitte”, Tomas vastasi. Hänen äänensä oli käheä. ”Päästäkää minut kotiin, madame Corvin.”
+”Pian”, nainen sanoi ja naurahti hiljaa. ”Aivan pian.”
+expect:
+N| Sade ei ollut hellittänyt puolenpäivän jälkeen, ja kun Mara Voss ehti satamakonttorille, hänen takkinsa oli läpimärkä.
+S| ”Olette myöhässä”,
+N| sanoi kapteeni Ilja Brandt nostamatta katsettaan tilikirjasta.
+S| ”Silta oli suljettu. Minun piti kiertää myllyn kautta.”
+N| Hän ravisti veden hihoistaan.
+S| ”Lähteekö Tuulihaukka yhä tänä iltana?”
+S| ”Se riippuu veljestänne.”
+N| Hän kohotti viimein katseensa.
+S| ”Tomas lupasi minulle merikortit eilen. En ole nähnyt kortteja enkä Tomasia.”
+N| Mara tunsi vatsansa kiristyvän. Tomas ei ollut eläessään jättänyt yhtäkään toimitusta väliin.
+S| ”Hän tulee kyllä”,
+N| Mara sanoi lujemmin kuin miltä hänestä tuntui.
+S| ”Parasta olisi.”
+N| Brandt läimäytti tilikirjan kiinni.
+S| ”Minä en vie neljääkymmentä sielua Neulakarien ohi arvailun varassa.”
+N| Ovi paiskautui auki, ja sisään kompuroi ehkä kymmenvuotias poika hengästyneenä, nahkainen putkilo rintaansa vasten puristettuna.
+S| ”Neiti Voss! Neiti Voss, hän käski antaa tämän teille ja sanoa, ettei teidän pidä odottaa häntä!”
+S| ”Kuka käski, Pip? Missä veljeni on?”
+S| ”Vanhalla majakalla. Hänen kanssaan oli kaksi miestä.”
+N| Poika nielaisi.
+S| ”Ei hän näyttänyt siltä, että olisi halunnut olla siellä, neiti.”
+N| Tuntia myöhemmin majakka kohosi pimeydestä kuin katkennut hammas. Mara piti lyhdyn peitettynä ja kiipesi polun loppupään tunnustellen.
+N| Parvelta kantautui alas ääniä, matalia ja kiireettömiä.
+S| ”Olette ollut hyvin kärsivällinen meidän kanssamme, herra Voss”,
+N| eräs nainen sanoi.
+S| ”Toivon todella, ettette saa minua katumaan sitä.”
+S| ”Annoin teille sen, mitä pyysitte”,
+N| Tomas vastasi. Hänen äänensä oli käheä.
+S| ”Päästäkää minut kotiin, madame Corvin.”
+S| ”Pian”,
+N| nainen sanoi ja naurahti hiljaa.
+S| ”Aivan pian.”
+
+=== fi: short, vuorosanaviiva – dash
+lang: fi
+text:
+– Olette myöhässä, sanoi kapteeni Ilja Brandt nostamatta katsettaan tilikirjasta.
+– Silta oli suljettu. Minun piti kiertää myllyn kautta, hän sanoi ja ravisti veden hihoistaan. – Lähteekö Tuulihaukka yhä tänä iltana?
+Mara tunsi vatsansa kiristyvän. Tomas ei ollut eläessään jättänyt yhtäkään toimitusta väliin.
+– Kuka käski, Pip? Missä veljeni on?
+– Missä hän on? Mara kysyi.
+– Pian, nainen sanoi ja naurahti hiljaa. – Aivan pian.
+expect:
+S| – Olette myöhässä,
+N| sanoi kapteeni Ilja Brandt nostamatta katsettaan tilikirjasta.
+S| – Silta oli suljettu. Minun piti kiertää myllyn kautta,
+N| hän sanoi ja ravisti veden hihoistaan.
+S| – Lähteekö Tuulihaukka yhä tänä iltana?
+N| Mara tunsi vatsansa kiristyvän. Tomas ei ollut eläessään jättänyt yhtäkään toimitusta väliin.
+S| – Kuka käski, Pip? Missä veljeni on?
+S| – Missä hän on?
+N| Mara kysyi.
+S| – Pian,
+N| nainen sanoi ja naurahti hiljaa.
+S| – Aivan pian.
+
+=== fi: short, » » chevrons (same mark on both sides)
+lang: fi
+text:
+»Olette myöhässä», sanoi kapteeni Ilja Brandt nostamatta katsettaan tilikirjasta.
+»Silta oli suljettu.» Hän ravisti veden hihoistaan. »Lähteekö Tuulihaukka yhä tänä iltana?»
+»Kuka käski, Pip? Missä veljeni on?»
+»Pian», nainen sanoi ja naurahti hiljaa. »Aivan pian.»
+expect:
+S| »Olette myöhässä»,
+N| sanoi kapteeni Ilja Brandt nostamatta katsettaan tilikirjasta.
+S| »Silta oli suljettu.»
+N| Hän ravisti veden hihoistaan.
+S| »Lähteekö Tuulihaukka yhä tänä iltana?»
+S| »Kuka käski, Pip? Missä veljeni on?»
+S| »Pian»,
+N| nainen sanoi ja naurahti hiljaa.
+S| »Aivan pian.»
+
+=== fi: edge, tag inserted inside one sentence (quotes and dash)
+lang: fi
+text:
+”Jos hän ei ole täällä keskiyöhön mennessä”, Brandt sanoi, ”me emme lähde.”
+– Jos hän ei ole täällä keskiyöhön mennessä, Brandt sanoi, – me emme lähde.
+expect:
+S| ”Jos hän ei ole täällä keskiyöhön mennessä”,
+N| Brandt sanoi,
+S| ”me emme lähde.”
+S| – Jos hän ei ole täällä keskiyöhön mennessä,
+N| Brandt sanoi,
+S| – me emme lähde.
+
+=== fi: edge, tag first with colon (quote on the same line, dash on the next line)
+lang: fi
+text:
+Brandt kohotti viimein katseensa ja kysyi: ”Missä veljenne on?”
+Mara vastasi epäröimättä:
+– Hän on tulossa.
+expect:
+N| Brandt kohotti viimein katseensa ja kysyi:
+S| ”Missä veljenne on?”
+N| Mara vastasi epäröimättä:
+S| – Hän on tulossa.
+
+=== fi: edge, question and exclamation followed by a lower-case tag
+lang: fi
+text:
+”Missä hän on?” Mara kysyi.
+”Juoskaa!” huusi Pip ja katosi pimeään.
+expect:
+S| ”Missä hän on?”
+N| Mara kysyi.
+S| ”Juoskaa!”
+N| huusi Pip ja katosi pimeään.
+
+=== fi: edge, ’ ’ quotation nested inside ” ” speech
+lang: fi
+text:
+”Hän sanoi vain: ’Älkää odottako minua’, ja lähti juoksemaan”, Pip kertoi.
+expect:
+S| ”Hän sanoi vain: ’Älkää odottako minua’, ja lähti juoksemaan”,
+N| Pip kertoi.
+
+=== fi: edge, quoted ship name and nickname inside narration
+lang: fi
+text:
+Tilikirjaan ”Tuulihaukka” oli merkitty kahdesti ”myöhästyneeksi”, eikä vanhaa majakkaa sanottu laiturilla muuksi kuin ”Hampaaksi”.
+expect:
+N| Tilikirjaan ”Tuulihaukka” oli merkitty kahdesti ”myöhästyneeksi”, eikä vanhaa majakkaa sanottu laiturilla muuksi kuin ”Hampaaksi”.
+
+=== fi: edge, straight " quotes
+lang: fi
+text:
+"Hän tulee kyllä", Mara sanoi. "Hän on aina tullut."
+expect:
+S| "Hän tulee kyllä",
+N| Mara sanoi.
+S| "Hän on aina tullut."

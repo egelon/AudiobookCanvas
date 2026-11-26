@@ -244,10 +244,16 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         return ApiKeyPreferences.hasApiKey(getApplication());
     }
 
-    /** Gate for project creation: the CURRENT key has passed the Settings validation check. */
+    /** Gate for project creation: the SELECTED analysis model's current key has passed its Settings check. */
     public boolean hasValidatedApiKey()
     {
-        return ApiKeyPreferences.hasValidatedApiKey(getApplication());
+        return com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.isReady(getApplication());
+    }
+
+    /** True when a free cloud model (not OpenAI) analyses the book. */
+    public boolean usesCloudModel()
+    {
+        return com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.usesChain(getApplication());
     }
 }
 

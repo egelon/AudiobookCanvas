@@ -1,6 +1,52 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <!-- Which model reads the book (LlmProviderPreferences). SettingsFragment shows only the rows of
+         the selected provider. -->
+    <PreferenceCategory app:title="@string/analysis_header">
+
+        <ListPreference
+            android:defaultValue="openai"
+            android:entries="@array/llm_provider_entries"
+            android:entryValues="@array/llm_provider_values"
+            android:key="llm_provider"
+            android:title="@string/llm_provider_title"
+            app:useSimpleSummaryProvider="true" />
+        <Preference
+            android:key="cloud_note"
+            android:persistent="false"
+            android:selectable="false"
+            app:summary="@string/cloud_note_openai" />
+        <Preference
+            android:key="openrouter_connect"
+            android:persistent="false"
+            android:title="@string/openrouter_connect_title"
+            app:summary="@string/openrouter_connect_summary_idle" />
+        <EditTextPreference
+            android:key="openrouter_API_key"
+            android:selectAllOnFocus="true"
+            android:singleLine="true"
+            android:title="@string/openrouter_key_title"
+            app:summary="@string/openrouter_key_summary" />
+        <Preference
+            android:key="gemini_get_key"
+            android:persistent="false"
+            android:title="@string/gemini_get_key_title"
+            app:summary="@string/gemini_get_key_summary" />
+        <EditTextPreference
+            android:key="gemini_API_key"
+            android:selectAllOnFocus="true"
+            android:singleLine="true"
+            android:title="@string/gemini_key_title"
+            app:summary="@string/gemini_key_summary" />
+        <Preference
+            android:key="validate_cloud_key"
+            android:persistent="false"
+            android:title="@string/validate_cloud_key_title"
+            app:summary="@string/validate_cloud_key_summary_unvalidated" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="@string/app_preferences_header">
 
         <SwitchPreferenceCompat
@@ -22,22 +68,29 @@
             android:persistent="false"
             android:title="@string/validate_api_key_title"
             app:summary="@string/validate_api_key_summary_unvalidated" />
-        <SwitchPreferenceCompat
-            app:widgetLayout="@layout/misc_preference_material_switch"
-            app:key="useHighQualityVoices"
-            app:persistent="true"
-            app:summary="@string/use_high_quality_voices_summary"
-            app:summaryOff="@string/use_high_quality_voices_summary_off"
-            app:summaryOn="@string/use_high_quality_voices_summary_on"
-            app:title="@string/use_high_quality_voices_title" />
+        <!-- Replaces the old "useHighQualityVoices" switch; unset = migrated from it
+             (VoicePreferences.resolveMode, written back by SettingsFragment). -->
         <ListPreference
-            android:key="network_voice_provider"
-            android:defaultValue="openai"
-            android:dependency="useHighQualityVoices"
-            android:entries="@array/network_voice_provider_entries"
-            android:entryValues="@array/network_voice_provider_values"
-            android:title="@string/network_voice_provider_title"
-            android:summary="@string/network_voice_provider_summary" />
+            android:key="voice_engine"
+            android:entries="@array/voice_engine_entries"
+            android:entryValues="@array/voice_engine_values"
+            android:title="@string/voice_engine_title"
+            app:useSimpleSummaryProvider="true" />
+        <Preference
+            android:key="supertonic_model"
+            android:persistent="false"
+            android:title="@string/supertonic_model_title"
+            app:summary="@string/supertonic_model_summary_missing" />
+        <Preference
+            android:key="kitten_model"
+            android:persistent="false"
+            android:title="@string/kitten_model_title"
+            app:summary="@string/kitten_model_summary_missing" />
+        <Preference
+            android:key="kitten_licence"
+            android:persistent="false"
+            android:selectable="false"
+            app:summary="@string/kitten_model_licence" />
         <SwitchPreferenceCompat
             app:widgetLayout="@layout/misc_preference_material_switch"
             android:defaultValue="true"
