@@ -11,6 +11,7 @@ import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
+import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.soundgen.Sa3Engine;
 
 import java.io.File;
@@ -186,22 +187,27 @@ public final class SoundGenRepository
         {
             Context app = ctx.getApplicationContext();
             instance = new SoundGenRepository(app, AudiobookProjectDatabase.getInstance(app),
-                    sa3Engine(new SoundGenModelRepository(app)), BigModelGate.defaultProbe());
+                    sa3Engine(app, new SoundGenModelRepository(app)), BigModelGate.defaultProbe());
         }
         return instance;
     }
 
     /**
-     * The real engine: built for one batch and closed after it. A missing model fails the batch (its
-     * sounds count as failed, and the caller falls back to the packs).
+     * The real engine: built for one batch and closed after it. A missing model, or a phone that
+     * cannot run the generator, fails the batch before anything native is loaded (its sounds count as
+     * failed, and the caller falls back to the packs). {@code Sa3Engine} has no gate of its own.
      */
-    private static ClipEngine sa3Engine(SoundGenModelRepository models)
+    static ClipEngine sa3Engine(Context app, SoundGenModelRepository models)
     {
         return (reqs, progress) -> {
             File modelDir = models.getModelDir();
             if (modelDir == null)
             {
                 throw new IOException("the sound generation model is not installed");
+            }
+            if (!SoundGenSupport.isDeviceSupported(app))
+            {
+                throw new IOException("this device cannot run the sound generator");
             }
             try (Sa3Engine sa3 = new Sa3Engine(modelDir, ENGINE_THREADS, line -> Log.d(TAG, line)))
             {
@@ -270,9 +276,12 @@ public final class SoundGenRepository
      * @param wants duplicates are generated once
      * @param genre the book's genre for the prompt, or null; it never keys or invalidates a sound
      * @param l     progress, called on the engine thread; null for none
-     * @throws InterruptedException if the calling thread is interrupted while it waits. The interrupt
-     *                              flag is set again, a wait for the lease is abandoned and nothing
-     *                              is held; a batch already inside the engine still runs to its end
+     * @throws InterruptedException if the calling thread is interrupted while it waits. Its interrupt
+     *                              flag is set again and the engine thread is interrupted for this
+     *                              call: a call still queued never runs, a wait for the lease is
+     *                              abandoned, and a batch already inside the engine ends as soon as
+     *                              the engine notices (the real engine is native code and mostly
+     *                              runs on; what it stored stays). The lease is released in every case
      */
     public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
                                        @Nullable Listener l) throws InterruptedException
@@ -285,7 +294,7 @@ public final class SoundGenRepository
         }
         catch (InterruptedException e)
         {
-            result.cancel(true);   // not started: never runs; waiting for the lease: gives up
+            result.cancel(true);   // interrupts the engine thread if this call is the one running
             Thread.currentThread().interrupt();
             throw e;
         }

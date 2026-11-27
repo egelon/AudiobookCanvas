@@ -603,6 +603,64 @@ public class SoundGenRepositoryTest
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
+    /** The only interrupt that arrives with the lease held: it must still be given back. */
+    @Test
+    public void interruptedInsideTheEngineThrowsAndReleasesTheLease() throws Exception
+    {
+        engine.delayMs = 60_000;   // the fake sleeps where the engine works; a sleep notices an interrupt
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        Thread job = new Thread(() -> {
+            try
+            {
+                repo.ensureGeneratedSync(projectId, BOTH, null, null);
+            }
+            catch (Throwable e)
+            {
+                thrown.set(e);
+            }
+        });
+        job.start();
+        assertTrue(engine.entered.await(SOON_MS, TimeUnit.MILLISECONDS));
+        assertTrue(BigModelGate.isGeneratorActive());
+
+        job.interrupt();
+        job.join(SOON_MS);
+
+        assertFalse(job.isAlive());
+        assertTrue(String.valueOf(thrown.get()), thrown.get() instanceof InterruptedException);
+
+        engine.delayMs = 0;
+        Outcome next = repo.ensureGeneratedSync(projectId, BOTH, null, null);   // runs after the aborted batch
+
+        assertEquals(2, next.generated);
+        assertEquals("nothing of the aborted batch was stored", 0, next.reused);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    /** The production engine without a model: the batch fails before anything native is touched. */
+    @Test
+    public void productionEngineWithoutAModelFailsTheBatch() throws Exception
+    {
+        SoundGenRepository.ClipEngine real =
+                SoundGenRepository.sa3Engine(context, new SoundGenModelRepository(context));
+        try
+        {
+            real.generate(Collections.singletonList(new Sa3Engine.Request("rain", 4.45f, 1L)), null);
+            throw new AssertionError("expected an IOException");
+        }
+        catch (IOException e)
+        {
+            assertTrue(e.getMessage(), e.getMessage().contains("not installed"));
+        }
+
+        Outcome out = new SoundGenRepository(context, db, real, probe)
+                .ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(2, out.failed);
+        assertTrue(out.assets.isEmpty());
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
     @Test
     public void deleteProjectFilesRemovesOnlyThatProjectsSounds() throws Exception
     {
@@ -709,6 +767,7 @@ public class SoundGenRepositoryTest
         volatile Error error;
         volatile long delayMs;
         volatile boolean leaseHeldDuringCall;
+        final CountDownLatch entered = new CountDownLatch(1);
         volatile Function<Sa3Engine.Request, float[][]> clipFor = FakeEngine::sound;
 
         @Override
@@ -717,6 +776,7 @@ public class SoundGenRepositoryTest
             calls.incrementAndGet();
             requests.addAll(reqs);
             leaseHeldDuringCall = BigModelGate.isGeneratorActive();
+            entered.countDown();
             if (delayMs > 0)
             {
                 Thread.sleep(delayMs);

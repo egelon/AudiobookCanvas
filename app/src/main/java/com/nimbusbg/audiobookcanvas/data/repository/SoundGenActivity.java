@@ -11,9 +11,10 @@ import androidx.lifecycle.MutableLiveData;
  *
  * <p>Process-wide static LiveData, like {@link ModelActivity}: the work outlives any screen, and there
  * is one generator. Any thread may post. Who posts what: the scene job that asked for the sounds
- * posts {@link #waiting}, {@link #loading}, {@link #generating} and {@link #failed} from its
- * {@link SoundGenRepository.Listener} (only it knows the scene); {@link SoundGenRepository} posts
- * {@link #idle} when a batch ends, whatever its result, so a status can never outlive its batch.</p>
+ * (only it knows the scene) posts {@link #waiting}, {@link #loading} and {@link #generating} as its
+ * {@link SoundGenRepository.Listener} is called; {@link SoundGenRepository} posts {@link #idle} when
+ * a batch ends, whatever its result, so a status can never outlive its batch. That idle also wipes a
+ * {@link #failed} posted during the batch: post it AFTER {@code ensureGeneratedSync} has returned.</p>
  */
 public final class SoundGenActivity
 {
@@ -111,7 +112,10 @@ public final class SoundGenActivity
                 null));
     }
 
-    /** Generation for {@code sceneId} failed; stays until the next post (the batch's end posts idle). */
+    /**
+     * Generation for {@code sceneId} failed. It stays until the next post, so post it after the call
+     * into {@link SoundGenRepository} has returned (the end of a batch posts idle).
+     */
     public static void failed(int sceneId, @Nullable String detail)
     {
         post(new State(Phase.FAILED, null, sceneId, null, 0, 0, 0, 0, 0, detail));
