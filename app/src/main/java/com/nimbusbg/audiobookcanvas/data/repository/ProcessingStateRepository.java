@@ -12,9 +12,10 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.ProjectProcessingState;
  * {@code last_processed_chunk_index} cursor).
  *
  * <p>Follows the repository convention (cf. {@code SceneRepository}): DAOs are obtained
- * from {@link AudiobookProjectDatabase#getInstance(android.content.Context)} and writes
- * run on {@link AudiobookProjectDatabase#databaseWriteExecutor}. The read here is
- * synchronous because the only caller is already on a background thread.
+ * from {@link AudiobookProjectDatabase#getInstance(android.content.Context)}. Both the read
+ * and the write are synchronous: the callers ({@code ProcessTextFileViewModel}'s chunk
+ * driver) are already on {@link AudiobookProjectDatabase#databaseWriteExecutor}, and the
+ * automatic-audio gate must read a chunk's cursor right after it is written.
  */
 public class ProcessingStateRepository {
 
@@ -35,12 +36,12 @@ public class ProcessingStateRepository {
     }
 
     /**
-     * Upsert the carry-forward {@code state} on the DB write executor. {@code BaseDao.insert}
-     * is {@code OnConflictStrategy.REPLACE}, so this inserts a fresh row or replaces the
-     * existing one keyed on the {@code project_id} primary key.
+     * Synchronous upsert of the carry-forward {@code state}; it is stored when this returns.
+     * Must be called off the main thread (the caller is already on the DB write executor).
+     * {@code BaseDao.insert} is {@code OnConflictStrategy.REPLACE}, so this inserts a fresh
+     * row or replaces the existing one keyed on the {@code project_id} primary key.
      */
-    public void save(ProjectProcessingState state) {
-        AudiobookProjectDatabase.databaseWriteExecutor.execute(() ->
-                projectProcessingStateDao.insert(state));
+    public void saveSync(ProjectProcessingState state) {
+        projectProcessingStateDao.insert(state);
     }
 }

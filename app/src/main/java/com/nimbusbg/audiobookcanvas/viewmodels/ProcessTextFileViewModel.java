@@ -43,6 +43,7 @@ import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.ProcessingStateRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.util.GenerationPreferences;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundscapeResolutionRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
@@ -55,6 +56,9 @@ import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
 import com.nimbusbg.audiobookcanvas.util.RunGeneration;
+import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
+import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
+import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.SpanResolver;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
@@ -101,6 +105,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     // sound_cues to owned-bundle assets (persisting SceneLayer rows). Seeding + the owned-catalog
     // read happen inside the resolution repository.
     private final SoundscapeResolutionRepository soundscapeResolutionRepository;
+    // Asked whether the sound-generation model is installed (the automatic-audio genre gate).
+    private final SoundGenModelRepository soundGenModelRepository;
 
     // --- Scene analysis (Task 10) state ---
     // BookSource id for this project's immutable source (resolved by ensureSourceThenProcess);
@@ -165,6 +171,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final MutableLiveData<Long> etaMillis = new MutableLiveData<>();
     private final MutableLiveData<Integer> halted = new MutableLiveData<>();
     private final MutableLiveData<Integer> currentlyProcessing = new MutableLiveData<>();
+    // Null unless automatic scene audio is waiting for the book's genre to settle; then
+    // SoundGenPolicy.SETTLE_CHUNKS. Written only by autoEnqueueSceneAudio.
+    private final MutableLiveData<Integer> soundsDeferredUntilChunk = new MutableLiveData<>();
     // Scene list for the review UI (Phase 3 scene flip); lazily bound to the DAO LiveData.
     private LiveData<List<Scene>> scenes;
 
@@ -225,6 +234,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         sceneRepository = new SceneRepository(application);
         processingStateRepository = new ProcessingStateRepository(application);
         soundscapeResolutionRepository = new SoundscapeResolutionRepository(application);
+        soundGenModelRepository = new SoundGenModelRepository(application);
         // Auto-assign a gender-appropriate voice from the ACTIVE engine's catalog (OpenAI,
         // Supertonic or Kitten, round-robin so same-gender characters differ); the Android engine
         // falls back to a random on-device voice.
@@ -347,6 +357,18 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     public LiveData<Integer> getCurrentlyProcessing()
     {
         return currentlyProcessing;
+    }
+
+    /**
+     * Null when automatic scene audio is not waiting; else the number of chunks that must be
+     * processed first ({@link SoundGenPolicy#SETTLE_CHUNKS}). In on-device sound-generation
+     * mode the automatic audio of READY scenes starts only once the book's genre has
+     * settled; this goes back to null when it has, when extraction ends, and when
+     * generation mode or auto-generate is off. Compare it with {@link #getProgress()}.
+     */
+    public LiveData<Integer> getSoundsDeferredUntilChunk()
+    {
+        return soundsDeferredUntilChunk;
     }
 
     /** Clears a previously-reported halt (e.g. before resuming). */
@@ -784,7 +806,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
      * insert (the executor is a multi-thread pool, so a separately submitted task COULD race
      * the insert; the listener cannot). {@code done} (chunk advancement) also runs there, so
      * the next chunk — and the end-of-extraction tiling — is strictly ordered after this
-     * chunk's scene writes. Without scenes to persist, everything runs inline.
+     * chunk's scene writes. Without scenes to persist, everything runs inline, which is the
+     * write executor too (the caller is {@code persistNerResult}'s listener). Both paths end
+     * in {@link #finishChunkScenes}.
      */
     private void persistScenesAndCarry(ChunkExtractionParser.Parsed parsed, int chunkIndex,
                                        Runnable done)
@@ -818,9 +842,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                     {
                         Log.d("ProcessTextFileViewModel", "scene tiling skipped: " + e.getMessage());
                     }
-                    autoEnqueueSceneAudio();
-                    saveCarryState(chunkIndex);
-                    if (done != null) { done.run(); }
+                    finishChunkScenes(chunkIndex, done);
                 });
                 // Set only AFTER the enqueue succeeded: if persistScenes threw, the catch
                 // below falls through to the inline advance instead of stalling the chunk.
@@ -835,9 +857,31 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         {
             // No drafts persisted this chunk — skip the tiling call (nothing new to tile)
             // and advance inline.
-            saveCarryState(chunkIndex);
-            if (done != null) { done.run(); }
+            finishChunkScenes(chunkIndex, done);
         }
+    }
+
+    /**
+     * The tail of every successfully processed chunk, on the write executor: store the
+     * carry-forward state, queue automatic scene audio, advance. The state is stored FIRST
+     * and synchronously, because the automatic-audio gate reads this chunk's index back
+     * from it. A chunk that persisted no scene still runs the gate: it may be the chunk
+     * that settles the genre for scenes that are already READY. Best-effort — a failure
+     * here is logged and the chunk still advances.
+     */
+    private void finishChunkScenes(int chunkIndex, Runnable done)
+    {
+        try
+        {
+            saveCarryState(chunkIndex);
+            autoEnqueueSceneAudio(false);
+        }
+        catch (RuntimeException e)
+        {
+            Log.w("ProcessTextFileViewModel", "chunk " + chunkIndex
+                    + ": carry state / automatic audio skipped: " + e.getMessage());
+        }
+        if (done != null) { done.run(); }
     }
 
     /**
@@ -863,11 +907,13 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     /**
      * Full read-modify-write of the persisted carry-forward state from the in-memory mirror.
      * Builds the WHOLE {@link ProjectProcessingState} every time (never a fresh object with a
-     * single field set) so the REPLACE-upsert in {@link ProcessingStateRepository#save} does
-     * not wipe the untouched columns. {@code chunkIndex} is the just-completed chunk, persisted
-     * as {@code last_processed_chunk_index} for informational/telemetry purposes only — nothing
-     * reads it back. Resume is driven by the {@link BlockState} scan in {@link #startProcessing}
-     * (first block not yet {@code NOT_REVIEWED}/{@code REVIEWED}), not by this cursor.
+     * single field set) so the REPLACE-upsert in {@link ProcessingStateRepository#saveSync}
+     * does not wipe the untouched columns. Synchronous: call it on the write executor.
+     * {@code chunkIndex} is the just-completed chunk, persisted as
+     * {@code last_processed_chunk_index}; its one reader is the genre-settled gate in
+     * {@link #autoEnqueueSceneAudio}. Resume is driven by the {@link BlockState} scan in
+     * {@link #startProcessing} (first block not yet {@code NOT_REVIEWED}/{@code REVIEWED}),
+     * not by this cursor.
      */
     private void saveCarryState(int chunkIndex)
     {
@@ -878,7 +924,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         st.setGenreReasoning(genreReasoning);
         st.setLastProcessedChunkIndex(chunkIndex);
         st.setUpdatedAt(System.currentTimeMillis());
-        processingStateRepository.save(st);
+        processingStateRepository.saveSync(st);
     }
 
     /**
@@ -892,8 +938,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     {
         soundscapeResolutionRepository.resolveProjectSoundscapeAsync(projectId);
         // With everything tiled and (asynchronously) resolved, sweep the whole book
-        // for scenes still missing a page — catches any that raced mid-run enqueues.
-        autoEnqueueSceneAudio();
+        // for scenes still missing a page — catches any that raced mid-run enqueues, and
+        // every scene a short book (under SoundGenPolicy.SETTLE_CHUNKS chunks) held back
+        // for the genre: extraction is finished, so nothing is deferred any more.
+        autoEnqueueSceneAudio(true);
         if (stopped)
         {
             return; // the stop path already stopped the service
@@ -926,17 +974,61 @@ public class ProcessTextFileViewModel extends AndroidViewModel
      * Auto-generate audio (Phase 4): when the setting is ON, queue every READY scene
      * on the shared per-scene job chain ({@code force=false} — already-baked pages are
      * skipped, duplicate enqueues dropped). Called on the write executor after each
-     * chunk's scene persist + tiling, and once more at end-of-extraction. Scenes baked
-     * mid-run may resolve their ambience via the orchestrator's self-heal pass before
-     * the end-of-extraction resolution has run.
+     * processed chunk ({@code extractionFinished} false), and once more at
+     * end-of-extraction (true). Scenes baked mid-run may resolve their ambience via the
+     * orchestrator's self-heal pass before the end-of-extraction resolution has run.
+     *
+     * <p><b>Genre-settled deferral.</b> When the scene jobs would generate their sounds on
+     * the phone, nothing is queued until the book's genre has settled
+     * ({@link SoundGenPolicy#genreSettled}): the genre flavours every generated sound and a
+     * generated sound is reused for the whole book. Nothing remembers the held-back scenes
+     * — the first call after the genre settles queues every READY scene without a page.
+     * {@link #getSoundsDeferredUntilChunk()} says whether this call deferred. Only this
+     * automatic path waits; a manual Generate does not.
      */
-    private void autoEnqueueSceneAudio()
+    private void autoEnqueueSceneAudio(boolean extractionFinished)
     {
-        if (!GenerationPreferences.isAutoGenerateAudio(getApplication()))
+        final Application app = getApplication();
+        if (!GenerationPreferences.isAutoGenerateAudio(app))
         {
+            soundsDeferredUntilChunk.postValue(null);
             return;
         }
-        SceneAudioOrchestrator.getInstance(getApplication()).enqueueReadyScenes(projectId);
+        if (soundsWaitForGenre(app, extractionFinished))
+        {
+            soundsDeferredUntilChunk.postValue(SoundGenPolicy.SETTLE_CHUNKS);
+            return;
+        }
+        soundsDeferredUntilChunk.postValue(null);
+        SceneAudioOrchestrator.getInstance(app).enqueueReadyScenes(projectId);
+    }
+
+    /**
+     * Whether automatic scene audio must still wait for the genre: the scene jobs' own
+     * source decision ({@link SceneAudioOrchestrator#resolveUseGeneration}) says generation,
+     * and fewer than {@link SoundGenPolicy#SETTLE_CHUNKS} chunks are processed. Reads the
+     * stored chunk cursor, so it runs on the write executor (never the main thread).
+     */
+    private boolean soundsWaitForGenre(Application app, boolean extractionFinished)
+    {
+        boolean useGeneration = SceneAudioOrchestrator.resolveUseGeneration(
+                SoundscapePreferences.isEnabled(app),
+                SoundscapePreferences.prefersGeneration(app),
+                SoundGenSupport.isDeviceSupported(app),
+                soundGenModelRepository.isInstalled());
+        int lastProcessedChunkIndex = -1; // none
+        if (useGeneration && !extractionFinished)
+        {
+            // Only here does the answer depend on the cursor; the packs and a finished
+            // extraction never wait, so they cost no read.
+            ProjectProcessingState st = processingStateRepository.getByProjectIdSync(projectId);
+            if (st != null)
+            {
+                lastProcessedChunkIndex = st.getLastProcessedChunkIndex();
+            }
+        }
+        return SoundGenPolicy.defersAutomaticSounds(useGeneration, lastProcessedChunkIndex,
+                extractionFinished);
     }
 
     private void onChunkPersisted(final List<TextBlock> blocks, final int i, final TextBlock block)
