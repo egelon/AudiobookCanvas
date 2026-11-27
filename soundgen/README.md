@@ -1,9 +1,9 @@
 # soundgen — sound-effect generation engine (release library)
 
 Module contract for `:soundgen` (namespace `com.nimbusbg.soundgen`). It runs **Stable Audio 3 small-sfx**
-text-to-audio on the phone's CPU, to generate ambience beds and one-shots. Its consumer today is the test
-app [`:sa3spike`](../sa3spike/README.md), as `implementation project(':soundgen')`; `:app` does not
-depend on it yet. Rail: root [CLAUDE.md](../CLAUDE.md).
+text-to-audio on the phone's CPU, to generate ambience beds and one-shots. Its consumers are `:app` and
+the test app [`:sa3spike`](../sa3spike/README.md), each as `implementation project(':soundgen')`. Rail:
+root [CLAUDE.md](../CLAUDE.md).
 
 ## Public surface
 
@@ -55,6 +55,8 @@ SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNP
   them; do not improvise.
 - **LiteRT ≥ 2.2.0**, pinned to `com.google.ai.edge.litert:litert:2.4.1` and exported as `api` (the rung
   models need the multi-signature `CompiledModel`). arm64-v8a only.
+  - This module's `abiFilters` does not limit LiteRT's natives (`libLiteRt.so`, `liblitert_jni.so`; the
+    AAR ships several ABIs). The consuming app's `abiFilters` decides which are packaged.
 - **Tensors are bound by name, never by position.** Signature keys, input names and shapes are recorded
   in `Sa3Engine` and were dumped from the real files with `sa3spike/pc_reference/dump_sigs.py`.
   Positional buffer order differs from `args_N` order. Re-dump the files before trusting a new model build.

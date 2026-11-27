@@ -123,6 +123,10 @@ dependencies {
     // arm64 only and CPU-gated: never load it before KittenSupport.isDeviceSupported().
     implementation project(':kittentts')
 
+    // Sound-effect generation engine (Stable Audio 3 small-sfx on LiteRT, which it exports as `api`).
+    // LiteRT's AAR ships natives for several ABIs; the abiFilters above decide which are packaged.
+    implementation project(':soundgen')
+
     // DEBUG-ONLY on-device LLM spike (upstream llama.cpp; app/src/debug LlmSpikeActivity).
     // Must stay debugImplementation: it never ships. See llamaspike/README.md.
     debugImplementation project(':llamaspike')
