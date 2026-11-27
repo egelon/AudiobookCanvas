@@ -304,6 +304,63 @@ public class BigModelGateTest
         assertTrue(BigModelGate.isGeneratorActive());
     }
 
+    /**
+     * The other stale answer: the load was ALREADY in flight when the generator looked (so no new
+     * load starts), the model answers "not loaded" because it is not resident yet, and the load then
+     * finishes before the lease is taken. The generator must not ask a model that is mid-load at all.
+     */
+    @Test(timeout = 5000)
+    public void aLoadInFlightBeforeTheProbeThatFinishesMeanwhileIsSeen() throws Exception
+    {
+        Loader load = new Loader();
+        assertTrue(load.entered.await(SOON_MS, TimeUnit.MILLISECONDS));
+        AtomicBoolean askedDuringTheLoad = new AtomicBoolean();
+        FakeProbe probe = new FakeProbe()
+        {
+            @Override
+            public boolean analysisModelLoaded()
+            {
+                analysisProbes.incrementAndGet();
+                if (load.done.getCount() > 0)
+                {
+                    // Asked while the load is in flight: it finishes right after this answer is made.
+                    askedDuringTheLoad.set(true);
+                    analysisLoaded = true;
+                    load.finish();
+                    try
+                    {
+                        load.done.await();
+                    }
+                    catch (InterruptedException e)
+                    {
+                        throw new AssertionError(e);
+                    }
+                    return false;               // the stale answer
+                }
+                return analysisLoaded;
+            }
+        };
+        Reasons reasons = new Reasons();
+
+        Acquirer a = new Acquirer(probe, reasons);
+        assertFalse("acquired beside a model whose load was in flight", a.finishedWithin(STILL_BLOCKED_MS));
+        assertFalse(BigModelGate.isGeneratorActive());
+        assertFalse("asked the analysis model while it was mid-load", askedDuringTheLoad.get());
+        assertTrue(reasons.seen.contains(BigModelGate.WaitReason.OTHER_MODEL_LOADING));
+
+        probe.analysisLoaded = true;            // the load finishes: the model is resident
+        load.finish();
+        assertTrue(load.done.await(SOON_MS, TimeUnit.MILLISECONDS));
+        assertFalse("acquired beside the freshly loaded model", a.finishedWithin(STILL_BLOCKED_MS));
+        assertFalse(BigModelGate.isGeneratorActive());
+        assertTrue(reasons.seen.contains(BigModelGate.WaitReason.ANALYSIS_MODEL));
+
+        probe.analysisLoaded = false;
+        assertTrue(a.finishedWithin(SOON_MS));
+        assertNull(a.error);
+        assertTrue(BigModelGate.isGeneratorActive());
+    }
+
     @Test(timeout = 5000)
     public void aSecondGeneratorWaitsForTheFirst() throws Exception
     {

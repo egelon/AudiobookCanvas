@@ -12,8 +12,9 @@ import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
  *
  * <p><b>Who calls what.</b></p>
  * <ul>
- *   <li><b>The sound generator</b>, around each batch: {@link #acquireGenerator}, then
- *       {@link #releaseGenerator} in a {@code finally}. It WAITS for the analysis model to be released
+ *   <li><b>The sound generator</b>, around each batch: {@link #acquireGenerator} BEFORE the
+ *       {@code try}, {@link #releaseGenerator} in its {@code finally} (the pattern is below; the
+ *       order matters). It WAITS for the analysis model to be released
  *       (that model is kept across a book's chunks, so it is never unloaded for a sound) and for a model
  *       that is mid-load. Then it takes the lease, asks a loaded Kitten to release, and waits until
  *       Kitten is gone, however long the lines already queued on Kitten's thread take; Kitten reloads
@@ -25,12 +26,29 @@ import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
  *       uncontended monitor entry.</li>
  * </ul>
  *
+ * <p><b>The generator's calling pattern.</b></p>
+ * <pre>{@code
+ * BigModelGate.acquireGenerator(probe, listener);   // outside the try: when it throws, nothing is held
+ * try {
+ *     // generate the batch
+ * } finally {
+ *     BigModelGate.releaseGenerator();
+ * }
+ * }</pre>
+ * <p>Never put the acquire inside the {@code try}. {@link #releaseGenerator} has no owner check, so a
+ * {@code finally} reached after a FAILED acquire (interrupted while it waited for another batch, say)
+ * would give away the lease that the other batch still holds.</p>
+ *
  * <p><b>Locking.</b> One monitor guards the lease flag and the count of loads in progress, and it is
  * held only to read or change them. The {@link Probe} and the {@link WaitListener} are always called
  * OUTSIDE it: they are other components' code, and nothing they do (an engine answering under its own
  * lock, a listener posting to the UI) may stall a Kitten load that only wants to enter the gate.
- * Because the probe runs unlocked, a load could start and finish between its answer and the lease
- * being taken; the gate counts loads started and asks again when that count moved.</p>
+ * Because the probe runs unlocked, its "not loaded" can be stale by the time the lease is taken: the
+ * model may have been mid-load when asked (not resident yet) or a load may have started afterwards,
+ * and either can finish before the gate looks again. So the probe's answer counts only when no load
+ * was in progress at any moment between asking and deciding: the gate does not ask at all while a
+ * load is in flight (it waits for it), and it asks again when a load has started since
+ * ({@code loadsStarted} moved).</p>
  *
  * <p><b>Deadlock rules.</b></p>
  * <ol>
@@ -106,7 +124,7 @@ public final class BigModelGate
     private static volatile boolean generatorActive;
     /** Loads between "before" and "after". Guarded by LOCK. */
     private static int loadsInProgress;
-    /** Every load ever counted. Guarded by LOCK. Tells the generator that its probe answer is stale. */
+    /** Every load ever counted. Guarded by LOCK. Tells the generator that a load started since it looked. */
     private static long loadsStarted;
     /** How often a waiting generator asks the analysis model again (its release is not signalled). */
     private static volatile long recheckMillis = DEFAULT_RECHECK_MILLIS;
@@ -120,9 +138,10 @@ public final class BigModelGate
      * ({@link WaitReason#VOICE_ENGINE}; no time limit, see the class comment). {@code listener} is
      * told why before each wait.
      *
-     * <p>Returns with the lease held: pair it with {@link #releaseGenerator} in a {@code finally}. When
-     * it throws (interrupted, or the probe failed) the lease is NOT held. Never call it on Kitten's
-     * engine thread or on {@code CloudLlmRepository}'s thread (see the class comment).</p>
+     * <p>Returns with the lease held. Call it BEFORE the {@code try} whose {@code finally} calls
+     * {@link #releaseGenerator}, never inside it: when this method throws (interrupted, or the probe
+     * failed) the lease is NOT held and must not be released (see the class comment). Never call it on
+     * Kitten's engine thread or on {@code CloudLlmRepository}'s thread.</p>
      */
     public static void acquireGenerator(Probe probe, @Nullable WaitListener listener) throws InterruptedException
     {
@@ -133,30 +152,43 @@ public final class BigModelGate
                 throw new InterruptedException();
             }
             long loadsSeen;
+            boolean busy;
             synchronized (LOCK)
             {
+                busy = generatorActive || loadsInProgress > 0;
                 loadsSeen = loadsStarted;
             }
-            boolean analysisLoaded = probe.analysisModelLoaded();   // unlocked: not this class's code
             WaitReason reason;
-            synchronized (LOCK)
+            if (busy)
             {
-                if (analysisLoaded)
+                // Do not ask a model that may be mid-load: it says "not loaded" until the load ends,
+                // and that answer would be stale the moment it does. Wait for the load instead.
+                reason = WaitReason.OTHER_MODEL_LOADING;
+            }
+            else
+            {
+                boolean analysisLoaded = probe.analysisModelLoaded();   // unlocked: not this class's code
+                synchronized (LOCK)
                 {
-                    reason = WaitReason.ANALYSIS_MODEL;
-                }
-                else if (generatorActive || loadsInProgress > 0)
-                {
-                    reason = WaitReason.OTHER_MODEL_LOADING;
-                }
-                else if (loadsStarted != loadsSeen)
-                {
-                    continue;   // a load ran while the probe answered: its "not loaded" may be stale
-                }
-                else
-                {
-                    generatorActive = true;
-                    break;
+                    if (analysisLoaded)
+                    {
+                        reason = WaitReason.ANALYSIS_MODEL;
+                    }
+                    else if (generatorActive || loadsInProgress > 0)
+                    {
+                        reason = WaitReason.OTHER_MODEL_LOADING;
+                    }
+                    else if (loadsStarted != loadsSeen)
+                    {
+                        continue;   // a load started and ended while the probe answered: ask again
+                    }
+                    else
+                    {
+                        // No load was in progress at the snapshot and none has started since, so the
+                        // probe's "not loaded" still holds.
+                        generatorActive = true;
+                        break;
+                    }
                 }
             }
             if (listener != null)
@@ -209,7 +241,11 @@ public final class BigModelGate
         }
     }
 
-    /** Gives the lease back and wakes the loads waiting for it. Safe to call when it is not held. */
+    /**
+     * Gives the lease back and wakes the loads waiting for it. Call it only after an
+     * {@link #acquireGenerator} that RETURNED, from that call's {@code finally}. There is no owner
+     * check: called by anyone else it frees the lease under the batch that holds it.
+     */
     public static void releaseGenerator()
     {
         synchronized (LOCK)
