@@ -241,6 +241,26 @@ public class SoundGenRepositoryTest
         assertEquals("the old file's content is replaced by the new WAV", 2, Wav.read(bedFile).channels);
     }
 
+    /** A leftover out-of-date row beside its stored replacement (same key, same file) is cleared away. */
+    @Test
+    public void staleRowBesideItsReplacementIsDroppedAndTheSharedFileKept() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset current = first.assets.get(DESERT_BED);
+        AmbienceAsset leftover = new AmbienceAsset(projectId, current.getEffectKey(), "BED", 3,
+                current.getFilePath(), 0, 0, "GENERATED", "SA3-Generated", "old|genre=");
+        leftover.setId((int) db.ambienceAssetDao().insert(leftover));
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(2, second.reused);
+        assertEquals(0, second.generated);
+        assertEquals(1, engine.calls.get());
+        assertEquals(current.getId(), second.assets.get(DESERT_BED).getId());
+        assertFalse(hasRow(leftover.getId()));
+        assertEquals("the file belongs to the current row too", 2, Wav.read(new File(current.getFilePath())).channels);
+    }
+
     @Test
     public void staleRowKeptWhenBatchFails() throws Exception
     {

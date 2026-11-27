@@ -579,8 +579,10 @@ public final class SoundGenRepository
         try
         {
             Sa3Engine.writeWav(tmp, clip, clip[0].length);
-            // One step: an out-of-date sound at this path is either still whole or already replaced.
-            Files.move(tmp.toPath(), wav.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            // ATOMIC_MOVE is one rename that replaces: an out-of-date sound at this path is either still
+            // whole or already replaced. Without it the target is deleted first, then renamed onto.
+            Files.move(tmp.toPath(), wav.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
         }
         catch (IOException | RuntimeException e)
         {
