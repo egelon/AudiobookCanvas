@@ -16,6 +16,8 @@ import com.nimbusbg.soundgen.Sa3Engine;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -37,9 +39,15 @@ import java.util.concurrent.Future;
  *
  * <p><b>One sound per book and cue.</b> A sound is identified by {@code (role, semantic key, tier)}
  * ({@link SoundGenKeys#effectKey}) and shared by every scene of the book that asks for it. Its row
- * and its file together are the cache: a row counts only while it was made by the current
- * {@link SoundGenKeys#GENERATOR_ID} AND its file is still there. Anything else is deleted (row and
- * file) and made again.</p>
+ * and its file together are the cache: a row is reused only while it was made by the current
+ * {@link SoundGenKeys#GENERATOR_ID} AND its file is still there.</p>
+ *
+ * <p><b>What a call may touch.</b> Only this generator's own rows (licence {@code SA3-Generated} and
+ * a {@code gen:} effect key; other generators store {@code GENERATED} rows too), and of those only
+ * the keys the call wants. A wanted row whose file is gone is deleted and made again. A wanted row
+ * from an earlier generator version still plays, so it stays until its replacement is stored, and a
+ * batch that fails leaves it alone. Deleting an asset row deletes every scene layer that points at
+ * it (CASCADE), which is why nothing is deleted on suspicion.</p>
  *
  * <p><b>Threads.</b> Everything runs on ONE static single-thread executor (the engine thread), shared
  * by every instance; {@link #ensureGeneratedSync} blocks its caller on the result. So two scene jobs
@@ -74,6 +82,8 @@ public final class SoundGenRepository
     private static final String SOURCE_GENERATED = "GENERATED";
     private static final String LICENSE = "SA3-Generated";
     private static final String BUNDLE_ID = "generated";
+    /** Every effect key this generator stores starts with this ({@link SoundGenKeys#effectKey}). */
+    private static final String OWN_KEY_PREFIX = "gen:";
     private static final String CATEGORY_BED = "BED";
     private static final String CATEGORY_ONESHOT = "ONESHOT";
 
@@ -321,10 +331,10 @@ public final class SoundGenRepository
     private Outcome ensureOnEngineThread(int projectId, Set<Want> wants, @Nullable String genre,
                                          @Nullable Listener l) throws InterruptedException
     {
-        Map<Want, AmbienceAsset> assets = new LinkedHashMap<>();
-        if (missingAfterReuse(projectId, wants, assets).isEmpty())
+        Lookup before = lookUp(projectId, wants);
+        if (before.missing.isEmpty())
         {
-            return new Outcome(assets, 0, assets.size(), 0);   // nothing to make: no lease, no engine
+            return new Outcome(before.found, 0, before.found.size(), 0);   // nothing to make: no lease, no engine
         }
         try
         {
@@ -341,11 +351,10 @@ public final class SoundGenRepository
             try
             {
                 // Read again: the wait can be long, and whatever appeared meanwhile is not made twice.
-                assets.clear();
-                List<Want> missing = missingAfterReuse(projectId, wants, assets);
-                int reused = assets.size();
-                int generated = generate(projectId, missing, genre, l, assets);
-                return new Outcome(assets, generated, reused, missing.size() - generated);
+                Lookup now = lookUp(projectId, wants);
+                int reused = now.found.size();
+                int generated = generate(projectId, now, genre, l);
+                return new Outcome(now.found, generated, reused, now.missing.size() - generated);
             }
             finally
             {
@@ -358,60 +367,113 @@ public final class SoundGenRepository
         }
     }
 
-    /**
-     * Drops the project's stale generated sounds (row and file), puts the row of every want that has
-     * a usable sound into {@code found}, and returns the wants that have none.
-     */
-    private List<Want> missingAfterReuse(int projectId, Set<Want> wants, Map<Want, AmbienceAsset> found)
+    /** What this generator's own rows say about the wanted keys. */
+    private static final class Lookup
     {
-        Map<String, AmbienceAsset> byKey = new HashMap<>();
-        for (AmbienceAsset row : assetDao.getForProject(projectId))
-        {
-            if (!SOURCE_GENERATED.equals(row.getSource()))
-            {
-                continue;
-            }
-            File file = new File(row.getFilePath());
-            boolean usable = SoundGenKeys.isCurrent(row) && file.isFile();
-            if (usable && !byKey.containsKey(row.getEffectKey()))
-            {
-                byKey.put(row.getEffectKey(), row);
-            }
-            else
-            {
-                assetDao.deleteById(row.getId());
-                if (!usable)
-                {
-                    delete(file);   // a second row for a kept key shares the kept row's file: leave it
-                }
-            }
-        }
-        List<Want> missing = new ArrayList<>();
-        for (Want w : wants)
-        {
-            AmbienceAsset row = byKey.get(SoundGenKeys.effectKey(w.role, w.semanticKey, w.tier));
-            if (row != null)
-            {
-                found.put(w, row);
-            }
-            else
-            {
-                missing.add(w);
-            }
-        }
-        return missing;
+        /** Wants that have a current sound, with its row. A batch adds what it stores. */
+        final Map<Want, AmbienceAsset> found = new LinkedHashMap<>();
+        /** Wants that have none. */
+        final List<Want> missing = new ArrayList<>();
+        /** Missing wants that still have a playable sound of an earlier generator: kept until replaced. */
+        final Map<Want, List<AmbienceAsset>> stale = new HashMap<>();
+    }
+
+    /** A row this generator made. Other generators store {@code GENERATED} rows of their own. */
+    private static boolean isOwn(AmbienceAsset row)
+    {
+        return LICENSE.equals(row.getLicense()) && row.getEffectKey().startsWith(OWN_KEY_PREFIX);
     }
 
     /**
-     * One engine batch for {@code missing}, with the lease held. Adds each stored sound to
-     * {@code assets} and returns how many there are; every other want of {@code missing} failed.
+     * Sorts the wants into those that have a current sound and those that need one. It looks at this
+     * generator's own rows of the WANTED keys only, and deletes only what is certainly useless there:
+     * a row whose file is gone, and an out-of-date row whose replacement is already stored.
      */
-    private int generate(int projectId, List<Want> missing, @Nullable String genre, @Nullable Listener l,
-                         Map<Want, AmbienceAsset> assets) throws InterruptedException
+    private Lookup lookUp(int projectId, Set<Want> wants)
+    {
+        Map<String, List<AmbienceAsset>> own = new HashMap<>();
+        for (AmbienceAsset row : assetDao.getForProject(projectId))
+        {
+            if (isOwn(row))
+            {
+                List<AmbienceAsset> sameKey = own.get(row.getEffectKey());
+                if (sameKey == null)
+                {
+                    sameKey = new ArrayList<>();
+                    own.put(row.getEffectKey(), sameKey);
+                }
+                sameKey.add(row);
+            }
+        }
+        Lookup result = new Lookup();
+        for (Want w : wants)
+        {
+            AmbienceAsset current = null;
+            List<AmbienceAsset> stale = new ArrayList<>();
+            List<AmbienceAsset> rows = own.get(SoundGenKeys.effectKey(w.role, w.semanticKey, w.tier));
+            for (AmbienceAsset row : rows == null ? Collections.<AmbienceAsset>emptyList() : rows)
+            {
+                if (!new File(row.getFilePath()).isFile())
+                {
+                    assetDao.deleteById(row.getId());   // nothing to play: broken, whoever's version it is
+                }
+                else if (!SoundGenKeys.isCurrent(row))
+                {
+                    stale.add(row);
+                }
+                else if (current == null)
+                {
+                    current = row;
+                }
+            }
+            if (current != null)
+            {
+                result.found.put(w, current);
+                dropReplaced(stale, current);
+            }
+            else
+            {
+                result.missing.add(w);
+                if (!stale.isEmpty())
+                {
+                    result.stale.put(w, stale);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Deletes the out-of-date rows of a key whose {@code replacement} is stored. Their file is usually
+     * the replacement's own (same key, same name, already overwritten): only another file is deleted.
+     */
+    private void dropReplaced(@Nullable List<AmbienceAsset> stale, AmbienceAsset replacement)
+    {
+        if (stale == null)
+        {
+            return;
+        }
+        for (AmbienceAsset old : stale)
+        {
+            assetDao.deleteById(old.getId());
+            if (!old.getFilePath().equals(replacement.getFilePath()))
+            {
+                delete(new File(old.getFilePath()));
+            }
+        }
+    }
+
+    /**
+     * One engine batch for {@code lookup.missing}, with the lease held. Adds each stored sound to
+     * {@code lookup.found}, drops the out-of-date rows it replaces, and returns how many were stored;
+     * every other missing want failed (and keeps its out-of-date sound, if it has one).
+     */
+    private int generate(int projectId, Lookup lookup, @Nullable String genre, @Nullable Listener l)
+            throws InterruptedException
     {
         final List<Want> batch = new ArrayList<>();
         List<Sa3Engine.Request> requests = new ArrayList<>();
-        for (Want w : missing)
+        for (Want w : lookup.missing)
         {
             try
             {
@@ -466,8 +528,9 @@ public final class SoundGenRepository
             }
             if (stored != null)
             {
-                assets.put(w, stored);
+                lookup.found.put(w, stored);
                 generated++;
+                dropReplaced(lookup.stale.get(w), stored);   // only now: the new row exists
             }
         }
         return generated;
@@ -477,9 +540,10 @@ public final class SoundGenRepository
      * Post-processes one raw clip, writes its WAV and inserts its row.
      *
      * @return the stored row, or null when the clip is not a usable sound (nothing is written)
-     * @throws IOException      the file could not be written or moved into place (nothing is left)
+     * @throws IOException      the file could not be written or moved into place (no new file is left,
+     *                          and a file already there is untouched)
      * @throws RuntimeException the row could not be inserted, e.g. the project was deleted meanwhile
-     *                          (the file is removed again)
+     *                          (the file is removed again, unless a stored row still plays it)
      */
     @Nullable
     private AmbienceAsset store(int projectId, Want w, @Nullable float[][] raw, @Nullable String genre)
@@ -515,10 +579,8 @@ public final class SoundGenRepository
         try
         {
             Sa3Engine.writeWav(tmp, clip, clip[0].length);
-            if (wav.exists() && !wav.delete() || !tmp.renameTo(wav))
-            {
-                throw new IOException("could not move " + tmp.getName() + " into place");
-            }
+            // One step: an out-of-date sound at this path is either still whole or already replaced.
+            Files.move(tmp.toPath(), wav.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
         catch (IOException | RuntimeException e)
         {
@@ -536,10 +598,27 @@ public final class SoundGenRepository
         }
         catch (RuntimeException e)
         {
-            delete(wav);   // a file without a row would never be found, nor cleaned up
+            if (!isPlayedByAStoredRow(projectId, wav))
+            {
+                delete(wav);   // a file without a row would never be found, nor cleaned up
+            }
             throw e;
         }
         return row;
+    }
+
+    /** An out-of-date row of the same key shares its file: that row must keep something to play. */
+    private boolean isPlayedByAStoredRow(int projectId, File file)
+    {
+        String path = file.getAbsolutePath();
+        for (AmbienceAsset row : assetDao.getForProject(projectId))
+        {
+            if (path.equals(row.getFilePath()))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isBed(Want w)

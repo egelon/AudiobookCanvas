@@ -17,6 +17,9 @@ import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
+import com.nimbusbg.audiobookcanvas.data.local.entities.BookSource;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
+import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Outcome;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
 import com.nimbusbg.soundgen.Sa3Engine;
@@ -57,6 +60,11 @@ public class SoundGenRepositoryTest
 {
     private static final int SR = 44100;
     private static final long SOON_MS = 10_000;
+
+    private static final byte[] OLD_SOUND = "the old generator's sound".getBytes(StandardCharsets.UTF_8);
+    private static final String ELEVENLABS_LICENSE = "BYO-key (user ElevenLabs account)";
+    private static final String ELEVENLABS_PROVENANCE =
+            "elevenlabs:/v1/sound-generation durationMs=30000 prompt=desert wind";
 
     private static final Want DESERT_BED = new Want("bed", "desert", 3);
     private static final Want FOOTSTEPS = new Want("oneshot", "footsteps", 2);
@@ -189,10 +197,7 @@ public class SoundGenRepositoryTest
     {
         Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
         AmbienceAsset old = first.assets.get(DESERT_BED);
-        old.setProvenance("old|genre=");
-        db.ambienceAssetDao().update(old);
-        File bedFile = new File(old.getFilePath());
-        Files.write(bedFile.toPath(), "the old generator's sound".getBytes(StandardCharsets.UTF_8));
+        File bedFile = makeStale(old);
 
         Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
 
@@ -206,6 +211,160 @@ public class SoundGenRepositoryTest
             assertTrue(SoundGenKeys.isCurrent(row));
         }
         assertEquals("the old file is replaced by a real WAV", 2, Wav.read(bedFile).channels);
+    }
+
+    /** An out-of-date sound is still playable: it goes only once its replacement is stored. */
+    @Test
+    public void staleRowReplacedAfterSuccess() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset old = first.assets.get(DESERT_BED);
+        File bedFile = makeStale(old);
+        AtomicReference<String> whileTheEngineWorks = new AtomicReference<>();
+        engine.clipFor = req -> {
+            whileTheEngineWorks.set("old row " + hasRow(old.getId()) + ", old file " + holdsOldSound(bedFile));
+            return FakeEngine.sound(req);
+        };
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals("old row true, old file true", whileTheEngineWorks.get());
+        assertEquals(1, second.generated);
+        assertEquals(1, second.reused);
+        AmbienceAsset fresh = second.assets.get(DESERT_BED);
+        assertNotEquals("the outcome hands back the new row", old.getId(), fresh.getId());
+        assertTrue(SoundGenKeys.isCurrent(fresh));
+        assertTrue(hasRow(fresh.getId()));
+        assertFalse("the old row goes once the new one is stored", hasRow(old.getId()));
+        assertEquals(2, db.ambienceAssetDao().getForProject(projectId).size());
+        assertEquals(bedFile.getAbsolutePath(), fresh.getFilePath());
+        assertEquals("the old file's content is replaced by the new WAV", 2, Wav.read(bedFile).channels);
+    }
+
+    @Test
+    public void staleRowKeptWhenBatchFails() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset old = first.assets.get(DESERT_BED);
+        File bedFile = makeStale(old);
+        engine.failure = new IOException("the sound model is not installed");
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(0, second.generated);
+        assertEquals(1, second.reused);
+        assertEquals(1, second.failed);
+        assertNull("a stale sound is not handed out as the wanted one", second.assets.get(DESERT_BED));
+        assertTrue("the old row survives a failed batch", hasRow(old.getId()));
+        assertTrue("and so does its file", holdsOldSound(bedFile));
+        assertEquals(2, db.ambienceAssetDao().getForProject(projectId).size());
+    }
+
+    @Test
+    public void staleRowKeptWhenItsNewClipIsUnusable() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset old = first.assets.get(DESERT_BED);
+        File bedFile = makeStale(old);
+        engine.clipFor = req -> {
+            float[][] clip = FakeEngine.sound(req);
+            clip[0][7] = Float.NaN;
+            return clip;
+        };
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, second.failed);
+        assertTrue(hasRow(old.getId()));
+        assertTrue(holdsOldSound(bedFile));
+    }
+
+    /** Only the keys a call asks for are looked at: another scene's out-of-date sound is not its business. */
+    @Test
+    public void unwantedStaleRowUntouched() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset old = first.assets.get(DESERT_BED);
+        File bedFile = makeStale(old);
+
+        Outcome reuseOnly = repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+        Outcome generating = repo.ensureGeneratedSync(projectId,
+                Collections.singletonList(new Want("bed", "rain", 1)), null, null);
+
+        assertEquals(1, reuseOnly.reused);
+        assertEquals(1, generating.generated);
+        assertTrue(hasRow(old.getId()));
+        assertTrue(holdsOldSound(bedFile));
+        assertEquals(3, db.ambienceAssetDao().getForProject(projectId).size());
+    }
+
+    /** A wanted key's row whose file is gone is broken whatever made it: an unwanted one is still left alone. */
+    @Test
+    public void unwantedRowWithAMissingFileUntouched() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset bed = first.assets.get(DESERT_BED);
+        assertTrue(new File(bed.getFilePath()).delete());
+
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertTrue(hasRow(bed.getId()));
+    }
+
+    /** Rows another generator made carry the same GENERATED tag; they are invisible to this one. */
+    @Test
+    public void foreignGeneratedRowUntouched() throws Exception
+    {
+        // What the ElevenLabs path stores for the same sound.
+        AmbienceAsset eleven = foreignRow("desert", ELEVENLABS_LICENSE, ELEVENLABS_PROVENANCE, "eleven_desert_3.mp3");
+        // This generator's key under another maker's licence, and its licence under another key.
+        AmbienceAsset foreignLicence = foreignRow("gen:bed:desert:3", ELEVENLABS_LICENSE, ELEVENLABS_PROVENANCE,
+                "foreign_licence.mp3");
+        AmbienceAsset foreignKey = foreignRow("desert", "SA3-Generated", "old|genre=", "foreign_key.wav");
+        // And a foreign row whose file is gone: still not this generator's to delete.
+        AmbienceAsset foreignBroken = foreignRow("gen:bed:desert:3", ELEVENLABS_LICENSE, ELEVENLABS_PROVENANCE,
+                "foreign_broken.mp3");
+        assertTrue(new File(foreignBroken.getFilePath()).delete());
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals("a foreign row is not reused", 0, out.reused);
+        assertEquals(1, out.generated);
+        AmbienceAsset made = out.assets.get(DESERT_BED);
+        assertEquals("SA3-Generated", made.getLicense());
+        for (AmbienceAsset foreign : Arrays.asList(eleven, foreignLicence, foreignKey))
+        {
+            assertNotEquals(foreign.getId(), made.getId());
+            assertTrue(foreign.getFilePath(), hasRow(foreign.getId()));
+            assertTrue(foreign.getFilePath(), holdsOldSound(new File(foreign.getFilePath())));
+        }
+        assertTrue(hasRow(foreignBroken.getId()));
+        assertEquals(5, db.ambienceAssetDao().getForProject(projectId).size());
+    }
+
+    /** Deleting an asset row deletes the scene layers that point at it: only a stored replacement may cost that. */
+    @Test
+    public void layersOfAnUnwantedOrFailedStaleSoundSurvive() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset old = first.assets.get(DESERT_BED);
+        makeStale(old);
+        int bookSourceId = (int) db.bookSourceDao().insert(
+                new BookSource(projectId, "book.txt", 100, "UTF-8", new Date()));
+        int sceneId = (int) db.sceneDao().insert(new Scene(projectId, bookSourceId, 0, 100));
+        db.sceneLayerDao().insert(new SceneLayer(sceneId, old.getId(), "BED", 15, null, 0));
+
+        // Another scene's call, which does not want the bed.
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertEquals(1, db.sceneLayerDao().getLayersForScene(sceneId).size());
+
+        // A call that wants it, but cannot make it.
+        engine.failure = new IOException("boom");
+        repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, db.sceneLayerDao().getLayersForScene(sceneId).size());
+        assertEquals(old.getId(), db.sceneLayerDao().getLayersForScene(sceneId).get(0).getAssetId());
     }
 
     /** Review Focus 4: two scene jobs needing the same new cue at once generate it once. */
@@ -689,6 +848,53 @@ public class SoundGenRepositoryTest
     {
         File[] files = SoundGenRepository.projectDir(context, project).listFiles();
         return files == null ? new File[0] : files;
+    }
+
+    /** Turns a stored sound into one an earlier generator made; its file gets recognisable content. */
+    private File makeStale(AmbienceAsset row) throws IOException
+    {
+        row.setProvenance("old|genre=");
+        db.ambienceAssetDao().update(row);
+        File file = new File(row.getFilePath());
+        Files.write(file.toPath(), OLD_SOUND);
+        return file;
+    }
+
+    /** A GENERATED row of this project that is not this generator's, with an existing file. */
+    private AmbienceAsset foreignRow(String effectKey, String license, String provenance, String fileName)
+            throws IOException
+    {
+        File file = new File(context.getFilesDir(), fileName);
+        Files.write(file.toPath(), OLD_SOUND);
+        AmbienceAsset row = new AmbienceAsset(projectId, effectKey, "BED", 3, file.getAbsolutePath(), 0, 0,
+                "GENERATED", license, provenance);
+        row.setSemanticKey("desert");
+        row.setId((int) db.ambienceAssetDao().insert(row));
+        return row;
+    }
+
+    private boolean hasRow(int id)
+    {
+        for (AmbienceAsset row : db.ambienceAssetDao().getForProject(projectId))
+        {
+            if (row.getId() == id)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean holdsOldSound(File file)
+    {
+        try
+        {
+            return file.isFile() && Arrays.equals(OLD_SOUND, Files.readAllBytes(file.toPath()));
+        }
+        catch (IOException e)
+        {
+            throw new AssertionError(e);
+        }
     }
 
     private static AmbienceAsset rowFor(List<AmbienceAsset> rows, String effectKey)
