@@ -25,6 +25,10 @@ public interface AmbienceAssetDao extends BaseDao<AmbienceAsset> {
     @Query("SELECT * FROM ambienceAsset WHERE project_id = :projectId")
     List<AmbienceAsset> getForProject(int projectId);
 
+    // Remove one row (a stale generated asset); sceneLayer rows pointing at it CASCADE.
+    @Query("DELETE FROM ambienceAsset WHERE id = :id")
+    void deleteById(int id);
+
     // Global bundled assets belonging to an OWNED bundle — the candidate catalog the Phase 4
     // cue resolver scopes to (project_id IS NULL = global bundled rows; ownership via soundBundle).
     @Query("SELECT * FROM ambienceAsset WHERE project_id IS NULL "

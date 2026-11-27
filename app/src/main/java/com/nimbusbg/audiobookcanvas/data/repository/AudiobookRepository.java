@@ -161,10 +161,13 @@ public class AudiobookRepository
         });
     }
     
+    // Every project delete also removes the project's generated sounds (filesDir/ambience_gen/<id>/):
+    // their ambienceAsset rows go by CASCADE, the files only here.
     public void deleteProjectWithMetadataById(int id, final DeletedItemListener onDeleteListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
             projectWithMetadataDao.deleteProjectWithMetadataById(id);
+            SoundGenRepository.deleteProjectFiles(application, id);
             onDeleteListener.onDelete();
         });
     }
@@ -173,6 +176,10 @@ public class AudiobookRepository
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
             projectWithMetadataDao.deleteProjectsWithMetadataByIds(ids);
+            for (Integer id : ids)
+            {
+                SoundGenRepository.deleteProjectFiles(application, id);
+            }
             onDeleteListener.onDelete();
         });
     }
@@ -181,6 +188,7 @@ public class AudiobookRepository
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
             projectWithMetadataDao.deleteProjectWithMetadataById(id);
+            SoundGenRepository.deleteProjectFiles(application, id);
             onDeleteListener.onDelete();
         });
     }

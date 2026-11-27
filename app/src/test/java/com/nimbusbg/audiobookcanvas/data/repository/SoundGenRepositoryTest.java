@@ -1,0 +1,820 @@
+package com.nimbusbg.audiobookcanvas.data.repository;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+
+import androidx.room.Room;
+import androidx.test.core.app.ApplicationProvider;
+
+import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenKeys;
+import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
+import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
+import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
+import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Outcome;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
+import com.nimbusbg.soundgen.Sa3Engine;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+
+/**
+ * {@link SoundGenRepository} over an in-memory Room database and a fake engine (no native code): what
+ * is generated, what is reused, what counts as failed, and that the big-model lease is always given
+ * back.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33)
+public class SoundGenRepositoryTest
+{
+    private static final int SR = 44100;
+    private static final long SOON_MS = 10_000;
+
+    private static final Want DESERT_BED = new Want("bed", "desert", 3);
+    private static final Want FOOTSTEPS = new Want("oneshot", "footsteps", 2);
+    private static final List<Want> BOTH = Arrays.asList(DESERT_BED, FOOTSTEPS);
+
+    private Context context;
+    private AudiobookProjectDatabase db;
+    private int projectId;
+    private FakeEngine engine;
+    private FakeProbe probe;
+    private SoundGenRepository repo;
+
+    @Before
+    public void setUp()
+    {
+        BigModelGate.resetForTest();
+        BigModelGate.setRecheckMillisForTest(20);
+        context = ApplicationProvider.getApplicationContext();
+        db = Room.inMemoryDatabaseBuilder(context, AudiobookProjectDatabase.class)
+                .allowMainThreadQueries()
+                .build();
+        projectId = newProject();
+        engine = new FakeEngine();
+        probe = new FakeProbe();
+        repo = new SoundGenRepository(context, db, engine, probe);
+    }
+
+    @After
+    public void tearDown()
+    {
+        BigModelGate.resetForTest();
+        SoundGenActivity.idle();
+        db.close();
+    }
+
+    // ---- the brief's cases -------------------------------------------------------------------
+
+    @Test
+    public void generatesMissingOnceThenReuses() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, "fantasy", null);
+
+        assertEquals(2, first.generated);
+        assertEquals(0, first.reused);
+        assertEquals(0, first.failed);
+        assertEquals(1, engine.calls.get());
+        assertTrue("the lease is held while the engine runs", engine.leaseHeldDuringCall);
+        assertFalse(BigModelGate.isGeneratorActive());
+        for (Want w : BOTH)
+        {
+            File f = new File(first.assets.get(w).getFilePath());
+            assertTrue(f.getPath(), f.isAbsolute() && f.isFile());
+            Wav wav = Wav.read(f);
+            assertEquals("stereo", 2, wav.channels);
+            assertEquals(SR, wav.sampleRate);
+            assertEquals(16, wav.bits);
+        }
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, "fantasy", null);
+
+        assertEquals(0, second.generated);
+        assertEquals(2, second.reused);
+        assertEquals(0, second.failed);
+        assertEquals("no new engine call", 1, engine.calls.get());
+        assertEquals(first.assets.get(DESERT_BED).getId(), second.assets.get(DESERT_BED).getId());
+        assertEquals(first.assets.get(FOOTSTEPS).getId(), second.assets.get(FOOTSTEPS).getId());
+    }
+
+    @Test
+    public void rowFields() throws Exception
+    {
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, "fantasy", null);
+
+        AmbienceAsset bed = out.assets.get(DESERT_BED);
+        assertEquals("GENERATED", bed.getSource());
+        assertEquals("desert", bed.getSemanticKey());
+        assertEquals("BED", bed.getCategory());
+        assertEquals(3, bed.getIntensityLevel());
+        assertTrue(bed.getProvenance().startsWith(SoundGenKeys.GENERATOR_ID));
+        assertEquals(SoundGenKeys.GENERATOR_ID + "|genre=fantasy", bed.getProvenance());
+        assertEquals(Integer.valueOf(projectId), bed.getProjectId());
+        assertEquals("gen:bed:desert:3", bed.getEffectKey());
+        assertEquals("SA3-Generated", bed.getLicense());
+        assertEquals("generated", bed.getBundleId());
+        assertEquals(0.0, bed.getValence(), 0.0);
+        assertEquals(0.0, bed.getArousal(), 0.0);
+        // ':' is not legal in a Windows file name, so the key's colons become underscores.
+        File dir = new File(new File(context.getFilesDir(), "ambience_gen"), String.valueOf(projectId));
+        assertEquals(new File(dir, "gen_bed_desert_3.wav").getAbsolutePath(), bed.getFilePath());
+
+        AmbienceAsset shot = out.assets.get(FOOTSTEPS);
+        assertEquals("ONESHOT", shot.getCategory());
+        assertEquals("footsteps", shot.getSemanticKey());
+        assertEquals(2, shot.getIntensityLevel());
+        assertEquals("gen:oneshot:footsteps:2", shot.getEffectKey());
+        assertEquals(new File(dir, "gen_oneshot_footsteps_2.wav").getAbsolutePath(), shot.getFilePath());
+
+        // The assets handed back carry the ids of the stored rows (scene layers point at them).
+        List<AmbienceAsset> rows = db.ambienceAssetDao().getForProject(projectId);
+        assertEquals(2, rows.size());
+        assertNotEquals(0, bed.getId());
+        assertEquals(bed.getId(), rowFor(rows, "gen:bed:desert:3").getId());
+        assertEquals(shot.getId(), rowFor(rows, "gen:oneshot:footsteps:2").getId());
+        assertEquals("GENERATED", rowFor(rows, "gen:bed:desert:3").getSource());
+    }
+
+    /** Review Focus 2: a row whose file is gone counts as not generated. */
+    @Test
+    public void missingFileRegenerates() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        File bedFile = new File(first.assets.get(DESERT_BED).getFilePath());
+        assertTrue(bedFile.delete());
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, second.generated);
+        assertEquals(1, second.reused);
+        assertEquals(0, second.failed);
+        assertEquals(2, engine.calls.get());
+        assertEquals("only the bed is asked for again", 3, engine.requests.size());
+        assertTrue(bedFile.isFile());
+        assertEquals("the dead row is replaced, not kept beside the new one",
+                2, db.ambienceAssetDao().getForProject(projectId).size());
+        assertNotEquals(first.assets.get(DESERT_BED).getId(), second.assets.get(DESERT_BED).getId());
+    }
+
+    @Test
+    public void staleGeneratorIdRegenerates() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset old = first.assets.get(DESERT_BED);
+        old.setProvenance("old|genre=");
+        db.ambienceAssetDao().update(old);
+        File bedFile = new File(old.getFilePath());
+        Files.write(bedFile.toPath(), "the old generator's sound".getBytes(StandardCharsets.UTF_8));
+
+        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, second.generated);
+        assertEquals(1, second.reused);
+        List<AmbienceAsset> rows = db.ambienceAssetDao().getForProject(projectId);
+        assertEquals(2, rows.size());
+        for (AmbienceAsset row : rows)
+        {
+            assertNotEquals("the old row is deleted", old.getId(), row.getId());
+            assertTrue(SoundGenKeys.isCurrent(row));
+        }
+        assertEquals("the old file is replaced by a real WAV", 2, Wav.read(bedFile).channels);
+    }
+
+    /** Review Focus 4: two scene jobs needing the same new cue at once generate it once. */
+    @Test
+    public void concurrentCallsGenerateOnce() throws Exception
+    {
+        engine.delayMs = 150;
+        List<Want> wants = Collections.singletonList(FOOTSTEPS);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Outcome> outcomes = Collections.synchronizedList(new ArrayList<>());
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        List<Thread> threads = new ArrayList<>();
+        for (int i = 0; i < 2; i++)
+        {
+            Thread t = new Thread(() -> {
+                try
+                {
+                    start.await();
+                    outcomes.add(new SoundGenRepository(context, db, engine, probe)
+                            .ensureGeneratedSync(projectId, wants, null, null));
+                }
+                catch (Throwable e)
+                {
+                    error.set(e);
+                }
+            });
+            t.start();
+            threads.add(t);
+        }
+        start.countDown();
+        for (Thread t : threads)
+        {
+            t.join(SOON_MS);
+            assertFalse(t.isAlive());
+        }
+
+        assertNull(error.get());
+        assertEquals("the engine is called once in total", 1, engine.calls.get());
+        assertEquals(2, outcomes.size());
+        assertEquals(1, outcomes.get(0).generated + outcomes.get(1).generated);
+        assertEquals(1, outcomes.get(0).reused + outcomes.get(1).reused);
+        assertEquals(outcomes.get(0).assets.get(FOOTSTEPS).getId(), outcomes.get(1).assets.get(FOOTSTEPS).getId());
+        assertEquals(1, db.ambienceAssetDao().getForProject(projectId).size());
+    }
+
+    @Test
+    public void engineFailureCountsFailedNoRow() throws Exception
+    {
+        engine.failure = new IOException("the sound model is not installed");
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(0, out.generated);
+        assertEquals(0, out.reused);
+        assertEquals(2, out.failed);
+        assertTrue(out.assets.isEmpty());
+        assertTrue(db.ambienceAssetDao().getForProject(projectId).isEmpty());
+        assertEquals("no .tmp (or any other) file is left", 0, filesOf(projectId).length);
+    }
+
+    @Test
+    public void releasesGateOnFailure() throws Exception
+    {
+        engine.failure = new IllegalStateException("boom");
+
+        repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertTrue(engine.leaseHeldDuringCall);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    // ---- the rulings -------------------------------------------------------------------------
+
+    /** A native failure is an Error, not an Exception: it must not escape as one either. */
+    @Test
+    public void engineErrorCountsFailedAndReleasesTheGate() throws Exception
+    {
+        engine.error = new UnsatisfiedLinkError("no LiteRt in a JVM test");
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(2, out.failed);
+        assertFalse(BigModelGate.isGeneratorActive());
+
+        engine.error = null;
+        Outcome next = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals("the engine thread survived it", 2, next.generated);
+    }
+
+    /** The re-read after the lease: what another job made while this one waited is reused. */
+    @Test
+    public void recheckAfterTheGateReusesWhatAppearedMeanwhile() throws Exception
+    {
+        AtomicInteger asked = new AtomicInteger();
+        probe.onAsk = () -> {
+            if (asked.getAndIncrement() == 0)
+            {
+                storeAsAnotherJobWould(DESERT_BED);
+            }
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, asked.get());
+        assertEquals("nothing left to generate after the re-read", 0, engine.calls.get());
+        assertEquals(0, out.generated);
+        assertEquals(1, out.reused);
+        assertEquals(0, out.failed);
+        assertNotNull(out.assets.get(DESERT_BED));
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    @Test
+    public void nothingMissingNeverTouchesTheGate() throws Exception
+    {
+        repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        probe.asked.set(0);
+
+        Outcome reuse = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        Outcome none = repo.ensureGeneratedSync(projectId, Collections.<Want>emptyList(), null, null);
+
+        assertEquals(2, reuse.reused);
+        assertEquals(0, none.generated + none.reused + none.failed);
+        assertTrue(none.assets.isEmpty());
+        assertEquals("no lease is asked for when nothing is generated", 0, probe.asked.get());
+    }
+
+    @Test
+    public void duplicateWantsAreGeneratedOnce() throws Exception
+    {
+        Outcome out = repo.ensureGeneratedSync(projectId,
+                Arrays.asList(FOOTSTEPS, new Want("oneshot", "footsteps", 2)), null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(1, engine.requests.size());
+    }
+
+    @Test
+    public void requestsCarryPromptLengthAndSeed() throws Exception
+    {
+        repo.ensureGeneratedSync(projectId, BOTH, "fantasy", null);
+
+        assertEquals(2, engine.requests.size());
+        Sa3Engine.Request bed = engine.requests.get(0);
+        assertEquals(SoundGenPrompts.build("bed", "desert", 3, "fantasy"), bed.prompt);
+        assertTrue(bed.prompt, bed.prompt.startsWith("intense ") && bed.prompt.endsWith(", fantasy"));
+        assertEquals(38.6f, bed.seconds, 0f);
+        assertEquals("a bed fills DiT rung 416 exactly", 416, Sa3Engine.ditRung(Sa3Engine.latents(bed.seconds)));
+        assertEquals(416, Sa3Engine.latents(bed.seconds));
+        assertEquals(SoundGenKeys.seed(projectId, "gen:bed:desert:3"), bed.seed);
+
+        Sa3Engine.Request shot = engine.requests.get(1);
+        assertEquals(SoundGenPrompts.build("oneshot", "footsteps", 2, "fantasy"), shot.prompt);
+        assertEquals(4.45f, shot.seconds, 0f);
+        assertEquals("a one-shot fills DiT rung 48 exactly", 48, Sa3Engine.latents(shot.seconds));
+        assertEquals(SoundGenKeys.seed(projectId, "gen:oneshot:footsteps:2"), shot.seed);
+    }
+
+    @Test
+    public void bedIsLoopedAndOneShotTrimmedBothAtPackLoudness() throws Exception
+    {
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        // Bed: the 2 s crossfade is folded away, whole-clip RMS at -21 dBFS.
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(Math.round(38.6f * SR) - 88200, bed.frames);
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+
+        // One-shot: the fake's sound lasts 1 s; the silence after it is cut (plus the 50 ms fade),
+        // and its sounding part sits at -13 dBFS.
+        Wav shot = Wav.read(new File(out.assets.get(FOOTSTEPS).getFilePath()));
+        assertEquals(SR + 2205, shot.frames);
+        assertEquals(-13.0, shot.rmsDbfs(0, SR), 0.2);
+    }
+
+    /** R17: the RAW clip is judged, because post-processing would hide a NaN and lift near-silence. */
+    @Test
+    public void nanClipFailsAlone() throws Exception
+    {
+        engine.clipFor = req -> {
+            float[][] clip = FakeEngine.sound(req);
+            if (req.seconds < 10)
+            {
+                clip[1][1234] = Float.NaN;
+            }
+            return clip;
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(1, out.failed);
+        assertNotNull(out.assets.get(DESERT_BED));
+        assertNull(out.assets.get(FOOTSTEPS));
+        assertEquals(1, db.ambienceAssetDao().getForProject(projectId).size());
+        assertEquals("only the bed's file", 1, filesOf(projectId).length);
+    }
+
+    @Test
+    public void infiniteClipFails() throws Exception
+    {
+        engine.clipFor = req -> {
+            float[][] clip = FakeEngine.sound(req);
+            clip[0][0] = Float.POSITIVE_INFINITY;
+            return clip;
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertEquals(1, out.failed);
+        assertEquals(0, filesOf(projectId).length);
+    }
+
+    @Test
+    public void nearSilentClipFailsButAQuietRealOneIsKept() throws Exception
+    {
+        // Uniform noise of amplitude a has RMS a/sqrt(3): 0.0003 is -75 dBFS, 0.0008 is -67 dBFS.
+        engine.clipFor = req -> FakeEngine.noise(req, req.seconds < 10 ? 0.0003f : 0.0008f, req.seconds);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals("under -70 dBFS is a failed generation", 1, out.failed);
+        assertNull(out.assets.get(FOOTSTEPS));
+        assertEquals("-67 dBFS is quiet, not failed", 1, out.generated);
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+    }
+
+    @Test
+    public void emptyOrMissingClipFails() throws Exception
+    {
+        engine.clipFor = req -> req.seconds < 10 ? new float[2][0] : null;
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(2, out.failed);
+        assertEquals(0, filesOf(projectId).length);
+    }
+
+    /** The row cannot be inserted (its project is gone): the file written for it is removed again. */
+    @Test
+    public void projectDeletedMidBatchFailsAndLeavesNoFile() throws Exception
+    {
+        engine.clipFor = req -> {
+            db.projectWithMetadataDao().deleteProjectWithMetadataById(projectId);
+            return FakeEngine.sound(req);
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertEquals(0, out.generated);
+        assertEquals(1, out.failed);
+        assertTrue(out.assets.isEmpty());
+        assertEquals(0, filesOf(projectId).length);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    @Test
+    public void aFileThatCannotBeWrittenFailsAlone() throws Exception
+    {
+        // A directory sits where the one-shot's temporary file has to go.
+        File dir = SoundGenRepository.projectDir(context, projectId);
+        File blocker = new File(dir, "gen_oneshot_footsteps_2.wav.tmp");
+        assertTrue(new File(blocker, "x").mkdirs());
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(1, out.failed);
+        assertNotNull(out.assets.get(DESERT_BED));
+        assertNull(out.assets.get(FOOTSTEPS));
+        assertEquals(1, db.ambienceAssetDao().getForProject(projectId).size());
+        assertFalse(new File(dir, "gen_oneshot_footsteps_2.wav").exists());
+    }
+
+    @Test
+    public void aCueWithNoPromptFailsAloneAndTheRestIsGenerated() throws Exception
+    {
+        Want unknown = new Want("bed", "no_such_key", 1);
+        Want upperCaseRole = new Want("BED", "desert", 3);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Arrays.asList(unknown, FOOTSTEPS, upperCaseRole),
+                null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(2, out.failed);
+        assertEquals("only the cue that has a prompt reaches the engine", 1, engine.requests.size());
+        assertNotNull(out.assets.get(FOOTSTEPS));
+    }
+
+    @Test
+    public void listenerHearsEachCueAndTheStatusEndsIdle() throws Exception
+    {
+        List<String> heard = Collections.synchronizedList(new ArrayList<>());
+        List<SoundGenActivity.Phase> phases = Collections.synchronizedList(new ArrayList<>());
+        SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
+        {
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+                heard.add("waiting " + r);
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+                heard.add(done + "/" + total + " " + current + " " + stage + " " + step + "/" + steps);
+                SoundGenActivity.generating(12, "'" + current.semanticKey + "'", done, total, step, steps, 0);
+                phases.add(SoundGenActivity.current().phase);
+            }
+        };
+
+        repo.ensureGeneratedSync(projectId, BOTH, null, listener);
+
+        assertEquals(Arrays.asList(
+                "0/2 bed:desert:3 TEXT 0/0",
+                "1/2 oneshot:footsteps:2 TEXT 0/0",
+                "0/2 bed:desert:3 DIFFUSION 1/2",
+                "0/2 bed:desert:3 DIFFUSION 2/2",
+                "1/2 oneshot:footsteps:2 DIFFUSION 1/2",
+                "1/2 oneshot:footsteps:2 DIFFUSION 2/2",
+                "0/2 bed:desert:3 DECODE 0/0",
+                "1/2 oneshot:footsteps:2 DECODE 0/0"), heard);
+        assertEquals(SoundGenActivity.Phase.GENERATING, phases.get(0));
+        assertEquals("the batch's end puts the status back to idle",
+                SoundGenActivity.Phase.IDLE, SoundGenActivity.current().phase);
+    }
+
+    @Test
+    public void statusEndsIdleAfterAFailedBatchToo() throws Exception
+    {
+        engine.failure = new IOException("boom");
+        SoundGenActivity.waiting(12, BigModelGate.WaitReason.VOICE_ENGINE);
+        SoundGenActivity.State waiting = SoundGenActivity.current();
+        assertEquals(SoundGenActivity.Phase.WAITING, waiting.phase);
+        assertEquals(BigModelGate.WaitReason.VOICE_ENGINE, waiting.waitReason);
+        assertEquals(12, waiting.sceneId);
+
+        repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(SoundGenActivity.Phase.IDLE, SoundGenActivity.current().phase);
+        assertNull(SoundGenActivity.current().waitReason);
+    }
+
+    @Test
+    public void interruptedWhileWaitingThrowsHoldsNothingAndTheNextCallWorks() throws Exception
+    {
+        probe.analysisLoaded = true;   // the gate waits for the analysis model
+        CountDownLatch waiting = new CountDownLatch(1);
+        SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
+        {
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+                if (r == BigModelGate.WaitReason.ANALYSIS_MODEL)
+                {
+                    waiting.countDown();
+                }
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+            }
+        };
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        AtomicReference<Boolean> flagRestored = new AtomicReference<>();
+        Thread job = new Thread(() -> {
+            try
+            {
+                repo.ensureGeneratedSync(projectId, BOTH, null, listener);
+            }
+            catch (Throwable e)
+            {
+                thrown.set(e);
+                flagRestored.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        job.start();
+        assertTrue(waiting.await(SOON_MS, TimeUnit.MILLISECONDS));
+
+        job.interrupt();
+        job.join(SOON_MS);
+
+        assertFalse(job.isAlive());
+        assertTrue(String.valueOf(thrown.get()), thrown.get() instanceof InterruptedException);
+        assertEquals("the caller's interrupt flag is restored", Boolean.TRUE, flagRestored.get());
+        assertEquals(0, engine.calls.get());
+
+        probe.analysisLoaded = false;
+        Outcome next = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals("the engine thread and the lease are free again", 2, next.generated);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    @Test
+    public void deleteProjectFilesRemovesOnlyThatProjectsSounds() throws Exception
+    {
+        int other = newProject();
+        repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        repo.ensureGeneratedSync(other, Collections.singletonList(FOOTSTEPS), null, null);
+        assertEquals(2, filesOf(projectId).length);
+
+        SoundGenRepository.deleteProjectFiles(context, projectId);
+
+        assertFalse(SoundGenRepository.projectDir(context, projectId).exists());
+        assertEquals(1, filesOf(other).length);
+        SoundGenRepository.deleteProjectFiles(context, projectId);   // nothing there: no error
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------
+
+    private int newProject()
+    {
+        long rowId = db.projectWithMetadataDao().insertProject(new AudiobookProject(
+                "1", false, 0, "Book", "in.txt", "out.xml", "book", new Date(), new Date()));
+        return db.projectWithMetadataDao().getProjectIdByRowId(rowId);
+    }
+
+    private File[] filesOf(int project)
+    {
+        File[] files = SoundGenRepository.projectDir(context, project).listFiles();
+        return files == null ? new File[0] : files;
+    }
+
+    private static AmbienceAsset rowFor(List<AmbienceAsset> rows, String effectKey)
+    {
+        for (AmbienceAsset row : rows)
+        {
+            if (effectKey.equals(row.getEffectKey()))
+            {
+                return row;
+            }
+        }
+        throw new AssertionError("no row for " + effectKey);
+    }
+
+    /** A current row and its file, as a batch that finished meanwhile leaves them. */
+    private void storeAsAnotherJobWould(Want w)
+    {
+        String key = SoundGenKeys.effectKey(w.role, w.semanticKey, w.tier);
+        File dir = SoundGenRepository.projectDir(context, projectId);
+        File file = new File(dir, SoundGenRepository.fileName(key));
+        try
+        {
+            assertTrue(dir.isDirectory() || dir.mkdirs());
+            Files.write(file.toPath(), new byte[]{1, 2, 3});
+        }
+        catch (IOException e)
+        {
+            throw new AssertionError(e);
+        }
+        AmbienceAsset row = new AmbienceAsset(projectId, key, "BED", w.tier, file.getAbsolutePath(), 0, 0,
+                "GENERATED", "SA3-Generated", SoundGenKeys.provenance(null));
+        row.setSemanticKey(w.semanticKey);
+        row.setBundleId("generated");
+        db.ambienceAssetDao().insert(row);
+    }
+
+    /** Nothing loaded, unless a test says so. */
+    private static final class FakeProbe implements BigModelGate.Probe
+    {
+        final AtomicInteger asked = new AtomicInteger();
+        volatile boolean analysisLoaded;
+        volatile Runnable onAsk;
+
+        @Override
+        public boolean analysisModelLoaded()
+        {
+            asked.incrementAndGet();
+            Runnable r = onAsk;
+            if (r != null)
+            {
+                r.run();
+            }
+            return analysisLoaded;
+        }
+
+        @Override
+        public boolean kittenLoaded()
+        {
+            return false;
+        }
+
+        @Override
+        public void releaseKittenBlocking()
+        {
+        }
+    }
+
+    /** Deterministic stereo noise per request; counts its calls and reports progress like the engine. */
+    private static final class FakeEngine implements SoundGenRepository.ClipEngine
+    {
+        private static final int STEPS = 2;
+
+        final AtomicInteger calls = new AtomicInteger();
+        final List<Sa3Engine.Request> requests = Collections.synchronizedList(new ArrayList<>());
+        volatile Exception failure;
+        volatile Error error;
+        volatile long delayMs;
+        volatile boolean leaseHeldDuringCall;
+        volatile Function<Sa3Engine.Request, float[][]> clipFor = FakeEngine::sound;
+
+        @Override
+        public List<float[][]> generate(List<Sa3Engine.Request> reqs, Sa3Engine.Progress p) throws Exception
+        {
+            calls.incrementAndGet();
+            requests.addAll(reqs);
+            leaseHeldDuringCall = BigModelGate.isGeneratorActive();
+            if (delayMs > 0)
+            {
+                Thread.sleep(delayMs);
+            }
+            if (error != null)
+            {
+                throw error;
+            }
+            if (failure != null)
+            {
+                throw failure;
+            }
+            int n = reqs.size();
+            for (int i = 0; i < n; i++)
+            {
+                p.onStage(Sa3Engine.Stage.TEXT, i, n, 0, 0);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                for (int step = 1; step <= STEPS; step++)
+                {
+                    p.onStage(Sa3Engine.Stage.DIFFUSION, i, n, step, STEPS);
+                }
+            }
+            List<float[][]> clips = new ArrayList<>();
+            for (int i = 0; i < n; i++)
+            {
+                p.onStage(Sa3Engine.Stage.DECODE, i, n, 0, 0);
+                clips.add(clipFor.apply(reqs.get(i)));
+            }
+            return clips;
+        }
+
+        /** A bed sounds for its whole length; a one-shot for its first second, then silence. */
+        static float[][] sound(Sa3Engine.Request req)
+        {
+            return noise(req, 0.1f, req.seconds < 10 ? 1f : req.seconds);
+        }
+
+        /** {@code [2][round(seconds * 44100)]}: uniform noise of {@code amplitude} for {@code soundSeconds}. */
+        static float[][] noise(Sa3Engine.Request req, float amplitude, float soundSeconds)
+        {
+            int frames = Math.round(req.seconds * SR);
+            int sounding = Math.min(frames, Math.round(soundSeconds * SR));
+            Random random = new Random(req.seed);
+            float[][] clip = new float[2][frames];
+            for (int i = 0; i < sounding; i++)
+            {
+                clip[0][i] = (random.nextFloat() * 2 - 1) * amplitude;
+                clip[1][i] = (random.nextFloat() * 2 - 1) * amplitude;
+            }
+            return clip;
+        }
+    }
+
+    /** A parsed 16-bit PCM WAV with the canonical 44-byte header. */
+    private static final class Wav
+    {
+        final int channels;
+        final int sampleRate;
+        final int bits;
+        final int frames;
+        private final short[] samples;
+
+        private Wav(int channels, int sampleRate, int bits, short[] samples)
+        {
+            this.channels = channels;
+            this.sampleRate = sampleRate;
+            this.bits = bits;
+            this.samples = samples;
+            this.frames = samples.length / channels;
+        }
+
+        static Wav read(File f) throws IOException
+        {
+            byte[] bytes = Files.readAllBytes(f.toPath());
+            assertEquals("RIFF", new String(bytes, 0, 4, StandardCharsets.US_ASCII));
+            assertEquals("WAVE", new String(bytes, 8, 4, StandardCharsets.US_ASCII));
+            assertEquals("data", new String(bytes, 36, 4, StandardCharsets.US_ASCII));
+            ByteBuffer b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+            int dataBytes = b.getInt(40);
+            assertEquals("the header's length is the file's", bytes.length - 44, dataBytes);
+            short[] samples = new short[dataBytes / 2];
+            b.position(44);
+            b.asShortBuffer().get(samples);
+            return new Wav(b.getShort(22), b.getInt(24), b.getShort(34), samples);
+        }
+
+        /** RMS over all channels of frames {@code [from, to)}, in dBFS. */
+        double rmsDbfs(int from, int to)
+        {
+            double sum = 0;
+            for (int i = from * channels; i < to * channels; i++)
+            {
+                double v = samples[i] / 32768.0;
+                sum += v * v;
+            }
+            return 10 * Math.log10(sum / ((double) (to - from) * channels));
+        }
+    }
+}

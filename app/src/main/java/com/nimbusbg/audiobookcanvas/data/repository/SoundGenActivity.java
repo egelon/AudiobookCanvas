@@ -1,0 +1,124 @@
+package com.nimbusbg.audiobookcanvas.data.repository;
+
+import androidx.annotation.Nullable;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
+
+/**
+ * What the on-device sound generator is doing right now, for the generator card and the processing
+ * notification: waiting for the big-model lease (and why), loading, or which sound of which scene it
+ * is making.
+ *
+ * <p>Process-wide static LiveData, like {@link ModelActivity}: the work outlives any screen, and there
+ * is one generator. Any thread may post. Who posts what: the scene job that asked for the sounds
+ * posts {@link #waiting}, {@link #loading}, {@link #generating} and {@link #failed} from its
+ * {@link SoundGenRepository.Listener} (only it knows the scene); {@link SoundGenRepository} posts
+ * {@link #idle} when a batch ends, whatever its result, so a status can never outlive its batch.</p>
+ */
+public final class SoundGenActivity
+{
+    public enum Phase { IDLE, WAITING, LOADING, GENERATING, FAILED }
+
+    /** Immutable snapshot. */
+    public static final class State
+    {
+        public final Phase phase;
+        /**
+         * WAITING: what the generator waits for (the analysis model, another model's load or another
+         * batch, or the voice engine still speaking). Null in every other phase.
+         */
+        @Nullable
+        public final BigModelGate.WaitReason waitReason;
+        /** The scene the sounds are for; 0 when idle. */
+        public final int sceneId;
+        /** GENERATING: the sound being made, e.g. "'desert' bed (intense)". Null otherwise. */
+        @Nullable
+        public final String cueLabel;
+        /** New sounds of this batch already through the current stage, and how many it makes in all. */
+        public final int done;
+        public final int total;
+        /** The diffusion step now running, of {@code steps}; both 0 in a stage that has no steps. */
+        public final int step;
+        public final int steps;
+        /** Measured seconds of work per sound so far; 0 until one is known. */
+        public final double secondsPerSound;
+        /** FAILED: why, for the card. Null otherwise. */
+        @Nullable
+        public final String detail;
+
+        State(Phase phase, @Nullable BigModelGate.WaitReason waitReason, int sceneId, @Nullable String cueLabel,
+              int done, int total, int step, int steps, double secondsPerSound, @Nullable String detail)
+        {
+            this.phase = phase;
+            this.waitReason = waitReason;
+            this.sceneId = sceneId;
+            this.cueLabel = cueLabel;
+            this.done = done;
+            this.total = total;
+            this.step = step;
+            this.steps = steps;
+            this.secondsPerSound = secondsPerSound;
+            this.detail = detail;
+        }
+    }
+
+    private static final State IDLE = new State(Phase.IDLE, null, 0, null, 0, 0, 0, 0, 0, null);
+    private static final MutableLiveData<State> LIVE = new MutableLiveData<>(IDLE);
+    /** The last state posted: {@code postValue} reaches the LiveData only on the main thread's next turn. */
+    private static volatile State current = IDLE;
+
+    private SoundGenActivity() { }
+
+    public static LiveData<State> get()
+    {
+        return LIVE;
+    }
+
+    /** The last state posted, from any thread (the LiveData lags it by a main-thread turn). */
+    static State current()
+    {
+        return current;
+    }
+
+    private static synchronized void post(State s)
+    {
+        current = s;
+        LIVE.postValue(s);
+    }
+
+    /** The batch for {@code sceneId} waits for the big-model lease. Posted again at every re-check. */
+    public static void waiting(int sceneId, BigModelGate.WaitReason reason)
+    {
+        post(new State(Phase.WAITING, reason, sceneId, null, 0, 0, 0, 0, 0, null));
+    }
+
+    /** The batch holds the lease and a model is being loaded; no sound is being diffused yet. */
+    public static void loading(int sceneId, int total)
+    {
+        post(new State(Phase.LOADING, null, sceneId, null, 0, total, 0, 0, 0, null));
+    }
+
+    /**
+     * A sound is being made.
+     *
+     * @param step  the 1-based diffusion step now running, of {@code steps}; pass 0 and 0 for the
+     *              stages that have no steps (never divide by {@code steps})
+     */
+    public static void generating(int sceneId, String cueLabel, int done, int total, int step, int steps,
+                                  double secondsPerSound)
+    {
+        post(new State(Phase.GENERATING, null, sceneId, cueLabel, done, total, step, steps, secondsPerSound,
+                null));
+    }
+
+    /** Generation for {@code sceneId} failed; stays until the next post (the batch's end posts idle). */
+    public static void failed(int sceneId, @Nullable String detail)
+    {
+        post(new State(Phase.FAILED, null, sceneId, null, 0, 0, 0, 0, 0, detail));
+    }
+
+    public static void idle()
+    {
+        post(IDLE);
+    }
+}

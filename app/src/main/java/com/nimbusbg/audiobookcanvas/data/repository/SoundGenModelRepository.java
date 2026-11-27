@@ -190,7 +190,8 @@ public class SoundGenModelRepository
 
     /**
      * Deletes the app-internal install: the models, any partial download and the engine's
-     * {@code *.xnnwc} weight caches next to them. A dev side-load is left alone.
+     * {@code *.xnnwc} weight caches next to them. A dev side-load is left alone. The generator is
+     * asked to unload first ({@link SoundGenRepository#unloadBlocking}).
      */
     public void delete()
     {
@@ -199,6 +200,7 @@ public class SoundGenModelRepository
             return;
         }
         downloadExecutor.execute(() -> {
+            SoundGenRepository.unloadBlocking();
             deleteRecursively(internalModelDir());
             state.postValue(currentState());
         });
