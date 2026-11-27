@@ -1,0 +1,84 @@
+package com.nimbusbg.audiobookcanvas.views;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+
+import android.app.Application;
+
+import androidx.fragment.app.FragmentActivity;
+import androidx.preference.ListPreference;
+import androidx.preference.Preference;
+import androidx.preference.PreferenceManager;
+import androidx.test.core.app.ApplicationProvider;
+
+import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
+import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
+import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
+
+import java.util.Arrays;
+
+/**
+ * The Settings screen on a phone that fails the sound-generation gate. The Robolectric host is
+ * such a phone (no arm64 ABI), which the test asserts first so it cannot pass for another reason.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33)
+public class SettingsFragmentSoundSourceTest
+{
+    private static SettingsFragment openSettings()
+    {
+        ActivityController<FragmentActivity> controller = Robolectric.buildActivity(FragmentActivity.class);
+        controller.get().setTheme(R.style.Theme_AudiobookCanvas);
+        controller.setup();
+        SettingsFragment fragment = new SettingsFragment();
+        controller.get().getSupportFragmentManager().beginTransaction()
+                .add(android.R.id.content, fragment).commitNow();
+        return fragment;
+    }
+
+    @Test
+    public void unsupportedPhone_offersOnlyPacks_resetsAStoredGenerate_andHidesTheModelRows()
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        assertFalse(SoundGenSupport.isDeviceSupported(app));
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putString(SoundscapePreferences.KEY_SOUND_SOURCE, SoundscapePreferences.SOURCE_GENERATE).commit();
+
+        SettingsFragment fragment = openSettings();
+
+        ListPreference source = fragment.findPreference(SoundscapePreferences.KEY_SOUND_SOURCE);
+        Preference model = fragment.findPreference("soundgen_model");
+        Preference licence = fragment.findPreference("soundgen_licence");
+        assertNotNull(source);
+        assertNotNull(model);
+        assertNotNull(licence);
+        assertArrayEquals(new CharSequence[]{SoundscapePreferences.SOURCE_PACKS}, source.getEntryValues());
+        assertArrayEquals(new CharSequence[]{app.getString(R.string.sound_source_option_packs)}, source.getEntries());
+        assertEquals(SoundscapePreferences.SOURCE_PACKS, source.getValue());
+        assertFalse(SoundscapePreferences.prefersGeneration(app));
+        assertFalse(model.isVisible());
+        assertFalse(licence.isVisible());
+    }
+
+    /** The voice-engine list drops its Kitten choice through the same helper. */
+    @Test
+    public void unsupportedPhone_voiceEngineListLosesOnlyKitten()
+    {
+        SettingsFragment fragment = openSettings();
+
+        ListPreference engine = fragment.findPreference(VoicePreferences.KEY_VOICE_ENGINE);
+        assertNotNull(engine);
+        assertEquals(Arrays.asList("system", "local_neural", "openai"), Arrays.asList(engine.getEntryValues()));
+        assertEquals(3, engine.getEntries().length);
+    }
+}

@@ -10,12 +10,14 @@ import androidx.lifecycle.MutableLiveData;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenModelRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.OpenRouterConnect;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.Provider;
+import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 
 import java.io.IOException;
 
@@ -48,6 +50,7 @@ public class SettingsViewModel extends AndroidViewModel
     private final GptApiRepository gptApiRepository;
     private final SupertonicModelRepository supertonicModelRepository;
     private final KittenModelRepository kittenModelRepository;
+    private final SoundGenModelRepository soundGenModelRepository;
     private final MutableLiveData<KeyState> keyState = new MutableLiveData<>();
 
     public SettingsViewModel(@NonNull Application application)
@@ -56,6 +59,7 @@ public class SettingsViewModel extends AndroidViewModel
         gptApiRepository = new GptApiRepository(application);
         supertonicModelRepository = new SupertonicModelRepository(application);
         kittenModelRepository = new KittenModelRepository(application);
+        soundGenModelRepository = new SoundGenModelRepository(application);
         refreshKeyState();
         refreshCloudKeyState();
     }
@@ -107,6 +111,30 @@ public class SettingsViewModel extends AndroidViewModel
     public boolean isKittenSupported()
     {
         return com.nimbusbg.kittentts.KittenSupport.isDeviceSupported(getApplication());
+    }
+
+    /** Process-wide install state of the sound-generation model (survives this screen). */
+    public LiveData<SoundGenModelRepository.State> getSoundGenModelState()
+    {
+        return soundGenModelRepository.getState();
+    }
+
+    /** Starts the download, or resumes a partial one. */
+    public void downloadSoundGenModel()
+    {
+        soundGenModelRepository.download();
+    }
+
+    /** Ignored by the repository while a download is running. */
+    public void deleteSoundGenModel()
+    {
+        soundGenModelRepository.delete();
+    }
+
+    /** Device passes the sound-generation gate (Kitten's CPU/RAM criteria). */
+    public boolean isSoundGenSupported()
+    {
+        return SoundGenSupport.isDeviceSupported(getApplication());
     }
 
     public LiveData<KeyState> getKeyState()

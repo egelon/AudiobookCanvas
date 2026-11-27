@@ -20,6 +20,7 @@ import androidx.preference.PreferenceFragmentCompat;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenModelRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
 import com.nimbusbg.audiobookcanvas.data.repository.OpenRouterConnect;
@@ -30,6 +31,7 @@ import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
 
@@ -39,6 +41,9 @@ public class SettingsFragment extends PreferenceFragmentCompat
     private static final String KEY_SUPERTONIC_MODEL = "supertonic_model";
     private static final String KEY_KITTEN_MODEL = "kitten_model";
     private static final String KEY_KITTEN_LICENCE = "kitten_licence";
+    private static final String KEY_SOUNDGEN_MODEL = "soundgen_model";
+    private static final String KEY_SOUNDGEN_LICENCE = "soundgen_licence";
+    private static final String SOUNDGEN_NOTICE_ASSET = "soundgen/NOTICE.txt";
     private static final String KEY_CLOUD_NOTE = "cloud_note";
     private static final String KEY_OPENROUTER_CONNECT = "openrouter_connect";
     private static final String KEY_GEMINI_GET_KEY = "gemini_get_key";
@@ -57,6 +62,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
         settingsViewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
         setUpAnalysis();
         setUpVoiceEngine();
+        setUpSoundSource();
 
         EditTextPreference apiKeyPreference = findPreference(ApiKeyPreferences.KEY_OPENAI_API_KEY);
         Preference validatePreference = findPreference(KEY_VALIDATE_API_KEY);
@@ -619,20 +625,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
         }
         if (!settingsViewModel.isKittenSupported())
         {
-            CharSequence[] entries = enginePreference.getEntries();
-            CharSequence[] values = enginePreference.getEntryValues();
-            java.util.List<CharSequence> keepEntries = new java.util.ArrayList<>();
-            java.util.List<CharSequence> keepValues = new java.util.ArrayList<>();
-            for (int i = 0; i < values.length; i++)
-            {
-                if (!VoicePreferences.ENGINE_KITTEN.contentEquals(values[i]))
-                {
-                    keepEntries.add(entries[i]);
-                    keepValues.add(values[i]);
-                }
-            }
-            enginePreference.setEntries(keepEntries.toArray(new CharSequence[0]));
-            enginePreference.setEntryValues(keepValues.toArray(new CharSequence[0]));
+            removeEntry(enginePreference, VoicePreferences.ENGINE_KITTEN);
             if (VoicePreferences.ENGINE_KITTEN.equals(enginePreference.getValue()))
             {
                 enginePreference.setValue(VoicePreferences.ENGINE_SYSTEM);
@@ -718,5 +711,168 @@ public class SettingsFragment extends PreferenceFragmentCompat
                     .show();
             return true;
         });
+    }
+
+    /** Takes one choice (by its stored value) out of a list preference. */
+    private static void removeEntry(ListPreference list, String value)
+    {
+        CharSequence[] entries = list.getEntries();
+        CharSequence[] values = list.getEntryValues();
+        java.util.List<CharSequence> keepEntries = new java.util.ArrayList<>();
+        java.util.List<CharSequence> keepValues = new java.util.ArrayList<>();
+        for (int i = 0; i < values.length; i++)
+        {
+            if (!value.contentEquals(values[i]))
+            {
+                keepEntries.add(entries[i]);
+                keepValues.add(values[i]);
+            }
+        }
+        list.setEntries(keepEntries.toArray(new CharSequence[0]));
+        list.setEntryValues(keepValues.toArray(new CharSequence[0]));
+    }
+
+    /**
+     * Sound source list + the sound model's download/remove row and its licence row. On devices
+     * that fail the CPU/RAM gate the "generate" choice is removed, the two model rows are hidden
+     * and a stored "generate" is rewritten to packs. Until this screen opens,
+     * {@code SoundscapePreferences.prefersGeneration} still returns true there, so whoever starts
+     * generation must check {@code SoundGenSupport.isDeviceSupported} itself.
+     */
+    private void setUpSoundSource()
+    {
+        ListPreference sourcePreference = findPreference(SoundscapePreferences.KEY_SOUND_SOURCE);
+        Preference modelPreference = findPreference(KEY_SOUNDGEN_MODEL);
+        Preference licencePreference = findPreference(KEY_SOUNDGEN_LICENCE);
+        if (sourcePreference == null || modelPreference == null || licencePreference == null)
+        {
+            return;
+        }
+        if (!settingsViewModel.isSoundGenSupported())
+        {
+            removeEntry(sourcePreference, SoundscapePreferences.SOURCE_GENERATE);
+            if (SoundscapePreferences.SOURCE_GENERATE.equals(sourcePreference.getValue()))
+            {
+                sourcePreference.setValue(SoundscapePreferences.SOURCE_PACKS);
+            }
+            modelPreference.setVisible(false);
+            licencePreference.setVisible(false);
+            return;
+        }
+
+        // Without the model the scene job silently uses packs: say so at pick time.
+        sourcePreference.setOnPreferenceChangeListener((preference, newValue) -> {
+            SoundGenModelRepository.State state = settingsViewModel.getSoundGenModelState().getValue();
+            if (SoundscapePreferences.SOURCE_GENERATE.equals(newValue)
+                    && (state == null || state.status != SoundGenModelRepository.Status.INSTALLED))
+            {
+                Toast.makeText(requireContext(), R.string.soundgen_toast_not_downloaded, Toast.LENGTH_LONG).show();
+            }
+            return true;
+        });
+
+        settingsViewModel.getSoundGenModelState().observe(this, state -> {
+            switch (state.status)
+            {
+                case DOWNLOADING:
+                    // Disabled, so no dialog: the repository refuses a delete while it downloads.
+                    modelPreference.setEnabled(false);
+                    modelPreference.setSummary("retrying".equals(state.detail)
+                            ? getString(R.string.soundgen_model_summary_retrying, state.percent)
+                            : getString(R.string.soundgen_model_summary_downloading, state.percent));
+                    break;
+                case PAUSED:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(getString(R.string.soundgen_model_summary_paused, state.percent));
+                    break;
+                case INSTALLING:
+                    modelPreference.setEnabled(false);
+                    modelPreference.setSummary(R.string.soundgen_model_summary_installing);
+                    break;
+                case INSTALLED:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(R.string.soundgen_model_summary_installed);
+                    break;
+                case ERROR:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(getString(R.string.soundgen_model_summary_error,
+                            state.detail != null ? state.detail : "?"));
+                    break;
+                default:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(R.string.soundgen_model_summary_missing);
+                    break;
+            }
+        });
+
+        modelPreference.setOnPreferenceClickListener(preference -> {
+            SoundGenModelRepository.State state = settingsViewModel.getSoundGenModelState().getValue();
+            boolean installed = state != null && state.status == SoundGenModelRepository.Status.INSTALLED;
+            boolean resumable = !installed && state != null && state.percent > 0
+                    && (state.status == SoundGenModelRepository.Status.PAUSED
+                    || state.status == SoundGenModelRepository.Status.ERROR);
+            String message;
+            if (installed)
+            {
+                message = getString(R.string.soundgen_delete_message);
+            }
+            else if (resumable)
+            {
+                long leftMb = SoundGenModelRepository.TOTAL_BYTES * (100 - state.percent) / 100 / (1024 * 1024);
+                message = getString(R.string.soundgen_resume_message, state.percent, leftMb);
+            }
+            else
+            {
+                message = getString(R.string.soundgen_download_message);
+            }
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(installed ? R.string.soundgen_delete_title
+                            : resumable ? R.string.soundgen_resume_title : R.string.soundgen_download_title)
+                    .setMessage(message)
+                    .setPositiveButton(installed ? R.string.soundgen_delete_confirm
+                                    : resumable ? R.string.soundgen_resume_confirm : R.string.soundgen_download_confirm,
+                            (dialog, which) -> {
+                                if (installed)
+                                {
+                                    settingsViewModel.deleteSoundGenModel();
+                                }
+                                else
+                                {
+                                    settingsViewModel.downloadSoundGenModel();
+                                }
+                            })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        });
+
+        licencePreference.setOnPreferenceClickListener(preference -> {
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.soundgen_licence_title)
+                    .setMessage(readSoundGenNotice())
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return true;
+        });
+    }
+
+    /** The licence notice shipped in the APK; the row's one-line summary if it cannot be read. */
+    private String readSoundGenNotice()
+    {
+        try (java.io.InputStream in = requireContext().getAssets().open(SOUNDGEN_NOTICE_ASSET))
+        {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0)
+            {
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
+        }
+        catch (java.io.IOException e)
+        {
+            return getString(R.string.soundgen_model_licence);
+        }
     }
 }

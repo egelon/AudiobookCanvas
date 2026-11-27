@@ -15,6 +15,16 @@
         <item>openai</item>
     </string-array>
 
+    <!-- Values must match SoundscapePreferences.SOURCE_* -->
+    <string-array name="sound_source_entries">
+        <item>@string/sound_source_option_packs</item>
+        <item>@string/sound_source_option_generate</item>
+    </string-array>
+    <string-array name="sound_source_values">
+        <item>packs</item>
+        <item>generate</item>
+    </string-array>
+
     <string-array name="translate_language_entries">
         <item>@string/translate_language_option_bulgarian</item>
         <item>@string/translate_language_option_french</item>

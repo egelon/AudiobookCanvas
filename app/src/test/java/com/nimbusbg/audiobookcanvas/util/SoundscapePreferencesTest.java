@@ -1,20 +1,63 @@
 package com.nimbusbg.audiobookcanvas.util;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
+
+import androidx.preference.PreferenceManager;
+import androidx.test.core.app.ApplicationProvider;
+
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 /**
- * Pure-JVM unit tests for {@link SoundscapePreferences}.
- *
- * <p>No Robolectric / Android — runs in {@code test/} without a device. The
- * {@code Context}-backed getters delegate to {@code PreferenceManager} (untestable
- * headlessly), so these tests pin the DEFAULT constants + the pure {@link
- * SoundscapePreferences#clampVolume(int)} parse/clamp (volumes 0..100), exactly the
- * way the {@code ChunkingPreferences} pattern is unit-tested.</p>
+ * Unit tests for {@link SoundscapePreferences}: the DEFAULT constants, the pure {@link
+ * SoundscapePreferences#clampVolume(int)} (volumes 0..100), and the sound-source choice read
+ * from the default shared preferences (Robolectric supplies them; each test starts empty).
  */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33)
 public class SoundscapePreferencesTest {
+
+    private static Context storeSoundSource(String value) {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        PreferenceManager.getDefaultSharedPreferences(ctx).edit()
+                .putString(SoundscapePreferences.KEY_SOUND_SOURCE, value).commit();
+        return ctx;
+    }
+
+    @Test
+    public void soundSource_keysAndValuesMatchTheXml() {
+        assertEquals("sound_source", SoundscapePreferences.KEY_SOUND_SOURCE);
+        assertEquals("packs", SoundscapePreferences.SOURCE_PACKS);
+        assertEquals("generate", SoundscapePreferences.SOURCE_GENERATE);
+        assertEquals(SoundscapePreferences.SOURCE_PACKS, SoundscapePreferences.DEFAULT_SOUND_SOURCE);
+    }
+
+    @Test
+    public void soundSource_defaultsToPacks() {
+        assertFalse(SoundscapePreferences.prefersGeneration(ApplicationProvider.getApplicationContext()));
+    }
+
+    @Test
+    public void soundSource_generateIsPreferredOnceStored() {
+        assertTrue(SoundscapePreferences.prefersGeneration(storeSoundSource("generate")));
+    }
+
+    @Test
+    public void soundSource_packsStoredMeansPacks() {
+        assertFalse(SoundscapePreferences.prefersGeneration(storeSoundSource("packs")));
+    }
+
+    @Test
+    public void soundSource_unknownStoredValueMeansPacks() {
+        assertFalse(SoundscapePreferences.prefersGeneration(storeSoundSource("cloud")));
+        assertFalse(SoundscapePreferences.prefersGeneration(storeSoundSource("")));
+    }
 
     @Test
     public void defaults_matchTheXmlDefaults() {

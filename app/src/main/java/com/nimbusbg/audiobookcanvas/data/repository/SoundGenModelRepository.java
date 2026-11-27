@@ -70,7 +70,8 @@ public class SoundGenModelRepository
                     "2fc31cdc42a54342233fb8c6da636565b1191d97002665e21812e981490434a6"),
     };
 
-    private static final long TOTAL_BYTES = totalBytes();
+    /** The whole download, all files (the Settings resume dialog shows what is left of it). */
+    public static final long TOTAL_BYTES = totalBytes();
     /** The models plus the XNNPACK weight caches the engine writes next to them on first load (about as large again). */
     static final long REQUIRED_FREE_BYTES = 3_000L * 1024 * 1024;
     private static final int MAX_ATTEMPTS = 4;

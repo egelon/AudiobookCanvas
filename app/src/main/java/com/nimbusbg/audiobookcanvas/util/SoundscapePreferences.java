@@ -29,6 +29,18 @@ public final class SoundscapePreferences {
     /** One-shot sample volume, 0..100 (SeekBarPreference). */
     public static final String KEY_ONESHOT_VOLUME = "oneshot_volume";
 
+    /** Where a scene's sounds come from (ListPreference): {@link #SOURCE_PACKS} or {@link #SOURCE_GENERATE}. */
+    public static final String KEY_SOUND_SOURCE = "sound_source";
+
+    /** The bundled / downloaded ambience packs. */
+    public static final String SOURCE_PACKS = "packs";
+
+    /** Sounds generated on the phone by the downloaded sound model. */
+    public static final String SOURCE_GENERATE = "generate";
+
+    /** Default for {@link #KEY_SOUND_SOURCE} — matches the XML {@code android:defaultValue}. */
+    public static final String DEFAULT_SOUND_SOURCE = SOURCE_PACKS;
+
     /** Default for {@link #KEY_SOUNDSCAPE_ENABLED} — matches the XML {@code android:defaultValue}. */
     public static final boolean DEFAULT_SOUNDSCAPE_ENABLED = true;
 
@@ -66,6 +78,16 @@ public final class SoundscapePreferences {
     public static boolean isEnabled(Context ctx) {
         return PreferenceManager.getDefaultSharedPreferences(ctx)
                 .getBoolean(KEY_SOUNDSCAPE_ENABLED, DEFAULT_SOUNDSCAPE_ENABLED);
+    }
+
+    /**
+     * Whether the user chose on-device generation. This is the stored choice only: it says nothing
+     * about whether this phone can generate or whether the sound model is installed. An unset or
+     * unknown value means packs.
+     */
+    public static boolean prefersGeneration(Context ctx) {
+        return SOURCE_GENERATE.equals(PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getString(KEY_SOUND_SOURCE, DEFAULT_SOUND_SOURCE));
     }
 
     /** Per-scene bed volume, clamped to {@code [0, 100]}. */

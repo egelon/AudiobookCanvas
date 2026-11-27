@@ -214,6 +214,25 @@
             android:title="@string/soundscape_enabled_title"
             app:persistent="true"
             app:summary="@string/soundscape_enabled_summary" />
+        <!-- Where the sounds come from (SoundscapePreferences.KEY_SOUND_SOURCE). SettingsFragment removes
+             "generate" and hides the two model rows on phones that fail SoundGenSupport. -->
+        <ListPreference
+            android:defaultValue="packs"
+            android:entries="@array/sound_source_entries"
+            android:entryValues="@array/sound_source_values"
+            android:key="sound_source"
+            android:title="@string/sound_source_title"
+            app:dependency="soundscape_enabled"
+            app:useSimpleSummaryProvider="true" />
+        <Preference
+            android:key="soundgen_model"
+            android:persistent="false"
+            android:title="@string/soundgen_model_title"
+            app:summary="@string/soundgen_model_summary_missing" />
+        <Preference
+            android:key="soundgen_licence"
+            android:persistent="false"
+            app:summary="@string/soundgen_model_licence" />
         <SeekBarPreference
             android:defaultValue="15"
             android:dependency="soundscape_enabled"
