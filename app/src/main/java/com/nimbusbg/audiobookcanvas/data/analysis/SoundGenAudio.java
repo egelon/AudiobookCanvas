@@ -1,0 +1,254 @@
+package com.nimbusbg.audiobookcanvas.data.analysis;
+
+/**
+ * Post-processing for a freshly generated sound, before it is written to disk: make a bed loop
+ * seamlessly, cut the dead air after a one-shot, and bring both to the loudness of the bundled
+ * packs.
+ *
+ * <p>Clips are float PCM, one array per channel ({@code [2][n]} stereo at 44.1 kHz; any channel
+ * count works), full scale = ±1.0. Every method is pure float math: it returns NEW arrays and
+ * never modifies its input.</p>
+ *
+ * <p><b>Output is always finite.</b> A NaN or infinite input sample is read as 0, and a silent
+ * clip is never divided by its own (zero) level: silence in, silence out. "Silent" means below
+ * −120 dBFS, far under what the 16-bit output can hold, so numerical dust is not amplified into
+ * noise. Loudness is measured over all channels together and applied as ONE gain, so the stereo
+ * image is kept.</p>
+ */
+public final class SoundGenAudio {
+
+    private SoundGenAudio() {
+        // no instances
+    }
+
+    /** Whole-clip RMS target for beds: the median of the bundled packs' beds. */
+    public static final float BED_TARGET_DBFS = -21f;
+
+    /** Active-RMS target for one-shots: the median of the bundled packs' one-shots. */
+    public static final float ONESHOT_TARGET_DBFS = -13f;
+
+    /** No sample leaves a normalizer above this level. */
+    public static final float PEAK_CEILING_DBFS = -1f;
+
+    /** Bed loop crossfade: 2 s at 44.1 kHz. */
+    public static final int LOOP_CROSSFADE_FRAMES = 88200;
+
+    /** One-shot fade-out: 50 ms at 44.1 kHz. */
+    public static final int ONESHOT_FADE_FRAMES = 2205;
+
+    /**
+     * Trailing-silence threshold, in dB RELATIVE TO THE CLIP'S OWN PEAK (not dBFS) — see
+     * {@link #trimTrailingSilence}.
+     */
+    public static final float SILENCE_DB = -50f;
+
+    /** A frame is "active" when its RMS is at least this share of the loudest frame's RMS. */
+    private static final double ACTIVE_FRAME_RATIO = 0.1;
+
+    /** Linear level under which a clip counts as digital silence (−120 dBFS). */
+    private static final double SILENCE_FLOOR = 1e-6;
+
+    /**
+     * Turns a clip into one that loops without a seam when played end to start.
+     *
+     * <p>The clip's last {@code crossfadeFrames} are folded into its first ones with an
+     * equal-power crossfade: {@code out[i] = head[i]·sin(π/2·i/X) + tail[i]·cos(π/2·i/X)} for
+     * {@code i < X}, {@code tail[i] = clip[n−X+i]}; the rest of the clip up to {@code n−X} follows
+     * unchanged. So the result starts on the sample that originally FOLLOWED its last one, and the
+     * wrap is as smooth as the source was at that point.</p>
+     *
+     * @param crossfadeFrames the fade length {@code X}; clamped to {@code [0, n/2]} so head and
+     *                        tail never overlap
+     * @return a clip of length {@code n − X} ({@code X} after clamping)
+     */
+    public static float[][] makeLoop(float[][] clip, int crossfadeFrames) {
+        int n = frames(clip);
+        int x = Math.max(0, Math.min(crossfadeFrames, n / 2));
+        int len = n - x;
+        float[][] out = new float[clip.length][len];
+        for (int i = 0; i < x; i++) {
+            double angle = (Math.PI / 2) * i / x;
+            double headGain = Math.sin(angle);
+            double tailGain = Math.cos(angle);
+            for (int c = 0; c < clip.length; c++) {
+                out[c][i] = (float) (finite(clip[c][i]) * headGain
+                        + finite(clip[c][n - x + i]) * tailGain);
+            }
+        }
+        for (int c = 0; c < clip.length; c++) {
+            for (int i = x; i < len; i++) {
+                out[c][i] = finite(clip[c][i]);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Cuts the silence after a sound and fades the end out.
+     *
+     * <p>The clip is kept up to its last sample (in any channel) at or above the threshold, plus
+     * {@code fadeOutFrames} more (fewer if the clip ends first); the last {@code fadeOutFrames} of
+     * the result ramp linearly to zero. A clip that ends mid-sound keeps its length and just gets
+     * the fade, so it never ends on a click.</p>
+     *
+     * <p>The threshold is relative to the clip's own peak because this runs BEFORE normalization,
+     * and a raw generation can be very quiet: an absolute dBFS gate would eat the decay of a quiet
+     * clip, or all of it.</p>
+     *
+     * @param thresholdDb   dB below the clip's peak under which a sample counts as silence (e.g.
+     *                      {@link #SILENCE_DB}); values above 0 are read as 0
+     * @param fadeOutFrames length of the fade-out; 0 or less for none
+     * @return the trimmed clip; EMPTY (zero frames) when the whole clip is silent
+     */
+    public static float[][] trimTrailingSilence(float[][] clip, float thresholdDb, int fadeOutFrames) {
+        int n = frames(clip);
+        double peak = peak(clip, n);
+        int last = -1;
+        if (peak >= SILENCE_FLOOR) {
+            double threshold = peak * Math.min(1.0, dbToAmplitude(thresholdDb));
+            for (int i = n - 1; i >= 0 && last < 0; i--) {
+                for (float[] channel : clip) {
+                    if (Math.abs(finite(channel[i])) >= threshold) {
+                        last = i;
+                        break;
+                    }
+                }
+            }
+        }
+        if (last < 0) {
+            return new float[clip.length][0];
+        }
+        int fade = Math.max(0, fadeOutFrames);
+        int keep = (int) Math.min((long) n, (long) last + 1 + fade);
+        int fadeLen = Math.min(fade, keep);
+        int fadeStart = keep - fadeLen;
+        float[][] out = new float[clip.length][keep];
+        for (int c = 0; c < clip.length; c++) {
+            for (int i = 0; i < keep; i++) {
+                float v = finite(clip[c][i]);
+                out[c][i] = i < fadeStart ? v : v * (keep - 1 - i) / fadeLen;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Scales a clip so its RMS over the WHOLE clip is {@code targetDbfs} — the measure for beds,
+     * which sound all the time. If that would lift the peak over {@code peakCeilingDbfs}, the gain
+     * stops at the ceiling and the clip ends up quieter than the target.
+     *
+     * @return the scaled clip; a silent clip is returned unchanged (as a copy)
+     */
+    public static float[][] normalizeRms(float[][] clip, float targetDbfs, float peakCeilingDbfs) {
+        int n = frames(clip);
+        double level = n == 0 ? 0 : Math.sqrt(energy(clip, 0, n) / ((double) n * clip.length));
+        return scaled(clip, n, gainFor(level, peak(clip, n), targetDbfs, peakCeilingDbfs));
+    }
+
+    /**
+     * Scales a clip so the RMS of its ACTIVE part is {@code targetDbfs} — the measure for
+     * one-shots, where the silence around the sound must not count. The clip is cut into
+     * consecutive frames of {@code frameSize}; a frame is active when its RMS is at least 10 % of
+     * the loudest frame's. The same peak ceiling as {@link #normalizeRms} applies.
+     *
+     * @param frameSize frames per measuring block (a shorter last block is measured on its own);
+     *                  0 or less, or more than the clip, measures the whole clip as one block
+     * @return the scaled clip; a silent clip is returned unchanged (as a copy)
+     */
+    public static float[][] normalizeActiveRms(float[][] clip, float targetDbfs, float peakCeilingDbfs,
+                                               int frameSize) {
+        int n = frames(clip);
+        if (n == 0) {
+            return scaled(clip, 0, 1.0);
+        }
+        int size = (frameSize <= 0 || frameSize > n) ? n : frameSize;
+        int blocks = (n + size - 1) / size;
+        double[] blockEnergy = new double[blocks];
+        double maxMeanSquare = 0;
+        for (int b = 0; b < blocks; b++) {
+            int from = b * size;
+            int to = Math.min(n, from + size);
+            blockEnergy[b] = energy(clip, from, to);
+            maxMeanSquare = Math.max(maxMeanSquare, blockEnergy[b] / (to - from));
+        }
+        double gate = maxMeanSquare * ACTIVE_FRAME_RATIO * ACTIVE_FRAME_RATIO;
+        double activeEnergy = 0;
+        long activeFrames = 0;
+        for (int b = 0; b < blocks; b++) {
+            int length = Math.min(n, (b + 1) * size) - b * size;
+            if (blockEnergy[b] / length >= gate) {
+                activeEnergy += blockEnergy[b];
+                activeFrames += length;
+            }
+        }
+        double level = Math.sqrt(activeEnergy / ((double) activeFrames * clip.length));
+        return scaled(clip, n, gainFor(level, peak(clip, n), targetDbfs, peakCeilingDbfs));
+    }
+
+    // ---- helpers -----------------------------------------------------------
+
+    /** The gain that brings {@code level} to the target without the peak passing the ceiling. */
+    private static double gainFor(double level, double peak, float targetDbfs, float peakCeilingDbfs) {
+        if (!(level >= SILENCE_FLOOR)) {
+            return 1.0; // silent (or nothing to measure): nothing to bring up
+        }
+        double gain = dbToAmplitude(targetDbfs) / level;
+        double ceiling = dbToAmplitude(peakCeilingDbfs);
+        if (peak * gain > ceiling) {
+            gain = ceiling / peak; // peak >= level > 0
+        }
+        return Double.isFinite(gain) ? gain : 1.0;
+    }
+
+    private static float[][] scaled(float[][] clip, int n, double gain) {
+        float[][] out = new float[clip.length][n];
+        for (int c = 0; c < clip.length; c++) {
+            for (int i = 0; i < n; i++) {
+                out[c][i] = (float) (finite(clip[c][i]) * gain);
+            }
+        }
+        return out;
+    }
+
+    /** Frame count: the shortest channel, so a ragged clip can never be read past an end. */
+    private static int frames(float[][] clip) {
+        if (clip.length == 0) {
+            return 0;
+        }
+        int n = Integer.MAX_VALUE;
+        for (float[] channel : clip) {
+            n = Math.min(n, channel.length);
+        }
+        return n;
+    }
+
+    /** Sum of squares over all channels of frames {@code [from, to)}. */
+    private static double energy(float[][] clip, int from, int to) {
+        double sum = 0;
+        for (float[] channel : clip) {
+            for (int i = from; i < to; i++) {
+                double v = finite(channel[i]);
+                sum += v * v;
+            }
+        }
+        return sum;
+    }
+
+    private static double peak(float[][] clip, int n) {
+        double peak = 0;
+        for (float[] channel : clip) {
+            for (int i = 0; i < n; i++) {
+                peak = Math.max(peak, Math.abs(finite(channel[i])));
+            }
+        }
+        return peak;
+    }
+
+    private static float finite(float v) {
+        return Float.isFinite(v) ? v : 0f;
+    }
+
+    private static double dbToAmplitude(float db) {
+        return Math.pow(10.0, db / 20.0);
+    }
+}

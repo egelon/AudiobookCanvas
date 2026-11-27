@@ -1,0 +1,180 @@
+package com.nimbusbg.audiobookcanvas.data.analysis;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/** Pure-logic tests for {@link SoundGenPrompts}: the phrase table and the two prompt templates. */
+public class SoundGenPromptsTest {
+
+    private static final List<String> MOOD_KEYS = Arrays.asList(
+            "dread", "tension", "eerie", "wonder", "serene", "melancholy", "triumphant", "romance",
+            "mystery", "hope");
+
+    // ---- phrase table ------------------------------------------------------
+
+    @Test
+    public void everyVocabularyKeyHasAPhrase() {
+        for (String key : SemanticVocabulary.KEYS) {
+            String phrase = SoundGenPrompts.phrase(key);
+            assertNotNull("no phrase for " + key, phrase);
+            assertFalse("blank phrase for " + key, phrase.trim().isEmpty());
+        }
+    }
+
+    @Test
+    public void tableCoversExactlyTheVocabulary() {
+        // No fallback hides a missing entry, and no orphan entry outlives a removed key.
+        assertEquals(new HashSet<>(SemanticVocabulary.KEYS), SoundGenPrompts.PHRASES.keySet());
+        assertEquals(150, SoundGenPrompts.PHRASES.size());
+    }
+
+    @Test
+    public void unknownKeyIsRejectedNotGuessed() {
+        assertThrows(IllegalArgumentException.class, () -> SoundGenPrompts.phrase("not_a_key"));
+        assertThrows(IllegalArgumentException.class, () -> SoundGenPrompts.phrase(null));
+    }
+
+    @Test
+    public void specExamplePhrases() {
+        assertEquals("open desert wind over dunes, blowing sand hiss", SoundGenPrompts.phrase("desert"));
+        assertEquals("footsteps", SoundGenPrompts.phrase("footsteps"));
+    }
+
+    @Test
+    public void moodKeysNeverSayMusicWithoutNo() {
+        for (String key : MOOD_KEYS) {
+            String phrase = SoundGenPrompts.phrase(key);
+            assertFalse(key + " phrase says music: " + phrase, phrase.contains("music"));
+        }
+    }
+
+    @Test
+    public void moodKeysAreAmbientDronesOrTextures() {
+        for (String key : MOOD_KEYS) {
+            String phrase = SoundGenPrompts.phrase(key);
+            assertTrue(key + " is not drone/texture phrasing: " + phrase,
+                    phrase.contains("ambient drone") || phrase.contains("ambient texture"));
+        }
+    }
+
+    @Test
+    public void noPhraseSaysMusic() {
+        // The bed template appends "no music"; a phrase asking for music would contradict it.
+        for (String key : SemanticVocabulary.KEYS) {
+            assertFalse(key, SoundGenPrompts.phrase(key).contains("music"));
+        }
+    }
+
+    @Test
+    public void phrasesAreShortAndPlain() {
+        // The model drops parts of long multi-idea prompts: keep every phrase short, lower-case
+        // ASCII, trimmed, and at most two comma-separated ideas.
+        for (String key : SemanticVocabulary.KEYS) {
+            String phrase = SoundGenPrompts.phrase(key);
+            assertEquals(key + " not trimmed", phrase.trim(), phrase);
+            assertEquals(key + " not lower-case", phrase.toLowerCase(Locale.ROOT), phrase);
+            assertTrue(key + " not plain ASCII: " + phrase, phrase.matches("[a-z][a-z ,'-]*[a-z]"));
+            assertTrue(key + " too long: " + phrase, phrase.split("\\s+").length <= 8);
+            assertTrue(key + " has more than two ideas: " + phrase, phrase.split(",").length <= 2);
+        }
+    }
+
+    @Test
+    public void phrasesLeaveIntensityAndRoleWordsToTheTemplate() {
+        // build() adds the loudness word and the role wrapper; a phrase that carries its own would
+        // produce prompts like "soft heavy rain" or "… ambience, continuous ambience".
+        Set<String> templateWords = new HashSet<>(Arrays.asList(
+                "soft", "moderate", "intense", "loud", "quiet", "gentle", "faint", "heavy", "light",
+                "single", "short", "isolated", "continuous", "ambience", "effect", "loop", "voices"));
+        for (String key : SemanticVocabulary.KEYS) {
+            for (String word : SoundGenPrompts.phrase(key).split("[ ,]+")) {
+                assertFalse(key + " phrase uses template word '" + word + "'",
+                        templateWords.contains(word));
+            }
+        }
+    }
+
+    // ---- templates ---------------------------------------------------------
+
+    @Test
+    public void bedPromptShape() {
+        String p = SoundGenPrompts.build("bed", "desert", 3, "science fiction");
+        assertTrue(p, p.startsWith("intense "));
+        assertTrue(p, p.contains("no music"));
+        assertTrue(p, p.endsWith(", science fiction"));
+        assertEquals("intense open desert wind over dunes, blowing sand hiss, continuous ambience, "
+                + "no music, no voices, science fiction", p);
+    }
+
+    @Test
+    public void oneShotPromptShape() {
+        assertEquals("single short loud footsteps sound effect, isolated, fantasy",
+                SoundGenPrompts.build("oneshot", "footsteps", 3, "fantasy"));
+    }
+
+    @Test
+    public void nullGenreOmitsSuffix() {
+        assertEquals("soft open desert wind over dunes, blowing sand hiss, continuous ambience, "
+                + "no music, no voices", SoundGenPrompts.build("bed", "desert", 1, null));
+        assertEquals("single short moderate footsteps sound effect, isolated",
+                SoundGenPrompts.build("oneshot", "footsteps", 2, null));
+    }
+
+    @Test
+    public void blankGenreOmitsSuffixAndGenreIsTrimmed() {
+        assertEquals(SoundGenPrompts.build("bed", "rain", 2, null),
+                SoundGenPrompts.build("bed", "rain", 2, "   "));
+        assertEquals(SoundGenPrompts.build("bed", "rain", 2, null),
+                SoundGenPrompts.build("bed", "rain", 2, ""));
+        assertTrue(SoundGenPrompts.build("bed", "rain", 2, " fantasy ").endsWith(", fantasy"));
+    }
+
+    @Test
+    public void tierWordsPerRole() {
+        assertTrue(SoundGenPrompts.build("bed", "rain", 1, null).startsWith("soft "));
+        assertTrue(SoundGenPrompts.build("bed", "rain", 2, null).startsWith("moderate "));
+        assertTrue(SoundGenPrompts.build("bed", "rain", 3, null).startsWith("intense "));
+        assertTrue(SoundGenPrompts.build("oneshot", "knock", 1, null).startsWith("single short soft "));
+        assertTrue(SoundGenPrompts.build("oneshot", "knock", 2, null).startsWith("single short moderate "));
+        assertTrue(SoundGenPrompts.build("oneshot", "knock", 3, null).startsWith("single short loud "));
+    }
+
+    @Test
+    public void outOfRangeTierIsClamped() {
+        assertEquals(SoundGenPrompts.build("bed", "rain", 1, null), SoundGenPrompts.build("bed", "rain", 0, null));
+        assertEquals(SoundGenPrompts.build("bed", "rain", 3, null), SoundGenPrompts.build("bed", "rain", 9, null));
+    }
+
+    @Test
+    public void unknownRoleIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> SoundGenPrompts.build("BED", "rain", 1, null));
+        assertThrows(IllegalArgumentException.class, () -> SoundGenPrompts.build("ambient", "rain", 1, null));
+        assertThrows(IllegalArgumentException.class, () -> SoundGenPrompts.build(null, "rain", 1, null));
+    }
+
+    @Test
+    public void everyKeyBuildsForBothRolesAndAllTiers() {
+        for (String key : SemanticVocabulary.KEYS) {
+            for (int tier = 1; tier <= 3; tier++) {
+                String bed = SoundGenPrompts.build("bed", key, tier, null);
+                assertTrue(bed, bed.endsWith(", continuous ambience, no music, no voices"));
+                // "music" appears only in the template's "no music".
+                assertEquals(bed, bed.indexOf("music"), bed.lastIndexOf("music"));
+                String shot = SoundGenPrompts.build("oneshot", key, tier, null);
+                assertTrue(shot, shot.startsWith("single short "));
+                assertTrue(shot, shot.endsWith(" sound effect, isolated"));
+            }
+        }
+    }
+}
