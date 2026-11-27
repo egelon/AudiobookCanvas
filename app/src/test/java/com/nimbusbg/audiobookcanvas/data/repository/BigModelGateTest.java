@@ -412,6 +412,65 @@ public class BigModelGateTest
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
+    // ---- a busy Kitten ---------------------------------------------------------------------------
+
+    /** Kitten is speaking another scene's lines: the release sits behind them on its thread. */
+    private static final class BusyKitten extends FakeProbe
+    {
+        BusyKitten()
+        {
+            kittenLoaded = true;
+        }
+
+        @Override
+        public void releaseKittenBlocking()
+        {
+            releases.incrementAndGet();     // asked, but not released yet
+        }
+    }
+
+    @Test(timeout = 5000)
+    public void waitsForABusyKittenToRelease() throws Exception
+    {
+        BusyKitten probe = new BusyKitten();
+        Reasons reasons = new Reasons();
+
+        Acquirer a = new Acquirer(probe, reasons);
+        // Six re-check intervals: far longer than one release attempt.
+        assertFalse("acquired beside a loaded Kitten", a.finishedWithin(STILL_BLOCKED_MS));
+        assertTrue("re-checks were not reported: " + reasons.seen,
+                Collections.frequency(reasons.seen, BigModelGate.WaitReason.VOICE_ENGINE) >= 2);
+        // The lease is already held while it waits: nothing else may load meanwhile.
+        Loader loader = new Loader();
+        assertFalse("a model loaded while the generator waited for Kitten",
+                loader.entered.await(STILL_BLOCKED_MS, TimeUnit.MILLISECONDS));
+        assertFalse(a.finishedWithin(1));
+
+        probe.kittenLoaded = false;         // Kitten's thread reached the release
+        assertTrue(a.finishedWithin(SOON_MS));
+        assertNull(a.error);
+        assertTrue(BigModelGate.isGeneratorActive());
+        assertEquals("the release must be asked for once, not at every re-check", 1, probe.releases.get());
+        assertFalse(reasons.seen.contains(BigModelGate.WaitReason.ANALYSIS_MODEL));
+        assertFalse(reasons.seen.contains(BigModelGate.WaitReason.OTHER_MODEL_LOADING));
+
+        BigModelGate.releaseGenerator();
+        assertTrue(loader.entered.await(SOON_MS, TimeUnit.MILLISECONDS));
+        loader.finish();
+    }
+
+    @Test(timeout = 5000)
+    public void interruptWhileWaitingForABusyKittenThrowsAndGivesTheLeaseBack() throws Exception
+    {
+        Acquirer a = new Acquirer(new BusyKitten(), null);
+        assertFalse(a.finishedWithin(STILL_BLOCKED_MS));
+
+        a.thread.interrupt();
+        assertTrue(a.finishedWithin(SOON_MS));
+        assertTrue("expected InterruptedException, got " + a.error, a.error instanceof InterruptedException);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
     // ---- the Kitten deadlock hazard ------------------------------------------------------------
 
     /**

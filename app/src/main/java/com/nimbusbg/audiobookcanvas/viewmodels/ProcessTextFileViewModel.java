@@ -470,6 +470,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
+            // The last chunk's model call returned before its persist led here. Free the on-device
+            // analysis model now: nothing else would, and sound generation waits for it.
+            CloudLlmRepository.releaseOnDeviceModel();
             // The service stop is NOT issued here: with auto-generate audio ON the scene
             // bakes outlive extraction, so resolveProjectSoundscape (the tail of the
             // tiling callback, after the last enqueue) decides when to stop.

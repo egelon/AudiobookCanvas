@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Application;
 import android.content.Context;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.preference.PreferenceManager;
@@ -26,6 +27,7 @@ import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 import java.io.IOException;
@@ -247,5 +249,109 @@ public class CloudCompletionAdapterTest
         assertTrue(complete(app, content, error).await(10, TimeUnit.SECONDS));
         assertNotNull(content[0]);
         assertEquals(1, model.opens.get());
+    }
+
+    // ---- the on-device model is released when extraction ends normally ----
+
+    /** Loaded by {@code open}, unloaded by {@code release}; remembers where and how often. */
+    private static final class TrackedModel implements LocalLlm.Factory
+    {
+        final CountDownLatch inCall = new CountDownLatch(1);
+        final CountDownLatch mayAnswer = new CountDownLatch(1);
+        final CountDownLatch released = new CountDownLatch(1);
+        final AtomicInteger releases = new AtomicInteger();
+        volatile boolean loaded;
+        volatile String releaseThread;
+
+        @Override public boolean isAvailable(Context c) { return true; }
+        @Override public String describe(Context c) { return "fake"; }
+        @Override public boolean isLoaded() { return loaded; }
+
+        @Override
+        public LlmClient open(Context c)
+        {
+            loaded = true;
+            return (name, system, user, schema, seed, maxTokens) ->
+            {
+                inCall.countDown();
+                try
+                {
+                    mayAnswer.await();
+                }
+                catch (InterruptedException e)
+                {
+                    throw new IOException(e);
+                }
+                return JsonParser.parseString("{\"ok\":true}").getAsJsonObject();
+            };
+        }
+
+        @Override
+        public void release()
+        {
+            releases.incrementAndGet();
+            releaseThread = Thread.currentThread().getName();
+            loaded = false;
+            released.countDown();
+        }
+    }
+
+    @Test
+    public void theOnDeviceModelIsReleasedAfterTheRunningStepNotDuringIt() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        TrackedModel model = new TrackedModel();
+        LocalLlm.register(model);
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putString(LlmProviderPreferences.KEY_PROVIDER, LlmProviderPreferences.VALUE_LOCAL).commit();
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        CountDownLatch done = complete(app, content, error);
+        assertTrue(model.inCall.await(10, TimeUnit.SECONDS));      // the model is answering a step
+        CloudLlmRepository.releaseOnDeviceModel();
+        assertFalse("unloaded under a running step", model.released.await(300, TimeUnit.MILLISECONDS));
+        assertTrue(model.loaded);
+
+        model.mayAnswer.countDown();
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertNotNull(content[0]);
+        assertTrue(model.released.await(10, TimeUnit.SECONDS));
+        assertEquals("cloud-llm", model.releaseThread);
+        assertFalse(model.loaded);
+
+        // Nothing is loaded any more: asking again does nothing.
+        CloudLlmRepository.releaseOnDeviceModel();
+        CloudLlmRepository.drainForTest();
+        assertEquals(1, model.releases.get());
+    }
+
+    /** The status line must not keep saying the model is loaded; a failure message stays. */
+    @Test
+    public void releasingTheOnDeviceModelPutsTheStatusBackToIdleButKeepsAFailure() throws Exception
+    {
+        TrackedModel model = new TrackedModel();
+        LocalLlm.register(model);
+        model.loaded = true;
+        ModelActivity.modelLoaded("fake", 5);
+
+        CloudLlmRepository.releaseOnDeviceModel();
+        assertTrue(model.released.await(10, TimeUnit.SECONDS));
+        assertEquals(ModelActivity.Phase.IDLE, statusAfterTheQueueDrained().phase);
+
+        model.loaded = true;
+        ModelActivity.failed("fake", "Stopped to save the battery");
+        CloudLlmRepository.releaseOnDeviceModel();
+        ModelActivity.State state = statusAfterTheQueueDrained();
+        assertEquals(2, model.releases.get());
+        assertEquals(ModelActivity.Phase.FAILED, state.phase);
+    }
+
+    /** Waits for everything queued on the repository's thread, then reads the status line. */
+    private static ModelActivity.State statusAfterTheQueueDrained() throws Exception
+    {
+        CloudLlmRepository.drainForTest();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        return ModelActivity.get().getValue();
     }
 }

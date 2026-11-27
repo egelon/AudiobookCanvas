@@ -15,7 +15,8 @@ import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
  *   <li><b>The sound generator</b>, around each batch: {@link #acquireGenerator}, then
  *       {@link #releaseGenerator} in a {@code finally}. It WAITS for the analysis model to be released
  *       (that model is kept across a book's chunks, so it is never unloaded for a sound) and for a model
- *       that is mid-load. Then it takes the lease and asks a loaded Kitten to release; Kitten reloads
+ *       that is mid-load. Then it takes the lease, asks a loaded Kitten to release, and waits until
+ *       Kitten is gone, however long the lines already queued on Kitten's thread take; Kitten reloads
  *       lazily at its next line.</li>
  *   <li><b>The two loaders</b> ({@code CloudLlmRepository.clientFor} for the analysis model,
  *       {@code KittenTtsRepository.ensureEngine} for Kitten), around the load itself and nothing else:
@@ -26,11 +27,10 @@ import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
  *
  * <p><b>Locking.</b> One monitor guards the lease flag and the count of loads in progress, and it is
  * held only to read or change them. The {@link Probe} and the {@link WaitListener} are always called
- * OUTSIDE it: asking the analysis model whether it is loaded can block for minutes (the debug Gemma
- * engine answers under the lock it holds for a whole generation step), and that must never stall a
- * Kitten load that only wants to enter the gate. Because the probe runs unlocked, a load could start
- * and finish between its answer and the lease being taken; the gate counts loads started and asks
- * again when that count moved.</p>
+ * OUTSIDE it: they are other components' code, and nothing they do (an engine answering under its own
+ * lock, a listener posting to the UI) may stall a Kitten load that only wants to enter the gate.
+ * Because the probe runs unlocked, a load could start and finish between its answer and the lease
+ * being taken; the gate counts loads started and asks again when that count moved.</p>
  *
  * <p><b>Deadlock rules.</b></p>
  * <ol>
@@ -44,31 +44,40 @@ import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
  *       BEFORE it enters the gate: a blocked Kitten thread has nothing loaded, the generator sees
  *       "not loaded" and asks for no release, and {@code KittenTtsRepository.releaseEngineBlocking}
  *       stops waiting as soon as the engine is gone, even if its own release task never ran.</li>
- *   <li><b>{@link Probe#releaseKittenBlocking} must be bounded</b> (the production one gives up after
- *       30 s). The lease is already held while it runs, so every other load waits behind it.</li>
+ *   <li><b>{@link Probe#releaseKittenBlocking} must be short and is called once per acquire.</b> It
+ *       queues the release and may wait briefly for it. The long wait for a busy Kitten is the
+ *       gate's own, so that it stays interruptible and reported.</li>
  *   <li>{@link #beforeOtherModelLoad} and {@link #afterOtherModelLoad} bracket the load only. Never
  *       hold them across a synthesis or a model call: the generator waits for them.</li>
  * </ol>
  *
- * <p><b>Known limit.</b> A Kitten that is busy (another scene's lines queued on its thread) releases
- * only after those lines. If that takes longer than the release wait, the generator proceeds beside a
- * loaded Kitten; the release still runs when the queue reaches it.</p>
+ * <p><b>Why waiting for a busy Kitten cannot deadlock.</b> The generator holds the lease and waits
+ * until Kitten's engine is gone, with no time limit. Kitten's thread meanwhile works through its
+ * queue. A line that finds the engine loaded never touches the gate: it synthesizes and ends. The only
+ * place Kitten's thread waits for the lease is its load path, which it enters with NO engine loaded
+ * (rule 2), and "no engine loaded" is exactly what ends the generator's wait. So the generator never
+ * waits for a thread that waits for the generator: either the queue reaches the release task, or the
+ * engine is closed on the way to a load. Both make {@link Probe#kittenLoaded} false. What the wait
+ * does cost is time: an analysis-model load that arrives meanwhile waits for Kitten's queue and then
+ * for the batch.</p>
  */
 public final class BigModelGate
 {
     /** What the generator needs to know about the other big models. */
     public interface Probe
     {
-        /** The on-device analysis model is in memory. May block while that model is busy. */
+        /** The on-device analysis model is in memory. Called outside the gate's monitor. */
         boolean analysisModelLoaded();
 
         /** The Kitten voice engine is in memory. Must not block. */
         boolean kittenLoaded();
 
         /**
-         * Asks Kitten to free its engine and waits for it, for a bounded time. Called with the lease
-         * held. It cannot throw {@link InterruptedException}: when interrupted it returns with the
-         * thread's interrupt flag set, and {@link #acquireGenerator} then gives the lease back and throws.
+         * Asks Kitten to free its engine, once, and may wait a short time for it. Called once per
+         * acquire, with the lease held. A busy Kitten is still loaded when this returns: the gate then
+         * waits on {@link #kittenLoaded} itself. It cannot throw {@link InterruptedException}: when
+         * interrupted it returns with the thread's interrupt flag set, and {@link #acquireGenerator}
+         * then gives the lease back and throws.
          */
         void releaseKittenBlocking();
     }
@@ -79,12 +88,14 @@ public final class BigModelGate
         /** The on-device analysis model is loaded; generation starts after it is released. */
         ANALYSIS_MODEL,
         /** Another big model is being loaded right now, or another generation batch holds the lease. */
-        OTHER_MODEL_LOADING
+        OTHER_MODEL_LOADING,
+        /** The Kitten voice engine is still speaking queued lines; it releases right after them. */
+        VOICE_ENGINE
     }
 
     public interface WaitListener
     {
-        /** Called on the acquiring thread before each wait, so again at every re-check. */
+        /** Called on the acquiring thread before each wait, so again at every re-check. Must not block. */
         void onWaiting(WaitReason reason);
     }
 
@@ -104,8 +115,10 @@ public final class BigModelGate
 
     /**
      * Takes the lease for one generation batch. Blocks while the analysis model is loaded, while
-     * another model is mid-load and while another batch holds the lease, telling {@code listener} why
-     * before each wait. Then marks the generator active and asks a loaded Kitten to release.
+     * another model is mid-load and while another batch holds the lease. Then marks the generator
+     * active, asks a loaded Kitten to release and blocks until it is gone
+     * ({@link WaitReason#VOICE_ENGINE}; no time limit, see the class comment). {@code listener} is
+     * told why before each wait.
      *
      * <p>Returns with the lease held: pair it with {@link #releaseGenerator} in a {@code finally}. When
      * it throws (interrupted, or the probe failed) the lease is NOT held. Never call it on Kitten's
@@ -124,7 +137,7 @@ public final class BigModelGate
             {
                 loadsSeen = loadsStarted;
             }
-            boolean analysisLoaded = probe.analysisModelLoaded();   // unlocked: it may block
+            boolean analysisLoaded = probe.analysisModelLoaded();   // unlocked: not this class's code
             WaitReason reason;
             synchronized (LOCK)
             {
@@ -168,7 +181,18 @@ public final class BigModelGate
         {
             if (probe.kittenLoaded())
             {
-                probe.releaseKittenBlocking();
+                probe.releaseKittenBlocking();   // asked once: the release is queued on Kitten's thread
+                while (probe.kittenLoaded())     // busy: it is released after the lines queued before
+                {
+                    if (listener != null)
+                    {
+                        listener.onWaiting(WaitReason.VOICE_ENGINE);
+                    }
+                    synchronized (LOCK)
+                    {
+                        LOCK.wait(recheckMillis);   // nothing signals Kitten's release: a timed re-check
+                    }
+                }
             }
             if (Thread.interrupted())
             {

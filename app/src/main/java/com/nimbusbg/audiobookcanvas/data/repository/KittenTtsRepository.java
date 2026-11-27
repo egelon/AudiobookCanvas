@@ -72,8 +72,11 @@ public class KittenTtsRepository
     /** The voice name becomes a file path under {@code voices/}: nothing else may pass. */
     private static final Pattern SAFE_VOICE_NAME = Pattern.compile("[A-Za-z0-9_-]+");
 
-    /** How long {@link #releaseEngineBlocking} waits for the engine thread to reach the release. */
-    private static final long RELEASE_WAIT_MS = 30_000;
+    /**
+     * How long {@link #releaseEngineBlocking} waits for the engine thread to reach the release. An
+     * idle engine is gone well within it; a busy one is the caller's (longer) wait.
+     */
+    private static final long RELEASE_WAIT_MS = 2_000;
     /** How often that wait looks whether the engine is gone already. */
     private static final long RELEASE_POLL_MS = 100;
 
@@ -199,9 +202,11 @@ public class KittenTtsRepository
     /**
      * Asks the engine thread to free the engine and waits until it is gone, at most
      * {@value #RELEASE_WAIT_MS} ms. Returns at once when nothing is loaded. The release is a task on
-     * the engine thread, so it runs after the lines already queued there: a busy engine can outlast
-     * the wait, and is then released when its queue reaches the task. An interrupt ends the wait and
-     * stays set on the thread. Never call it on the engine thread.
+     * the engine thread, so it runs after the lines already queued there: a BUSY engine is still
+     * loaded when this returns, and is released when its queue reaches the task. A caller that needs
+     * the engine gone then waits on {@link #isEngineLoaded} ({@link BigModelGate#acquireGenerator}
+     * does); it must not call this again, or every call would queue another release. An interrupt
+     * ends the wait and stays set on the thread. Never call it on the engine thread.
      */
     static void releaseEngineBlocking()
     {
@@ -213,7 +218,7 @@ public class KittenTtsRepository
         releaseEngine(released::countDown);
         if (!awaitReleased(released, KittenTtsRepository::isEngineLoaded, RELEASE_WAIT_MS, RELEASE_POLL_MS))
         {
-            Log.w(TAG, "the engine was not released within " + RELEASE_WAIT_MS + " ms (busy or interrupted)");
+            Log.i(TAG, "the engine is busy: its release is queued behind the lines it still has to speak");
         }
     }
 

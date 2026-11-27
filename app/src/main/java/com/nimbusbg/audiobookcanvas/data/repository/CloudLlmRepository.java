@@ -21,6 +21,7 @@ import com.nimbusbg.audiobookcanvas.util.Pkce;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -212,7 +213,8 @@ public final class CloudLlmRepository
     }
 
     /**
-     * The user stopped processing: abort the on-device generation in flight and unload the model (cloud
+     * The user stopped processing (a normal end goes through {@link #releaseOnDeviceModel} instead):
+     * abort the on-device generation in flight and unload the model (cloud
      * calls just finish and their result is ignored by the stopped caller). Without this a stopped run kept the phone busy for
      * minutes and a new run queued behind it on this repository's single thread.
      */
@@ -238,6 +240,39 @@ public final class CloudLlmRepository
                 ModelActivity.idleUnlessFailed();   // keep a "stopped to save the battery" line visible
             });
         }
+    }
+
+    /**
+     * Extraction ended normally: free the on-device model's memory (about 5 GB), if it is loaded.
+     * Queued on this repository's thread, so it runs only after every step already running or queued
+     * there has returned, never under one. The model reloads lazily at its next use. Without this the
+     * model stayed loaded until the process died, and sound generation, which waits for it
+     * ({@link BigModelGate}), never started for a book analysed on-device.
+     */
+    public static void releaseOnDeviceModel()
+    {
+        EXECUTOR.execute(() ->
+        {
+            LocalLlm.Factory f = LocalLlm.get();
+            if (f == null || !f.isLoaded()) { return; }
+            try
+            {
+                f.release();
+            }
+            catch (Throwable e)
+            {
+                Log.w(TAG, "release failed", e);
+            }
+            ModelActivity.idleUnlessFailed();   // never a stale "model loaded"; a failure line stays
+        });
+    }
+
+    /** Tests only: returns when everything queued so far on this repository's thread has run. */
+    static void drainForTest() throws InterruptedException
+    {
+        CountDownLatch drained = new CountDownLatch(1);
+        EXECUTOR.execute(drained::countDown);
+        drained.await();
     }
 
     /** The request is over: idle, or the error for the status line. */

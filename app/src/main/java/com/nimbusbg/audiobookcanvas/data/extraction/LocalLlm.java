@@ -28,7 +28,12 @@ public final class LocalLlm
         /** Frees the loaded model (memory), if any. */
         void release();
 
-        /** Whether the model is already in memory (the next {@link #open} is instant). */
+        /**
+         * Whether the model is in memory (the next {@link #open} is usually instant). Must NOT block,
+         * and must be safe from any thread: the sound generator asks it while a step is running
+         * ({@code BigModelGate}). It must stay true across a reload inside {@link #open} (a changed
+         * setting), so that nobody takes the model for gone while gigabytes are being loaded again.
+         */
         default boolean isLoaded() { return false; }
 
         /** Human name for status lines, e.g. "On-device Gemma". */

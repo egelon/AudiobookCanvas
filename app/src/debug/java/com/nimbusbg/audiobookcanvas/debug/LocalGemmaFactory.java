@@ -39,6 +39,12 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     private static final float TEMPERATURE = 0.2f;
 
     private LlamaSpike llm;
+    /**
+     * What {@link #isLoaded} answers, without this factory's lock: a generation step holds that lock
+     * for minutes, and the sound generator asks from another thread. True from a finished load until
+     * {@link #release}, and it STAYS true across the reload inside {@link #open}.
+     */
+    private volatile boolean resident;
     private File loaded;
     private int loadedThreads;
     /** When the last generation ended (elapsedRealtime), for the cool-down; 0 = none yet. */
@@ -127,7 +133,9 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         LlamaSpike.pinCurrentThread(mask);
         if (llm == null || !f.equals(loaded) || threads != loadedThreads || mask != loadedMask)
         {
-            release();
+            // Not release(): isLoaded() must not say "gone" in the middle of a reload.
+            lastGenerationEnd = 0;   // a fresh load starts without a pause
+            closeModel();
             long t0 = System.currentTimeMillis();
             try
             {
@@ -136,6 +144,10 @@ final class LocalGemmaFactory implements LocalLlm.Factory
             catch (RuntimeException e)
             {
                 throw new IOException("could not load " + f.getName() + ": " + e.getMessage(), e);
+            }
+            finally
+            {
+                resident = llm != null;   // false after a failed load, whatever it threw
             }
             loaded = f;
             loadedThreads = threads;
@@ -237,10 +249,11 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         LlamaSpike.cancel();   // not synchronized: generate() holds the lock while it runs
     }
 
+    /** Lock-free on purpose: see {@link #resident}. */
     @Override
-    public synchronized boolean isLoaded()
+    public boolean isLoaded()
     {
-        return llm != null;
+        return resident;
     }
 
     @Override
@@ -253,6 +266,13 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     public synchronized void release()
     {
         lastGenerationEnd = 0;   // a fresh load starts without a pause
+        closeModel();
+        resident = false;
+    }
+
+    /** Frees the native model. Callers hold this factory's lock and decide what {@link #isLoaded} says. */
+    private void closeModel()
+    {
         if (llm != null)
         {
             llm.close();
