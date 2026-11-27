@@ -57,6 +57,11 @@ SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNP
   models need the multi-signature `CompiledModel`). arm64-v8a only.
   - This module's `abiFilters` does not limit LiteRT's natives (`libLiteRt.so`, `liblitert_jni.so`; the
     AAR ships several ABIs). The consuming app's `abiFilters` decides which are packaged.
+  - Play `ai-delivery` (LiteRT's Play model delivery) is excluded from the dependency. The engine only
+    opens models from file paths, and `ai-delivery` would bring Play asset-delivery and WorkManager into
+    every consumer (a boot receiver, start-up init, `RECEIVE_BOOT_COMPLETED`). So never use LiteRT's
+    `deployment.AiPackModelProvider`, the one class that needs it. The on-device check is `:app`'s
+    `SoundGenCoexistenceTest` plus a spike run.
 - **Tensors are bound by name, never by position.** Signature keys, input names and shapes are recorded
   in `Sa3Engine` and were dumped from the real files with `sa3spike/pc_reference/dump_sigs.py`.
   Positional buffer order differs from `args_N` order. Re-dump the files before trusting a new model build.

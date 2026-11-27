@@ -24,6 +24,11 @@ android {
 dependencies {
     // LiteRT 2.x: CompiledModel + multi-signature run + XNNPACK weight cache (the rung models need >= 2.2.0).
     // `api`: consumers get LiteRT's natives and may catch LiteRtException.
-    api 'com.google.ai.edge.litert:litert:2.4.1'
+    // Without Play ai-delivery (LiteRT's Play model delivery, unused: models are opened from a file path).
+    // It would add Play asset-delivery and WorkManager to every consumer: a boot receiver, start-up init
+    // and the RECEIVE_BOOT_COMPLETED / ACCESS_NETWORK_STATE permissions.
+    api('com.google.ai.edge.litert:litert:2.4.1') {
+        exclude group: 'com.google.android.play', module: 'ai-delivery'
+    }
     testImplementation 'junit:junit:4.13.2'
 }
