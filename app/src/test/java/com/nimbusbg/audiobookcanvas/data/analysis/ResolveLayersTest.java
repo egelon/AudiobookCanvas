@@ -13,6 +13,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -276,10 +277,10 @@ public class ResolveLayersTest {
         assertEquals(Integer.valueOf(8), shot.getOneshotFrequencyPerMin());
     }
 
-    // ---- selection core with a pluggable asset lookup ---------------------
+    // ---- pack selection pinned to literal values --------------------------
 
-    @Test
-    public void lookupDrivenResolveMatchesPackResolve() {
+    /** Owned catalog of the multi-cue fixture: 5 beds and 2 one-shots over core + fantasy. */
+    private static List<AmbienceAsset> fixtureCatalog() {
         List<AmbienceAsset> owned = new ArrayList<>();
         owned.add(bed(1, "forest", 2, "core", 0.2, 0.3));
         owned.add(bed(2, "forest", 2, "fantasy", 0.2, 0.3));
@@ -288,7 +289,11 @@ public class ResolveLayersTest {
         owned.add(bed(5, "rain", 2, "core", 0.0, 0.0));
         owned.add(oneshot(6, "thunder", 2, "fantasy", 0.0, 0.0));
         owned.add(oneshot(7, "thunder", 4, "fantasy", 0.0, 0.0));
+        return owned;
+    }
 
+    /** The multi-cue fixture's cues: 5 bed cues (2 past the cap), 2 one-shots, 2 that are filtered. */
+    private static List<SoundCue> fixtureCues() {
         List<SoundCue> cues = new ArrayList<>();
         cues.add(bedCue("forest", 4, 9));
         cues.add(bedCue("ocean", 2, 7));
@@ -299,14 +304,172 @@ public class ResolveLayersTest {
         cues.add(oneshotCue("thunder", 9, 6, null));    // default frequency by intensity
         cues.add(oneshotCue("thunder", 3, 4, 5));       // explicit density
         cues.add(new SoundCue("wind", "music", 5, 5, null, null)); // neither bed nor oneshot
+        return cues;
+    }
+
+    private static void assertLayer(String label, SceneLayerSpec layer, int assetId, String role,
+                                    int volume, Integer frequency) {
+        assertEquals(label + ": asset id", assetId, layer.getAssetId());
+        assertEquals(label + ": role", role, layer.getRole());
+        assertEquals(label + ": volume", volume, layer.getVolume());
+        assertEquals(label + ": frequency", frequency, layer.getOneshotFrequencyPerMin());
+    }
+
+    /** The one layer playing {@code assetId}; fails when there is none or more than one. */
+    private static SceneLayerSpec layerOf(List<SceneLayerSpec> layers, int assetId) {
+        SceneLayerSpec found = null;
+        for (SceneLayerSpec s : layers) {
+            if (s.getAssetId() == assetId) {
+                assertTrue("asset " + assetId + " appears once", found == null);
+                found = s;
+            }
+        }
+        assertNotNull("no layer for asset " + assetId, found);
+        return found;
+    }
+
+    /**
+     * What the multi-cue fixture must resolve to with genre "Fantasy". Hand-derived:
+     * beds forest/ocean/cave keep prominences 9, 7 and 5 (sum 21) of the 15 budget, so
+     * 15*9/21 = 6.43 -> 6, 15*7/21 = 5, 15*5/21 = 3.57 -> 4; rain (2) and the storm
+     * fallback (1) fall past the cap of 3. One-shots: intensity 9 -> pack level 4 ->
+     * asset 7, volume 25*6/10 = 15, default rate 2*4 = 8; intensity 3 -> level 2 ->
+     * asset 6, volume 25*4/10 = 10, rate from the cue's density 5.
+     */
+    private static void assertFixtureLayers(ResolveResult result) {
+        List<SceneLayerSpec> layers = result.getLayers();
+        assertEquals(5, layers.size());
+        assertLayer("forest bed (genre bundle over core)", layers.get(0), 2, "BED", 6, null);
+        assertLayer("ocean bed", layers.get(1), 3, "BED", 5, null);
+        assertLayer("cave bed", layers.get(2), 4, "BED", 4, null);
+        assertLayer("loud thunder", layers.get(3), 7, "ONESHOT", 15, Integer.valueOf(8));
+        assertLayer("quiet thunder", layers.get(4), 6, "ONESHOT", 10, Integer.valueOf(5));
+        assertEquals("only the unowned key is an upsell, even though its fallback was capped",
+                Collections.singleton("storm"), result.getUnownedKeys());
+    }
+
+    @Test
+    public void packFixture_resolvesToPinnedLayers() {
+        assertFixtureLayers(
+                SoundscapeSelector.resolveLayers(fixtureCues(), "Fantasy", fixtureCatalog()));
+    }
+
+    @Test
+    public void bedCapTieBreak_equalProminenceKeepsLowestAssetIds() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        owned.add(bed(9, "ocean", 2, "core", 0.0, 0.0));
+        owned.add(bed(7, "forest", 2, "core", 0.0, 0.0));
+        owned.add(bed(5, "cave", 2, "core", 0.0, 0.0));
+        owned.add(bed(2, "rain", 2, "core", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(bedCue("ocean", 4, 5));  // first in cue order, highest id of the three tied
+        cues.add(bedCue("forest", 4, 8)); // highest prominence -> always kept
+        cues.add(bedCue("cave", 4, 5));
+        cues.add(bedCue("rain", 4, 5));
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
+
+        List<SceneLayerSpec> layers = result.getLayers();
+        assertEquals(3, layers.size());
+        assertFalse("of three beds tied on prominence, the highest asset id is the one dropped",
+                containsAssetId(layers, 9));
+        // Shares of the 15 budget over prominences 8 + 5 + 5 = 18: 6.67 -> 7, 4.17 -> 4.
+        assertLayer("forest", layerOf(layers, 7), 7, "BED", 7, null);
+        assertLayer("rain", layerOf(layers, 2), 2, "BED", 4, null);
+        assertLayer("cave", layerOf(layers, 5), 5, "BED", 4, null);
+        assertTrue(result.getUnownedKeys().isEmpty());
+    }
+
+    @Test
+    public void oneshotCapOfThree_equalProminenceKeepsLowestAssetIds() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        owned.add(oneshot(9, "thunder", 3, "core", 0.0, 0.0));
+        owned.add(oneshot(7, "knock", 3, "core", 0.0, 0.0));
+        owned.add(oneshot(5, "footsteps", 3, "core", 0.0, 0.0));
+        owned.add(oneshot(2, "door", 3, "core", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(oneshotCue("thunder", 6, 5, null)); // first in cue order, highest tied id
+        cues.add(oneshotCue("knock", 6, 8, null));   // highest prominence -> always kept
+        cues.add(oneshotCue("footsteps", 6, 5, null));
+        cues.add(oneshotCue("door", 6, 5, null));
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
+
+        List<SceneLayerSpec> layers = result.getLayers();
+        assertEquals(3, layers.size());
+        assertFalse("of three one-shots tied on prominence, the highest asset id is dropped",
+                containsAssetId(layers, 9));
+        // Volume 25 * prominence / 10: 8 -> 20, 5 -> 12.5 -> 13. Intensity 6 -> level 3 -> 6/min.
+        assertLayer("knock", layerOf(layers, 7), 7, "ONESHOT", 20, Integer.valueOf(6));
+        assertLayer("door", layerOf(layers, 2), 2, "ONESHOT", 13, Integer.valueOf(6));
+        assertLayer("footsteps", layerOf(layers, 5), 5, "ONESHOT", 13, Integer.valueOf(6));
+        assertTrue(result.getUnownedKeys().isEmpty());
+    }
+
+    @Test
+    public void keyOwnedOnlyInAnotherBundle_isChosenAndNotReportedUnowned() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        // "forest" is owned, but only in a bundle that is neither the project genre nor core.
+        owned.add(bed(3, "forest", 1, "horror", 0.9, 0.9));
+        owned.add(bed(4, "forest", 4, "horror", 0.9, 0.9));
+        // The bed the V-A fallback would pick if "forest" were wrongly treated as unowned.
+        owned.add(bed(5, "ocean", 2, "core", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(bedCue("forest", 9, 6)); // intensity 9 -> pack level 4
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
+
+        assertEquals(1, result.getLayers().size());
+        assertLayer("forest from the other owned bundle, level-4 variant",
+                result.getLayers().get(0), 4, "BED", SoundscapeSelector.BED_BUS_BUDGET, null);
+        assertTrue("a key owned in any bundle is not an upsell",
+                result.getUnownedKeys().isEmpty());
+    }
+
+    @Test
+    public void cueWithUnknownOrBlankRole_isDropped() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        owned.add(bed(1, "forest", 2, "core", 0.0, 0.0));
+        owned.add(bed(2, "ocean", 2, "core", 0.0, 0.0));
+        owned.add(bed(3, "cave", 2, "core", 0.0, 0.0));
+        owned.add(bed(4, "rain", 2, "core", 0.0, 0.0));
+        owned.add(oneshot(5, "thunder", 2, "core", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(new SoundCue("forest", "music", 5, 9, null, null));
+        cues.add(new SoundCue("ocean", "", 5, 9, null, null));
+        cues.add(new SoundCue("cave", "   ", 5, 9, null, null));
+        cues.add(new SoundCue("rain", null, 5, 9, null, null));
+        cues.add(new SoundCue("storm", "ambient", 5, 9, null, null)); // unowned key, bad role
+        cues.add(new SoundCue("thunder", " OneShot ", 5, 4, 3, null)); // role is trimmed, any casing
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
+
+        assertEquals("only the cue with a bed/oneshot role plays", 1, result.getLayers().size());
+        assertLayer("thunder", result.getLayers().get(0), 5, "ONESHOT", 10, Integer.valueOf(3));
+        assertTrue("a cue dropped for its role is never an upsell",
+                result.getUnownedKeys().isEmpty());
+    }
+
+    // ---- selection core with a pluggable asset lookup ---------------------
+
+    @Test
+    public void lookupDrivenResolveMatchesPackResolve() {
+        List<AmbienceAsset> owned = fixtureCatalog();
+        List<SoundCue> cues = fixtureCues();
 
         ResolveResult viaPack = SoundscapeSelector.resolveLayers(cues, "Fantasy", owned);
         ResolveResult viaLookup = SoundscapeSelector.resolveLayers(
                 cues, SoundscapeSelector.packLookup("Fantasy", owned));
 
+        // The lookup-driven path yields the pinned pack output, not merely "the same as" it.
+        assertFixtureLayers(viaLookup);
+
         List<SceneLayerSpec> expected = viaPack.getLayers();
         List<SceneLayerSpec> actual = viaLookup.getLayers();
-        assertEquals("fixture resolves three beds and two one-shots", 5, expected.size());
         assertEquals(expected.size(), actual.size());
         for (int i = 0; i < expected.size(); i++) {
             assertEquals("asset id of layer " + i,
@@ -319,7 +482,6 @@ public class ResolveLayersTest {
                     actual.get(i).getOneshotFrequencyPerMin());
         }
         assertEquals(viaPack.getUnownedKeys(), viaLookup.getUnownedKeys());
-        assertTrue(viaLookup.getUnownedKeys().contains("storm"));
     }
 
     @Test
