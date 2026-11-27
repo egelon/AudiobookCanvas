@@ -107,6 +107,10 @@ public final class SoundscapeSelector {
      * Picks the asset that realizes one cue. The selection core
      * ({@link #resolveLayers(List, AssetLookup)}) calls it once for every cue that passed
      * the vocabulary and role filter, in cue order.
+     *
+     * <p>A lookup takes the cue's role from {@code category}, never from {@link SoundCue#getRole()}
+     * (the model's own casing and spacing; the core has already normalized it). It must not throw,
+     * and it must not add null to {@code unownedOut}.
      */
     public interface AssetLookup {
         /**

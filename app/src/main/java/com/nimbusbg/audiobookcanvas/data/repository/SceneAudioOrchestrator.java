@@ -8,9 +8,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
+import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.analysis.BedSegmentPlanner;
 import com.nimbusbg.audiobookcanvas.data.analysis.SceneTranslationParser;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeInputBuilder;
+import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
@@ -28,6 +30,7 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.TranslationLine;
 import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.util.PerformanceTags;
+import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
@@ -40,11 +43,14 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -59,7 +65,8 @@ import okhttp3.Response;
 
 /**
  * The per-scene audio job chain (Phase 4 of the 2026-07-04 scene-anchored plan):
- * <b>synthesize missing clips → render the scene's ambience → bake the page → publish</b>.
+ * <b>make the scene's sounds ready → synthesize missing clips → render the scene's ambience →
+ * bake the page → publish</b>.
  *
  * <p>A process-wide singleton with a SMALL job pool ({@link #SCENE_JOB_PARALLELISM}):
  * several scenes' network-bound synthesis overlaps, while every ambience render + bake
@@ -69,9 +76,18 @@ import okhttp3.Response;
  * the rate-limit guard that makes parallel generation safe. Both drivers share this
  * queue — the processing pass (auto-generate on scene readiness,
  * {@code GenerationPreferences}) and the review screen's manual button — and the
- * pending-set dedup means a scene can never run twice concurrently. Running scenes'
- * 0..1 progress is observable via {@link #getSceneProgress} (the scene list's per-row
- * determinate progress bar).</p>
+ * pending-set dedup means a scene can never run twice concurrently. What each running
+ * scene is doing (0..1 progress, phase, a caption, whether it waits) is observable via
+ * {@link #getSceneStatus}; {@link #getSceneProgress} is its progress alone (the scene
+ * list's per-row determinate progress bar).</p>
+ *
+ * <p><b>Sounds (soundscape on):</b> each job settles its sound source ONCE
+ * ({@link #resolveUseGeneration}): on-device generation when the user chose it, the phone
+ * can run it and the model is installed, else the pre-made packs. After the page
+ * short-circuit and before the clip GC it generates whatever the book does not have yet
+ * (generation only; blocking) and writes the scene's layers again for that source
+ * ({@link SceneSoundSource}) — layers are derived data, so every job re-resolves its own.
+ * Generation never costs the page: nothing generated at all means packs for this scene.</p>
  *
  * <p><b>Clips are content-addressed</b> ({@link AudioFileNames#clipFileName}): the name
  * is a digest of voiceMode|voice|lang|text|instructions — text/instructions exactly as the
@@ -150,6 +166,8 @@ public class SceneAudioOrchestrator
     private final LocalTtsRepository localTtsRepository;
     private final KittenTtsRepository kittenTtsRepository;
     private final TranslationRepository translationRepository;
+    private final SoundGenModelRepository soundGenModelRepository;
+    private final SceneSoundSource sceneSoundSource;
 
     /**
      * Scene jobs run on a small pool so several scenes' SYNTHESIS overlaps (the win is
@@ -172,6 +190,13 @@ public class SceneAudioOrchestrator
             new java.util.concurrent.Semaphore(MAX_CONCURRENT_TTS, true);
     /** Last time any line started, finished, or was dispatched/retried (elapsedRealtime). */
     private final AtomicLong lastSynthesisActivity = new AtomicLong(SystemClock.elapsedRealtime());
+    /**
+     * Jobs inside their sound step right now (generating, or waiting for the generator: for the
+     * analysis model, for a voice engine, or queued behind another job's batch, which reports
+     * nothing). While there is one, no job's synthesis counts as stalled: a voice engine that had
+     * to leave memory for the generator finishes no line until the batch is over.
+     */
+    private final AtomicInteger soundJobs = new AtomicInteger(0);
     /** Serializes ambience render + page bake across the job pool. */
     private final Object bakeLock = new Object();
     /** Scene ids queued or running — a second enqueue of the same scene is a no-op. */
@@ -181,17 +206,48 @@ public class SceneAudioOrchestrator
     /** A Kitten engine release is already waiting for the queue to go idle. */
     private final AtomicBoolean kittenReleaseScheduled = new AtomicBoolean(false);
     /**
-     * Per-scene 0..1 progress of ACTIVELY-RUNNING jobs (not merely queued — with a
-     * small job pool a queue entry can wait minutes, and an indicator that long reads
-     * as stuck). Guarded by its own monitor; the LiveData below publishes snapshots
-     * throttled to whole-percent steps so the scene list isn't re-bound per encode
-     * chunk. What the scene rows' determinate progress bars show.
+     * What each ACTIVELY-RUNNING job is doing (not merely queued — with a small job pool
+     * a queue entry can wait minutes, and an indicator that long reads as stuck). Guarded
+     * by its own monitor, and written from job threads AND the sound generator's engine
+     * thread. The two LiveDatas below are posted together from it, under that monitor, as
+     * snapshots throttled to whole-percent steps and changes of what the row says
+     * ({@link #statusChanged}), so the scene list isn't re-bound per encode chunk.
      */
-    private final Map<Integer, Double> runningProgress = new HashMap<>();
+    private final Map<Integer, SceneStatus> runningStatus = new HashMap<>();
+    private final androidx.lifecycle.MutableLiveData<Map<Integer, SceneStatus>> sceneStatus =
+            new androidx.lifecycle.MutableLiveData<>(new HashMap<>());
+    /** The fractions of {@link #runningStatus}, for {@link #getSceneProgress}. */
     private final androidx.lifecycle.MutableLiveData<Map<Integer, Double>> sceneProgress =
             new androidx.lifecycle.MutableLiveData<>(new HashMap<>());
 
-    /** Progress/result callbacks; every method may be called on the job thread. */
+    /** The stretch of a scene job a {@link SceneStatus} belongs to, in the order they run. */
+    public enum Phase { SOUNDS, VOICES, MIXING }
+
+    /** Immutable: what one running scene job is doing right now. */
+    public static final class SceneStatus
+    {
+        /** 0..1 of the whole job ({@link #jobProgress}). */
+        public final double fraction;
+        public final Phase phase;
+        /** What to say under the scene's bar, already worded; null when there is nothing to say yet. */
+        @Nullable
+        public final String caption;
+        /** The job waits for something else to finish first: the bar has nothing to count. */
+        public final boolean waiting;
+
+        SceneStatus(double fraction, Phase phase, @Nullable String caption, boolean waiting)
+        {
+            this.fraction = fraction;
+            this.phase = phase;
+            this.caption = caption;
+            this.waiting = waiting;
+        }
+    }
+
+    /**
+     * Progress/result callbacks. Every method may be called on a background thread:
+     * the job thread, or for progress also the sound generator's engine thread.
+     */
     public interface SceneAudioListener
     {
         void onProgress(double fraction);
@@ -216,6 +272,9 @@ public class SceneAudioOrchestrator
         this.localTtsRepository = new LocalTtsRepository(application);
         this.kittenTtsRepository = new KittenTtsRepository(application);
         this.translationRepository = new TranslationRepository(application);
+        this.soundGenModelRepository = new SoundGenModelRepository(application);
+        this.sceneSoundSource = new SceneSoundSource(application, database,
+                () -> SoundGenRepository.get(application));
     }
 
     public static SceneAudioOrchestrator getInstance(Application application)
@@ -304,52 +363,140 @@ public class SceneAudioOrchestrator
 
     private void markRunning(int sceneId, boolean isRunning)
     {
-        synchronized (runningProgress)
+        synchronized (runningStatus)
         {
             if (isRunning)
             {
-                runningProgress.put(sceneId, 0.0);
+                // Nothing to say yet: the job's first steps (translation, the page check) show
+                // an empty bar, as before. The first phase it reports replaces this.
+                runningStatus.put(sceneId, new SceneStatus(0.0, Phase.VOICES, null, false));
             }
             else
             {
-                runningProgress.remove(sceneId);
+                runningStatus.remove(sceneId);
             }
-            sceneProgress.postValue(new HashMap<>(runningProgress));
+            postRunningStatus();
         }
     }
 
+    /** Posts both snapshots; call with {@link #runningStatus}'s monitor held, so they stay in step. */
+    private void postRunningStatus()
+    {
+        Map<Integer, Double> fractions = new HashMap<>();
+        for (Map.Entry<Integer, SceneStatus> running : runningStatus.entrySet())
+        {
+            fractions.put(running.getKey(), running.getValue().fraction);
+        }
+        sceneStatus.postValue(new HashMap<>(runningStatus));
+        sceneProgress.postValue(fractions);
+    }
+
     /**
-     * Publish one running scene's progress AND forward it to the job's own listener.
-     * Publishes only when the whole-percent value changed (or on completion), so the
-     * observing list re-binds at most ~100 times per scene.
+     * Publish what one running scene is doing AND forward its progress to the job's own
+     * listener. Publishes only what changes the scene's row ({@link #statusChanged}), so
+     * the observing list re-binds at most ~100 times per scene plus once per caption. A
+     * scene that is not running (its job is over) is never put back. Any thread.
      */
-    private void reportProgress(int sceneId, @Nullable SceneAudioListener listener, double fraction)
+    private void reportStatus(int sceneId, @Nullable SceneAudioListener listener, Phase phase,
+                              double fraction, @Nullable String caption, boolean waiting)
     {
         double clamped = Math.max(0, Math.min(1, fraction));
-        synchronized (runningProgress)
+        synchronized (runningStatus)
         {
-            Double previous = runningProgress.get(sceneId);
-            if (previous != null)
+            SceneStatus previous = runningStatus.get(sceneId);
+            if (previous != null && statusChanged(previous, phase, clamped, caption, waiting))
             {
-                boolean percentChanged = (int) (previous * 100) != (int) (clamped * 100);
-                if (percentChanged || clamped >= 1.0)
-                {
-                    runningProgress.put(sceneId, clamped);
-                    sceneProgress.postValue(new HashMap<>(runningProgress));
-                }
+                runningStatus.put(sceneId, new SceneStatus(clamped, phase, caption, waiting));
+                postRunningStatus();
             }
         }
         fireProgress(listener, clamped);
     }
 
     /**
-     * Per-scene 0..1 progress of the ACTIVELY-running jobs — drives the per-row
-     * determinate progress bar on the scene list (queued-but-waiting scenes are
+     * Pure: whether a status differs from the one shown enough to publish it — another
+     * whole percent, another phase or caption, waiting or no longer, or the end (always).
+     */
+    static boolean statusChanged(SceneStatus shown, Phase phase, double fraction,
+                                 @Nullable String caption, boolean waiting)
+    {
+        return (int) (shown.fraction * 100) != (int) (fraction * 100)
+                || fraction >= 1.0
+                || shown.phase != phase
+                || shown.waiting != waiting
+                || !Objects.equals(shown.caption, caption);
+    }
+
+    /**
+     * Pure: a job's 0..1 progress from its phase and the 0..1 done of that phase. A job
+     * whose sounds were generated gives them the first fifth: SOUNDS 0–0.2, VOICES
+     * 0.2–0.6, MIXING 0.6–1. One that generated nothing keeps the old halves: VOICES
+     * 0–0.5, MIXING 0.5–1 (its SOUNDS phase is 0 long).
+     */
+    static double jobProgress(Phase phase, double withinPhase, boolean generatedSounds)
+    {
+        double within = withinPhase >= 0 ? Math.min(1.0, withinPhase) : 0;   // NaN reads as 0
+        double soundsEnd = generatedSounds ? 0.2 : 0.0;
+        double voicesEnd = generatedSounds ? 0.6 : 0.5;
+        switch (phase)
+        {
+            case SOUNDS:
+                return soundsEnd * within;
+            case VOICES:
+                return soundsEnd + (voicesEnd - soundsEnd) * within;
+            default:
+                return voicesEnd + (1.0 - voicesEnd) * within;
+        }
+    }
+
+    /** {@link #jobProgress(Phase, double, boolean)} for a job that generates its sounds. */
+    static double jobProgress(Phase phase, double withinPhase)
+    {
+        return jobProgress(phase, withinPhase, true);
+    }
+
+    /**
+     * What each ACTIVELY-running job is doing — its 0..1 progress, its phase, a caption
+     * for under the bar and whether it is waiting (queued-but-not-started scenes are
      * absent). Snapshot semantics: each emission is an immutable-by-convention copy.
+     */
+    public androidx.lifecycle.LiveData<Map<Integer, SceneStatus>> getSceneStatus()
+    {
+        return sceneStatus;
+    }
+
+    /**
+     * Per-scene 0..1 progress of the ACTIVELY-running jobs — the fractions of
+     * {@link #getSceneStatus}, posted with it. Drives the per-row determinate progress
+     * bar on the scene list.
      */
     public androidx.lifecycle.LiveData<Map<Integer, Double>> getSceneProgress()
     {
         return sceneProgress;
+    }
+
+    /**
+     * Pure: a job generates its sounds on the phone only when the soundscape is on, the
+     * user chose generation, the phone can run the generator AND its model is installed.
+     * Anything else means the pre-made packs. Decided once per job, before anything asks
+     * the generator: a call into it without a model would still wait for, and unload,
+     * the other big models.
+     */
+    public static boolean resolveUseGeneration(boolean soundscapeEnabled, boolean prefersGeneration,
+                                               boolean deviceSupported, boolean modelInstalled)
+    {
+        return soundscapeEnabled && prefersGeneration && deviceSupported && modelInstalled;
+    }
+
+    /**
+     * Pure: the sounds a scene's cues ask the generator for, each once. Only cues the
+     * selection core would keep count — in the vocabulary, role bed or oneshot, and
+     * within the caps ({@code MAX_BEDS} / {@code MAX_ONESHOT_POOLS}, highest prominence
+     * kept, the earlier cue on a tie) — so nothing is generated that the scene then drops.
+     */
+    static Collection<SoundGenRepository.Want> wantsFor(@Nullable List<SoundscapeSelector.SoundCue> cues)
+    {
+        return new LinkedHashSet<>(SceneSoundSource.wantedCues(cues).values());
     }
 
     /**
@@ -469,6 +616,13 @@ public class SceneAudioOrchestrator
             return;
         }
 
+        // Sounds: settle this job's source once, generate what the book lacks (generation
+        // only; blocking) and write the scene's layers for that source. Null = soundscape
+        // off: the page bakes without ambience and the layers are left alone.
+        final SceneSoundSource.Plan sounds = prepareSounds(projectId, scene, listener);
+        // The share of the progress bar the sounds took (none when nothing was generated).
+        final boolean generatedSounds = sounds != null && sounds.generatedSounds;
+
         // The language the lines are SPOKEN in — the clip keys' lang component and the
         // on-device TTS voice-filter locale.
         String speechLang = activeLang != null ? activeLang : bookLang;
@@ -505,7 +659,7 @@ public class SceneAudioOrchestrator
         // 1) Synthesize every line whose clip is missing (warm clips are free).
         List<File> clipsInOrder = synthesizeMissingClips(
                 scene, lines, roster, mode, speechLang, translations,
-                audiobookName, folder, listener);
+                audiobookName, folder, generatedSounds, listener);
         if (clipsInOrder == null)
         {
             // Lines still outstanding (stalled engine or dropped utterances): baking now
@@ -534,10 +688,14 @@ public class SceneAudioOrchestrator
         final String musicRelPath = "AudiobookCanvas" + File.separator + audiobookName;
         File bakedFile = new File(folder, "baked_" + pageFile.getName());
         final String[] bakeError = new String[1];
+        final String mixingCaption = application.getString(R.string.scene_caption_mixing);
+        // Said before the lock: another scene's bake may hold it for a while.
+        reportStatus(sceneId, listener, Phase.MIXING,
+                jobProgress(Phase.MIXING, 0, generatedSounds), mixingCaption, false);
         synchronized (bakeLock)
         {
-            File ambienceWav = SoundscapePreferences.isEnabled(application)
-                    ? renderAmbienceForScene(projectId, scene, pageDurationUs)
+            File ambienceWav = sounds != null
+                    ? renderAmbienceForScene(projectId, scene, pageDurationUs, sounds)
                     : null;
 
             List<File> inputs = PageBakeRepository.excludeOutputFile(clipsInOrder, pageFile);
@@ -548,8 +706,9 @@ public class SceneAudioOrchestrator
                 @Override
                 public void onProgress(double progress)
                 {
-                    // Synthesis filled 0..0.5; the bake fills the rest.
-                    reportProgress(sceneId, listener, 0.5 + progress * 0.5);
+                    // Sounds and synthesis filled the bar up to here; the bake fills the rest.
+                    reportStatus(sceneId, listener, Phase.MIXING,
+                            jobProgress(Phase.MIXING, progress, generatedSounds), mixingCaption, false);
                 }
 
                 @Override
@@ -585,8 +744,59 @@ public class SceneAudioOrchestrator
             // Non-fatal: the in-app page (player + preview) is already published.
             Log.e(TAG, "Music-directory export failed: " + ex.getMessage());
         }
-        reportProgress(sceneId, listener, 1.0);
+        reportStatus(sceneId, listener, Phase.MIXING, 1.0, mixingCaption, false);
         fireEnd(listener, pageFile);
+    }
+
+    // ------------------------------------------------------------------
+    // Sounds (the job's source: packs or on-device generation)
+    // ------------------------------------------------------------------
+
+    /**
+     * The job's sound step: settles the source ({@link #resolveUseGeneration}), has
+     * {@link SceneSoundSource} generate what is missing and write the scene's layers, and
+     * shows it all as the job's SOUNDS phase. Blocks for as long as generation takes or
+     * waits, and for all that time keeps every job's synthesis-stall clock quiet
+     * ({@link #soundJobs}). Null when the soundscape is off.
+     */
+    @Nullable
+    private SceneSoundSource.Plan prepareSounds(int projectId, Scene scene,
+                                                @Nullable SceneAudioListener listener)
+    {
+        if (!SoundscapePreferences.isEnabled(application))
+        {
+            return null;
+        }
+        boolean useGeneration = resolveUseGeneration(true,
+                SoundscapePreferences.prefersGeneration(application),
+                SoundGenSupport.isDeviceSupported(application),
+                soundGenModelRepository.isInstalled());
+        soundJobs.incrementAndGet();
+        try
+        {
+            try
+            {
+                // The packs' catalog must be there for a pack resolution (and for the fall-back).
+                ambienceLibraryRepository.ensureSeeded();
+            }
+            catch (RuntimeException e)
+            {
+                Log.w(TAG, "could not seed the pre-made packs: " + e.getMessage());
+            }
+            return sceneSoundSource.prepare(projectId, scene, useGeneration,
+                    (within, caption, waiting) -> {
+                        touchSynthesis();
+                        reportStatus(scene.getId(), listener, Phase.SOUNDS,
+                                jobProgress(Phase.SOUNDS, within), caption, waiting);
+                    });
+        }
+        finally
+        {
+            soundJobs.decrementAndGet();
+            // Other jobs' lines may have stood still for the whole batch (a voice engine
+            // that left memory for the generator): their stall clock starts again here.
+            touchSynthesis();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -606,12 +816,16 @@ public class SceneAudioOrchestrator
      * per-line spoken-text overlay (null = speak the original line). Both feed the
      * content-addressed clip key, so a language flip re-keys exactly the right clips.
      * Emotion is NEVER translated — it's a model instruction, passed verbatim.</p>
+     *
+     * <p>{@code generatedSounds} only places this VOICES phase on the job's progress bar
+     * ({@link #jobProgress}).</p>
      */
     private List<File> synthesizeMissingClips(Scene scene, List<CharacterLine> lines,
                                               List<StoryCharacter> roster, VoiceMode mode,
                                               String lang,
                                               @Nullable Map<Integer, String> translations,
                                               String audiobookName, File folder,
+                                              boolean generatedSounds,
                                               @Nullable SceneAudioListener listener)
     {
         Map<String, StoryCharacter> byName = rosterByName(roster);
@@ -670,6 +884,19 @@ public class SceneAudioOrchestrator
             final AtomicInteger done = new AtomicInteger(0);
             final AtomicBoolean interrupted = new AtomicBoolean(false);
             final int total = toSynthesize.size();
+            // The VOICES phase: the bar counts the lines to synthesize, the caption every
+            // line of the scene (the ones whose clip was there count as done).
+            final int sceneLines = lines.size();
+            final java.util.function.BiConsumer<Integer, Integer> reportVoices = (piecesDone, piecesTotal) -> {
+                int linesDone = done.get();
+                reportStatus(scene.getId(), listener, Phase.VOICES,
+                        jobProgress(Phase.VOICES,
+                                2 * synthesisProgress(linesDone, piecesDone, piecesTotal, total),
+                                generatedSounds),
+                        application.getString(R.string.scene_caption_voices,
+                                sceneLines - total + linesDone, sceneLines), false);
+            };
+            reportVoices.accept(0, 1);
             for (int j = 0; j < toSynthesize.size(); j++)
             {
                 int lineIndex = synthIndices.get(j);
@@ -678,8 +905,8 @@ public class SceneAudioOrchestrator
                 SpokenInput input = inputs.get(lineIndex);
                 Runnable advance = () -> {
                     touchSynthesis();
-                    reportProgress(scene.getId(), listener,
-                            synthesisProgress(done.incrementAndGet(), 0, 1, total));
+                    done.incrementAndGet();
+                    reportVoices.accept(0, 1);
                     allLines.countDown();
                 };
                 if (mode == VoiceMode.ON_DEVICE)
@@ -696,8 +923,7 @@ public class SceneAudioOrchestrator
                     // Kitten lines run one at a time on the engine thread, so the line in flight
                     // is the (done+1)-th: its finished share moves the bar between lines.
                     synthesizeKitten(input.text, voice, lang, new File(folder, clipName), advance,
-                            (piecesDone, piecesTotal) -> reportProgress(scene.getId(), listener,
-                                    synthesisProgress(done.get(), piecesDone, piecesTotal, total)));
+                            reportVoices);
                 }
                 else
                 {
@@ -1079,9 +1305,10 @@ public class SceneAudioOrchestrator
     }
 
     /**
-     * A scene job's 0..0.5 synthesis progress (synthesis is the first half; the bake the
-     * second): {@code linesDone} finished lines plus the finished share of the line in
-     * flight, so a multi-piece Kitten line moves the bar piece by piece. Pure, JVM-tested.
+     * Synthesis progress on a 0..0.5 scale (twice it is the 0..1 done of the VOICES phase
+     * that {@link #jobProgress} places on the job's bar): {@code linesDone} finished lines
+     * plus the finished share of the line in flight, so a multi-piece Kitten line moves
+     * the bar piece by piece. Pure, JVM-tested.
      */
     static double synthesisProgress(int linesDone, int piecesDone, int piecesTotal, int totalLines)
     {
@@ -1492,7 +1719,8 @@ public class SceneAudioOrchestrator
      * {@link BedSegmentPlanner} fade the beds in and out at the page boundaries.
      */
     @Nullable
-    private File renderAmbienceForScene(int projectId, Scene scene, long pageDurationUs)
+    private File renderAmbienceForScene(int projectId, Scene scene, long pageDurationUs,
+                                        SceneSoundSource.Plan sounds)
     {
         if (pageDurationUs <= 0)
         {
@@ -1502,13 +1730,27 @@ public class SceneAudioOrchestrator
         {
             ambienceLibraryRepository.ensureSeeded();
 
-            List<SceneLayer> rows = database.sceneLayerDao().getLayersForScene(scene.getId());
-            if ((rows == null || rows.isEmpty())
-                    && !database.ambienceAssetDao().getOwnedBundledAssets().isEmpty())
+            List<SceneLayer> rows;
+            if (sounds.useGeneration)
             {
-                // Self-heal (same as the old per-block path): resolve once, re-read.
-                soundscapeResolutionRepository.resolveProjectSoundscapeSync(projectId);
+                // The job wrote these layers before its voices, minutes ago, and a project-wide
+                // PACK resolution may have replaced them since (the end of extraction, another
+                // job's self-heal below). So they are written again and rendered as written,
+                // not as read back. No self-heal here: no rows means no sound could be made for
+                // this scene, and the heal would hand it (and every other scene of the book,
+                // generated layers included) pack layers.
+                rows = sceneSoundSource.writeLayersForSource(projectId, scene, true, sounds.outcome);
+            }
+            else
+            {
                 rows = database.sceneLayerDao().getLayersForScene(scene.getId());
+                if ((rows == null || rows.isEmpty())
+                        && !database.ambienceAssetDao().getOwnedBundledAssets().isEmpty())
+                {
+                    // Self-heal (same as the old per-block path): resolve once, re-read.
+                    soundscapeResolutionRepository.resolveProjectSoundscapeSync(projectId);
+                    rows = database.sceneLayerDao().getLayersForScene(scene.getId());
+                }
             }
             if (rows == null || rows.isEmpty())
             {
@@ -1543,7 +1785,7 @@ public class SceneAudioOrchestrator
                         ? ambienceLibraryRepository.resolveBundledFile(asset) : null;
                 if (assetFile == null)
                 {
-                    Log.w(TAG, "layer " + row.getId() + " unresolvable — skipped");
+                    Log.w(TAG, "layer of asset " + row.getAssetId() + " unresolvable — skipped");
                     continue;
                 }
                 int volume = scaleVolume(row.getVolume(),
@@ -1669,12 +1911,28 @@ public class SceneAudioOrchestrator
                 Thread.currentThread().interrupt();
                 return false;
             }
+            int soundJobsNow = soundJobs.get();
+            if (soundJobsNow > 0)
+            {
+                // The clock starts again when the last of them is through.
+                touchSynthesis();
+            }
             long quiet = SystemClock.elapsedRealtime() - lastSynthesisActivity.get();
-            if (quiet > stallMillis)
+            if (synthesisStalled(quiet, stallMillis, soundJobsNow))
             {
                 return false;
             }
         }
+    }
+
+    /**
+     * Pure: synthesis counts as stalled after {@code stallMillis} without any line activity,
+     * unless a job is in its sound step ({@code soundJobs} > 0): generating, or waiting for
+     * the generator, which can stay silent for minutes and holds the voice engines up.
+     */
+    static boolean synthesisStalled(long quietMillis, long stallMillis, int soundJobs)
+    {
+        return soundJobs <= 0 && quietMillis > stallMillis;
     }
 
     private static boolean awaitQuietly(CountDownLatch latch, long seconds)

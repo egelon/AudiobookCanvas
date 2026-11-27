@@ -36,6 +36,16 @@ public final class SoundGenPrompts {
     private static final String[] ONESHOT_LEVEL = {"soft", "moderate", "loud"};
 
     /**
+     * The loudness word a prompt uses for {@code tier} of {@code role} (soft / moderate / intense; a
+     * one-shot's top tier is "loud"), for naming a sound to the user the way its prompt does. Tiers
+     * outside 1–3 are clamped; any role but {@link SoundGenKeys#ROLE_ONESHOT} reads as a bed.
+     */
+    public static String levelWord(String role, int tier) {
+        int level = Math.max(1, Math.min(3, tier)) - 1;
+        return (SoundGenKeys.ROLE_ONESHOT.equals(role) ? ONESHOT_LEVEL : BED_LEVEL)[level];
+    }
+
+    /**
      * Keys whose PHRASE asks for human voices. What a bed must keep out is foreground speech and
      * music under the narration, not people: a crowd or a market IS voices, so for these keys the
      * bed template asks for "no clear speech" where every other bed asks for "no voices".

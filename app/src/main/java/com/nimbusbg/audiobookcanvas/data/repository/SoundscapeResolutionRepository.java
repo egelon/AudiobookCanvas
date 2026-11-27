@@ -98,21 +98,7 @@ public class SoundscapeResolutionRepository {
             List<SoundCue> cues = SoundscapeSelector.parseCues(scene.getSoundCuesJson());
             ResolveResult r = SoundscapeSelector.resolveLayers(cues, genre, catalog);
 
-            List<SceneLayer> layers = new ArrayList<>();
-            int layerIndex = 0;
-            for (SceneLayerSpec spec : r.getLayers()) {
-                // Deterministic seed from (sceneId, assetId, layerIndex) — reproducible, no RNG.
-                // The index keeps two layers of one scene that bind the SAME asset decorrelated.
-                long seed = (31L * scene.getId() + spec.getAssetId()) * 31L + layerIndex;
-                layers.add(new SceneLayer(
-                        scene.getId(),
-                        spec.getAssetId(),
-                        spec.getRole(),
-                        spec.getVolume(),
-                        spec.getOneshotFrequencyPerMin(),
-                        seed));
-                layerIndex++;
-            }
+            List<SceneLayer> layers = layerRows(scene.getId(), r.getLayers());
             // Atomic delete+insert per scene: idempotent re-resolution, and concurrent
             // passes (end-of-extraction vs a bake's self-heal) serialize per scene instead
             // of interleaving into doubled or transiently-empty layer sets.
@@ -128,6 +114,29 @@ public class SoundscapeResolutionRepository {
                 + layersInserted + " layers inserted, "
                 + unowned.size() + " unowned cue keys.");
         return unowned;
+    }
+
+    /**
+     * The {@link SceneLayer} rows for a scene's resolved layers, in order. Each carries a deterministic
+     * {@code seed} from {@code (sceneId, assetId, layerIndex)} — reproducible, no RNG; the index keeps
+     * two layers of one scene that bind the SAME asset decorrelated. Shared by every writer of a
+     * scene's layers (this pass and the scene job's own resolution), so they all seed alike.
+     */
+    static List<SceneLayer> layerRows(int sceneId, List<SceneLayerSpec> specs) {
+        List<SceneLayer> layers = new ArrayList<>();
+        int layerIndex = 0;
+        for (SceneLayerSpec spec : specs) {
+            long seed = (31L * sceneId + spec.getAssetId()) * 31L + layerIndex;
+            layers.add(new SceneLayer(
+                    sceneId,
+                    spec.getAssetId(),
+                    spec.getRole(),
+                    spec.getVolume(),
+                    spec.getOneshotFrequencyPerMin(),
+                    seed));
+            layerIndex++;
+        }
+        return layers;
     }
 
     /**

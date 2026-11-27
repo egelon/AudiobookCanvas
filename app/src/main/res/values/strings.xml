@@ -199,6 +199,13 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="scene_pov_caption">POV: %1$s</string>
     <string name="scene_description_placeholder">Scene detected — description pending</string>
     <string name="scene_pending_toast">Still processing this part of the book</string>
+    <!-- What a running scene audio job is doing (SceneAudioOrchestrator.SceneStatus.caption) -->
+    <string name="scene_caption_sounds">Creating sounds %1$d of %2$d · %3$s</string>
+    <string name="scene_caption_voices">Voices %1$d of %2$d</string>
+    <string name="scene_caption_mixing">Mixing</string>
+    <string name="scene_caption_wait_analysis">Waiting for the book analysis to finish (on-device model in use)</string>
+    <string name="scene_caption_wait_sounds">Waiting to create sounds</string>
+    <string name="soundgen_failed_using_packs">The sounds could not be created. This scene uses the pre-made packs.</string>
     <string name="change_txt_file_btn_label">Change file</string>
     <string name="action_delete_project">Delete</string>
     <string name="action_delete">Delete</string>
