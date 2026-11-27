@@ -1,0 +1,12 @@
+On-device sound generation uses the Stable Audio 3 small-sfx model by Stability AI, with Google's T5Gemma text encoder.
+
+This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved
+https://stability.ai/license
+The Stability AI Community License is free for commercial use below US$1M in annual revenue, with registration.
+
+The T5Gemma text encoder is provided under and subject to the Gemma Terms of Use
+https://ai.google.dev/gemma/terms
+
+The model weights are downloaded to this device from Hugging Face, stabilityai/stable-audio-3-optimized, at commit 30cb2644da54bfa63275d1bc7f1fa67fc718680f. The tokenizer file comes from GitHub, Stability-AI/stable-audio-3, at commit 06e64184c8a07214453aae489d6d7cb464a8eca1.
+
+Sounds are generated on this device, and the generated audio stays on this device.

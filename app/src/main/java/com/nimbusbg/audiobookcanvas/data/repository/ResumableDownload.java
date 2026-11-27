@@ -24,7 +24,8 @@ import okhttp3.ResponseBody;
 
 /**
  * Generic resumable HTTP download + SHA-256 verify shared by the on-device model repositories
- * ({@link SupertonicModelRepository}, {@link KittenModelRepository}). Stateless: callers own
+ * ({@link SupertonicModelRepository}, {@link KittenModelRepository},
+ * {@link SoundGenModelRepository}). Stateless: callers own
  * their LiveData, retry loop and partial-file location.
  */
 final class ResumableDownload
