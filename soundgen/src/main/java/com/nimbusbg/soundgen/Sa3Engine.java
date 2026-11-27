@@ -1,4 +1,4 @@
-package com.nimbusbg.sa3spike;
+package com.nimbusbg.soundgen;
 
 import com.google.ai.edge.litert.Accelerator;
 import com.google.ai.edge.litert.CompiledModel;
@@ -12,138 +12,233 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.BufferedOutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
  * Stable Audio 3 small-sfx text-to-audio on the CPU through the official LiteRT rung models
- * (stabilityai/stable-audio-3-optimized, tflite/): T5Gemma encoder -> rung DiT (8-step rectified-flow
- * pingpong sampler, cfg 1) -> SAME-S rung decoder -> 44.1 kHz stereo WAV.
+ * (stabilityai/stable-audio-3-optimized, tflite/): T5Gemma encoder -> rung DiT (rectified-flow pingpong
+ * sampler, cfg 1) -> SAME-S rung decoder -> 44.1 kHz stereo float audio.
  *
  * A Java port of the official scripts/sa3_tflite.py + rung_dit.py + rung_decoder.py, mirrored 1:1 by the
- * PC reference (sa3_port_ref.py) including the SplitMix64/Box-Muller noise, so PARITY prints comparable
- * numbers on both. Each model is loaded, used and closed in turn (peak RAM = the largest single model).
- * Tensor names/shapes were dumped from the real files; buffers are bound by NAME, never by position.
+ * PC reference (sa3spike/pc_reference/sa3_port_ref.py) including the SplitMix64/Box-Muller noise, so
+ * PARITY prints comparable numbers on both. Tensor names/shapes were dumped from the real files; buffers
+ * are bound by NAME, never by position.
+ *
+ * A batch runs STAGE-MAJOR: each model is opened once, used for every request and closed before the
+ * next one opens, so peak RAM is the largest single model and nothing heavy stays resident between
+ * calls. NOT thread-safe: confine an instance to one thread.
  */
-final class Sa3Engine {
-    interface Log { void line(String s); }
+public final class Sa3Engine implements AutoCloseable {
+    public interface Log { void line(String s); }
 
-    static final int SR = 44100, SPL = 4096, TOK = 256, DIM = 768, MEM = 64, CH = 256, GC = 6144;
+    public enum Stage { TEXT, DIFFUSION, DECODE }
+
+    /**
+     * Called on the generating thread as each unit of work starts. During DIFFUSION {@code step} is the
+     * 1-based sampler step now starting, of {@code steps}; TEXT and DECODE are one unit per request and
+     * report 0 of 0. {@code requestIndex} is 0-based.
+     */
+    public interface Progress {
+        void onStage(Stage stage, int requestIndex, int requestCount, int step, int steps);
+    }
+
+    /** One clip: the same prompt, seconds and seed always render the same audio on a given device. */
+    public static final class Request {
+        public final String prompt;
+        public final float seconds;
+        public final long seed;
+
+        public Request(String prompt, float seconds, long seed) {
+            this.prompt = prompt;
+            this.seconds = seconds;
+            this.seed = seed;
+        }
+    }
+
+    public static final int SR = 44100;
+    static final int SPL = 4096, TOK = 256, DIM = 768, MEM = 64, CH = 256, GC = 6144;
     static final int[] DIT_RUNGS = {8, 48, 96, 192, 416, 704, 1056, 1292};
     static final int[] DEC_RUNGS = {2, 4, 8, 12, 16, 32, 64, 128, 256};
     static final int DEC_TRIM = 16, STITCH_TRIM = 8;   // as rung_decoder.py: step uses trim, stitch uses TRIM
     static final String T5 = "t5gemma/encoder_fp16.tflite", DIT = "sa3-sm-sfx/dit_w8a8.tflite",
             DEC = "same-s/dec_w8a8.tflite", TOKENIZER = "tokenizer.model";
-    static final String[] FILES = {TOKENIZER, T5, DIT, DEC};
-
-    static final class Params {
-        String prompt = "";
-        float seconds = 17.8f;
-        int steps = 8, threads = 4;
-        long seed = 42;
-    }
+    /** The model files, relative to the model directory. */
+    public static final String[] FILES = {TOKENIZER, T5, DIT, DEC};
 
     private final File dir;
+    private final int threads;
     private final Log log;
     private GemmaTokenizer tokenizer;
+    private boolean closed;
 
-    Sa3Engine(File modelDir, Log log) { this.dir = modelDir; this.log = log; }
+    public Sa3Engine(File modelDir, int threads, Log log) {
+        this.dir = modelDir;
+        this.threads = threads;
+        this.log = log;
+    }
 
-    static int latents(float seconds) { return Math.max(1, (int) Math.ceil(seconds * SR / (double) SPL)); }
+    /** Latent frames for a clip length: one latent is 4096 samples at 44.1 kHz. */
+    public static int latents(float seconds) { return Math.max(1, (int) Math.ceil(seconds * SR / (double) SPL)); }
 
-    static int ditRung(int L) {
+    /** The smallest DiT rung that holds L latents; a length between rungs pays for the whole rung. */
+    public static int ditRung(int L) {
         for (int r : DIT_RUNGS) if (r >= L) return r;
         throw new IllegalArgumentException("length " + L + " exceeds the largest DiT rung (2 min)");
     }
 
-    String missingFiles() {
+    /** The {@link #FILES} absent from the model directory, space-separated; empty when all are there. */
+    public String missingFiles() {
         StringBuilder sb = new StringBuilder();
         for (String f : FILES) if (!new File(dir, f).isFile()) sb.append(' ').append(f);
         return sb.toString().trim();
     }
 
-    // ───────────────────────── full generation ─────────────────────────
-    File generate(Params p, File outWav) throws Exception {
-        final int L = latents(p.seconds);
-        log.line(String.format(Locale.US, "── generate  \"%s\"  %.2fs  L=%d (DiT rung %d)  steps=%d  threads=%d  seed=%d",
-                p.prompt, p.seconds, L, ditRung(L), p.steps, p.threads, p.seed));
+    /** Nothing heavy is resident between calls; this drops the tokenizer and refuses further work. */
+    @Override
+    public void close() {
+        closed = true;
+        tokenizer = null;
+    }
+
+    // ───────────────────────── batch generation ─────────────────────────
+    /**
+     * Renders every request, stage-major. Returns, per request and in order, {@code [2][round(seconds *
+     * 44100)]} floats (stereo, nominally within -1..1). Each request draws its noise from its own
+     * {@code Noise(seed)} - x0, then one draw per step - so a clip does not depend on its batch.
+     */
+    public List<float[][]> generateBatch(List<Request> requests, int steps, Progress progress) throws Exception {
+        if (closed) throw new IllegalStateException("engine is closed");
+        if (steps < 1) throw new IllegalArgumentException("steps must be >= 1");
+        final int count = requests.size();
+        final List<float[][]> clips = new ArrayList<>(count);
+        if (count == 0) return clips;
+        // Every length is checked here, before the first (largest) model is opened.
+        final int[] lens = new int[count];
+        for (int i = 0; i < count; i++) {
+            Request r = requests.get(i);
+            if (!(r.seconds > 0)) throw new IllegalArgumentException("request " + i + ": seconds must be > 0");
+            lens[i] = latents(r.seconds);
+            ditRung(lens[i]);
+        }
+        log.line(String.format(Locale.US, "── generate  %d clip(s)  steps=%d  threads=%d", count, steps, threads));
+        for (int i = 0; i < count; i++) {
+            Request r = requests.get(i);
+            log.line(String.format(Locale.US, "  #%d  \"%s\"  %.2fs  L=%d (DiT rung %d)  seed=%d",
+                    i + 1, r.prompt, r.seconds, lens[i], ditRung(lens[i]), r.seed));
+        }
         long tAll = System.nanoTime();
 
-        // 1. T5Gemma
+        // 1. T5Gemma: every prompt
         Stats.resetPeak();
         long t0 = System.nanoTime();
-        int[] toks = tokenizer().encode(p.prompt);
-        float[] t5m = new float[TOK];
-        float[] t5h = t5(toks, t5m, p.threads);
+        final int[][] toks = new int[count][];
+        for (int i = 0; i < count; i++) toks[i] = tokenizer().encode(requests.get(i).prompt);
+        final float[][] t5h = new float[count][], t5m = new float[count][TOK];
+        try (TextEncoder enc = new TextEncoder(threads)) {
+            for (int i = 0; i < count; i++) {
+                if (progress != null) progress.onStage(Stage.TEXT, i, count, 0, 0);
+                t5h[i] = enc.encode(toks[i], t5m[i]);
+            }
+        }
         double t5ms = ms(t0);
-        log.line(String.format(Locale.US, "[1/3] T5Gemma  %d tokens  %.0f ms   %s", toks.length, t5ms, Stats.mem()));
+        log.line(String.format(Locale.US, "[1/3] T5Gemma  %d prompt(s)  %.0f ms   %s", count, t5ms, Stats.mem()));
 
-        // 2. DiT
+        // 2. DiT: every clip, each on its own rung
         Stats.resetPeak();
-        Noise noise = new Noise(p.seed);
-        float[] x = noise.gauss(CH * L);
         t0 = System.nanoTime();
-        float[] lat;
+        final float[][] lats = new float[count][];
+        final float[] sig = schedule(steps);
         double loadMs, sampleMs;
-        try (Dit dit = new Dit(p.threads, L, t5h, t5m, p.seconds)) {
+        try (Dit dit = new Dit(threads)) {
             loadMs = ms(t0);
-            float[] sig = schedule(p.steps);
             long ts = System.nanoTime();
-            StringBuilder per = new StringBuilder();
-            for (int i = 0; i < p.steps; i++) {
-                long tStep = System.nanoTime();
-                float tc = sig[i], tn = sig[i + 1];
-                float[] v = dit.forward(x, tc);
-                float[] den = new float[x.length];
-                for (int k = 0; k < x.length; k++) den[k] = x[k] - tc * v[k];
-                if (i < p.steps - 1 && tn > 0) {
-                    float[] n = noise.gauss(CH * L);
-                    for (int k = 0; k < x.length; k++) x[k] = (1 - tn) * den[k] + tn * n[k];
-                } else {
-                    x = den;
+            for (int i = 0; i < count; i++) {
+                Request r = requests.get(i);
+                final int L = lens[i];
+                Noise noise = new Noise(r.seed);
+                float[] x = noise.gauss(CH * L);
+                dit.bind(L, t5h[i], t5m[i], r.seconds);
+                long tClip = System.nanoTime();
+                StringBuilder per = new StringBuilder();
+                for (int s = 0; s < steps; s++) {
+                    if (progress != null) progress.onStage(Stage.DIFFUSION, i, count, s + 1, steps);
+                    long tStep = System.nanoTime();
+                    float tc = sig[s], tn = sig[s + 1];
+                    float[] v = dit.forward(x, tc);
+                    float[] den = new float[x.length];
+                    for (int k = 0; k < x.length; k++) den[k] = x[k] - tc * v[k];
+                    if (s < steps - 1 && tn > 0) {
+                        float[] n = noise.gauss(CH * L);
+                        for (int k = 0; k < x.length; k++) x[k] = (1 - tn) * den[k] + tn * n[k];
+                    } else {
+                        x = den;
+                    }
+                    per.append(String.format(Locale.US, "%.0f ", ms(tStep)));
                 }
-                per.append(String.format(Locale.US, "%.0f ", ms(tStep)));
+                if (!finite(x)) throw new IllegalStateException("DiT produced NaN/Inf latents (request " + i + ")");
+                lats[i] = x;
+                t5h[i] = null;
+                double clipMs = ms(tClip);
+                log.line(String.format(Locale.US, "  #%d  DiT sample %.0f ms (%.0f ms/step: %s)",
+                        i + 1, clipMs, clipMs / steps, per.toString().trim()));
             }
             sampleMs = ms(ts);
-            lat = x;
-            log.line(String.format(Locale.US, "[2/3] DiT  load %.0f ms  sample %.0f ms (%.0f ms/step: %s)  %s",
-                    loadMs, sampleMs, sampleMs / p.steps, per.toString().trim(), Stats.mem()));
         }
-        if (!finite(lat)) throw new IllegalStateException("DiT produced NaN/Inf latents");
+        log.line(String.format(Locale.US, "[2/3] DiT  load %.0f ms  sample %.0f ms   %s", loadMs, sampleMs, Stats.mem()));
 
-        // 3. Decoder
+        // 3. Decoder: every clip
         Stats.resetPeak();
         t0 = System.nanoTime();
-        int decL = L % 2 == 0 ? L : L + 1;                 // SAME-S needs even L: repeat the last latent
-        float[] dl = lat;
-        if (decL != L) {
-            dl = new float[CH * decL];
-            for (int c = 0; c < CH; c++) {
-                System.arraycopy(lat, c * L, dl, c * decL, L);
-                dl[c * decL + L] = lat[c * L + L - 1];
+        double audioSeconds = 0;
+        try (Decoder dec = new Decoder(threads)) {
+            for (int i = 0; i < count; i++) {
+                if (progress != null) progress.onStage(Stage.DECODE, i, count, 0, 0);
+                Request r = requests.get(i);
+                final int L = lens[i];
+                long tClip = System.nanoTime();
+                float[] lat = lats[i];
+                int decL = L % 2 == 0 ? L : L + 1;             // SAME-S needs even L: repeat the last latent
+                float[] dl = lat;
+                if (decL != L) {
+                    dl = new float[CH * decL];
+                    for (int c = 0; c < CH; c++) {
+                        System.arraycopy(lat, c * L, dl, c * decL, L);
+                        dl[c * decL + L] = lat[c * L + L - 1];
+                    }
+                }
+                float[][] full = dec.decode(dl, decL);
+                lats[i] = null;
+                int n = Math.min((int) Math.round(r.seconds * SR), L * SPL);
+                float[][] audio = {Arrays.copyOf(full[0], n), Arrays.copyOf(full[1], n)};
+                double peak = 0, rms = 0;
+                for (float[] ch : audio) for (float v : ch) { peak = Math.max(peak, Math.abs(v)); rms += v * (double) v; }
+                rms = Math.sqrt(rms / (2.0 * n));
+                log.line(String.format(Locale.US, "  #%d  decode %.0f ms   peak %.3f rms %.4f", i + 1, ms(tClip), peak, rms));
+                clips.add(audio);
+                audioSeconds += r.seconds;
             }
         }
-        float[][] audio;
-        try (Decoder dec = new Decoder(p.threads)) {
-            audio = dec.decode(dl, decL);
-        }
         double decMs = ms(t0);
-        int n = Math.min((int) Math.round(p.seconds * SR), L * SPL);
-        writeWav(outWav, audio, n);
-        double peak = 0, rms = 0;
-        for (float[] ch : audio) for (int k = 0; k < n; k++) { peak = Math.max(peak, Math.abs(ch[k])); rms += ch[k] * (double) ch[k]; }
-        rms = Math.sqrt(rms / (2.0 * n));
-        log.line(String.format(Locale.US, "[3/3] Decoder  %.0f ms   peak %.3f rms %.4f   %s", decMs, peak, rms, Stats.mem()));
+        log.line(String.format(Locale.US, "[3/3] Decoder  %.0f ms   %s", decMs, Stats.mem()));
 
         double total = ms(tAll) / 1000.0;
-        log.line(String.format(Locale.US, "done  %.2f s wall -> %.2f s audio -> %.2fx realtime   (T5 %.0f | DiT load %.0f + sample %.0f | dec %.0f ms)  -> %s",
-                total, p.seconds, p.seconds / total, t5ms, loadMs, sampleMs, decMs, outWav.getName()));
-        return outWav;
+        log.line(String.format(Locale.US, "done  %.2f s wall -> %.2f s audio -> %.2fx realtime   (T5 %.0f | DiT load %.0f + sample %.0f | dec %.0f ms)",
+                total, audioSeconds, audioSeconds / total, t5ms, loadMs, sampleMs, decMs));
+        return clips;
     }
 
     // ───────────────────────── PARITY (same lines as sa3_port_ref.py parity) ─────────────────────────
-    void parity(int threads) throws Exception {
+    /**
+     * Deterministic single forwards for comparison with the PC reference. Besides the log lines it
+     * writes parity_dit_v.f32 and parity_dec.f32 into the existing folder {@code <modelDir>/../out}.
+     */
+    public void parity(int threads) throws Exception {
+        if (closed) throw new IllegalStateException("engine is closed");
         log.line("── parity (compare with the PC reference)");
         Stats.resetPeak();
         int[] toks = tokenizer().encode("Heavy rain on a tin roof, distant thunder");
@@ -152,11 +247,15 @@ final class Sa3Engine {
         log.line(sb.append(']').toString());
         float[] m = new float[TOK];
         long t0 = System.nanoTime();
-        float[] h = t5(toks, m, threads);
+        float[] h;
+        try (TextEncoder enc = new TextEncoder(threads)) {
+            h = enc.encode(toks, m);
+        }
         log.line(stats("t5_hidden", h) + String.format(Locale.US, "   (%.0f ms)", ms(t0)));
         int L = 96;
         t0 = System.nanoTime();
-        try (Dit dit = new Dit(threads, L, h, m, 10f)) {
+        try (Dit dit = new Dit(threads)) {
+            dit.bind(L, h, m, 10f);
             log.line(String.format(Locale.US, "  dit load %.0f ms", ms(t0)));
             log.line(stats("gcond(10,0.5)", dit.gcond(0.5f)));
             float[] x = new float[CH * L];
@@ -194,52 +293,91 @@ final class Sa3Engine {
         return CompiledModel.create(path, o);
     }
 
-    /** ids -> T5Gemma last hidden [1,256,768]; fills mask (1 for real tokens). Truncates at 256 tokens. */
-    private float[] t5(int[] toks, float[] maskOut, int threads) throws LiteRtException {
-        int[] ids = new int[TOK], mask = new int[TOK];
-        for (int i = 0; i < Math.min(TOK, toks.length); i++) { ids[i] = toks[i]; mask[i] = 1; maskOut[i] = 1f; }
-        final String sig = "serving_default";
-        try (CompiledModel m = open(T5, threads);
-             TensorBuffer bi = m.createInputBuffer("args_0", sig);
-             TensorBuffer bm = m.createInputBuffer("args_1", sig);
-             TensorBuffer bo = m.createOutputBuffer("output_0", sig)) {
-            bi.writeInt(ids);
-            bm.writeInt(mask);
-            Map<String, TensorBuffer> in = new HashMap<>();
-            in.put("args_0", bi);
-            in.put("args_1", bm);
-            Map<String, TensorBuffer> out = new HashMap<>();
-            out.put("output_0", bo);
-            m.run(in, out, sig);
-            float[] h = bo.readFloat();
+    /** T5Gemma text encoder, opened once for a whole batch. */
+    private final class TextEncoder implements AutoCloseable {
+        static final String SIG = "serving_default";
+        final CompiledModel m;
+        final Map<String, TensorBuffer> in = new HashMap<>(), out = new HashMap<>();
+
+        TextEncoder(int threads) throws LiteRtException {
+            m = open(T5, threads);
+            try {
+                in.put("args_0", m.createInputBuffer("args_0", SIG));    // ids
+                in.put("args_1", m.createInputBuffer("args_1", SIG));    // mask
+                out.put("output_0", m.createOutputBuffer("output_0", SIG));
+            } catch (LiteRtException | RuntimeException e) {
+                close();
+                throw e;
+            }
+        }
+
+        /** ids -> T5Gemma last hidden [1,256,768]; fills mask (1 for real tokens). Truncates at 256 tokens. */
+        float[] encode(int[] toks, float[] maskOut) throws LiteRtException {
+            int[] ids = new int[TOK], mask = new int[TOK];
+            for (int i = 0; i < Math.min(TOK, toks.length); i++) { ids[i] = toks[i]; mask[i] = 1; maskOut[i] = 1f; }
+            in.get("args_0").writeInt(ids);
+            in.get("args_1").writeInt(mask);
+            m.run(in, out, SIG);
+            float[] h = out.get("output_0").readFloat();
             if (h.length != TOK * DIM) throw new IllegalStateException("T5 output size " + h.length);
             return h;
         }
+
+        @Override public void close() {
+            for (TensorBuffer b : in.values()) b.close();
+            for (TensorBuffer b : out.values()) b.close();
+            m.close();
+        }
     }
 
-    /** RungDiT port: smallest rung R >= L, pad keys masked out of self-attention (exact at length L). */
+    /**
+     * RungDiT port: smallest rung R >= L, pad keys masked out of self-attention (exact at length L).
+     * Opened once for a batch; {@link #bind} points it at one request. Buffers are created per rung
+     * signature on first use and kept until close.
+     */
     private final class Dit implements AutoCloseable {
         final CompiledModel m;
-        final int L, R;
-        final String sig;
-        final float seconds;
-        final Map<String, TensorBuffer> in = new HashMap<>(), out = new HashMap<>(),
-                gIn = new HashMap<>(), gOut = new HashMap<>();
+        /** rung R -> {inputs, outputs} of signature "s"+R. */
+        final Map<Integer, Map<String, TensorBuffer>[]> rungs = new HashMap<>();
+        final Map<String, TensorBuffer> gIn = new HashMap<>(), gOut = new HashMap<>();
+        /** t -> gcond for the BOUND request only (gcond also depends on its seconds). */
         final Map<Float, float[]> gcCache = new HashMap<>();
+        int L, R;
+        String sig;
+        float seconds;
+        Map<String, TensorBuffer> in, out;
 
-        Dit(int threads, int L, float[] t5h, float[] t5m, float seconds) throws LiteRtException {
-            this.m = open(DIT, threads);
+        Dit(int threads) throws LiteRtException {
+            m = open(DIT, threads);
+            try {
+                gIn.put("args_0", m.createInputBuffer("args_0", "gcond"));   // seconds
+                gIn.put("args_1", m.createInputBuffer("args_1", "gcond"));   // t
+                gOut.put("output_0", m.createOutputBuffer("output_0", "gcond"));
+            } catch (LiteRtException | RuntimeException e) {
+                close();
+                throw e;
+            }
+        }
+
+        /** Selects the request to sample: every conditioning input of its rung is rewritten. */
+        @SuppressWarnings("unchecked")
+        void bind(int L, float[] t5h, float[] t5m, float seconds) throws LiteRtException {
             this.L = L;
             this.R = ditRung(L);
             this.sig = "s" + R;
             this.seconds = seconds;
-            // args_0 x[1,256,R]  args_1 gc[1,6144]  args_2 t5h[1,256,768]  args_3 t5m[1,256]
-            // args_4 seconds[1]  args_5 local_add_cond[1,257,R]  args_6 attn_mask[1,1,1,64+R]
-            for (int a = 0; a <= 6; a++) in.put("args_" + a, m.createInputBuffer("args_" + a, sig));
-            out.put("output_0", m.createOutputBuffer("output_0", sig));
-            gIn.put("args_0", m.createInputBuffer("args_0", "gcond"));   // seconds
-            gIn.put("args_1", m.createInputBuffer("args_1", "gcond"));   // t
-            gOut.put("output_0", m.createOutputBuffer("output_0", "gcond"));
+            gcCache.clear();
+            Map<String, TensorBuffer>[] b = rungs.get(R);
+            if (b == null) {
+                b = new Map[]{new HashMap<>(), new HashMap<>()};
+                rungs.put(R, b);                                 // registered first, so close() frees a partial set
+                // args_0 x[1,256,R]  args_1 gc[1,6144]  args_2 t5h[1,256,768]  args_3 t5m[1,256]
+                // args_4 seconds[1]  args_5 local_add_cond[1,257,R]  args_6 attn_mask[1,1,1,64+R]
+                for (int a = 0; a <= 6; a++) b[0].put("args_" + a, m.createInputBuffer("args_" + a, sig));
+                b[1].put("output_0", m.createOutputBuffer("output_0", sig));
+            }
+            in = b[0];
+            out = b[1];
             float[] am = new float[MEM + R];
             for (int k = MEM + L; k < am.length; k++) am[k] = -1e9f;
             in.get("args_6").writeFloat(am);
@@ -277,8 +415,10 @@ final class Sa3Engine {
         }
 
         @Override public void close() {
-            for (Map<String, TensorBuffer> mp : java.util.Arrays.asList(in, out, gIn, gOut))
-                for (TensorBuffer b : mp.values()) b.close();
+            for (Map<String, TensorBuffer>[] b : rungs.values())
+                for (Map<String, TensorBuffer> mp : b) for (TensorBuffer t : mp.values()) t.close();
+            for (TensorBuffer t : gIn.values()) t.close();
+            for (TensorBuffer t : gOut.values()) t.close();
             m.close();
         }
     }
@@ -371,7 +511,7 @@ final class Sa3Engine {
 
     // ───────────────────────── sampler helpers ─────────────────────────
     /** LogSNR pingpong schedule (tflite_pipeline.build_pingpong_schedule, sigma_max = 1). */
-    static float[] schedule(int steps) {
+    public static float[] schedule(int steps) {
         float[] s = new float[steps + 1];
         for (int i = 0; i <= steps; i++) {
             float t = i == steps ? 0f : (float) (i * (-1.0 / steps) + 1.0);
@@ -384,9 +524,9 @@ final class Sa3Engine {
     }
 
     /** SplitMix64 + Box-Muller - identical to sa3_port_ref.Noise so seeds match the PC. */
-    static final class Noise {
+    public static final class Noise {
         private long s;
-        Noise(long seed) { s = seed; }
+        public Noise(long seed) { s = seed; }
         private long next() {
             s += 0x9E3779B97F4A7C15L;
             long z = s;
@@ -394,7 +534,7 @@ final class Sa3Engine {
             z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
             return z ^ (z >>> 31);
         }
-        float[] gauss(int n) {
+        public float[] gauss(int n) {
             float[] o = new float[n];
             for (int i = 0; i < n; i++) {
                 double u1 = ((next() >>> 11) + 1) * 0x1.0p-53, u2 = (next() >>> 11) * 0x1.0p-53;
@@ -405,23 +545,24 @@ final class Sa3Engine {
     }
 
     // ───────────────────────── misc ─────────────────────────
-    static void writeWav(File f, float[][] a, int n) throws IOException {
+    /** 16-bit stereo 44.1 kHz WAV of the first {@code frames} frames of {@code audio[2][]} (clipped to -1..1). */
+    public static void writeWav(File f, float[][] audio, int frames) throws IOException {
         try (DataOutputStream o = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(f), 1 << 16))) {
-            int data = n * 4;
+            int data = frames * 4;
             o.writeBytes("RIFF"); o.writeInt(Integer.reverseBytes(36 + data)); o.writeBytes("WAVEfmt ");
             o.writeInt(Integer.reverseBytes(16)); o.writeShort(Short.reverseBytes((short) 1));
             o.writeShort(Short.reverseBytes((short) 2)); o.writeInt(Integer.reverseBytes(SR));
             o.writeInt(Integer.reverseBytes(SR * 4)); o.writeShort(Short.reverseBytes((short) 4));
             o.writeShort(Short.reverseBytes((short) 16)); o.writeBytes("data"); o.writeInt(Integer.reverseBytes(data));
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < frames; i++)
                 for (int c = 0; c < 2; c++) {
-                    float v = Math.max(-1f, Math.min(1f, a[c][i]));
+                    float v = Math.max(-1f, Math.min(1f, audio[c][i]));
                     o.writeShort(Short.reverseBytes((short) Math.rint(v * 32767.0)));
                 }
         }
     }
 
-    static String stats(String name, float[] a) {
+    private static String stats(String name, float[] a) {
         double sum = 0, abs = 0;
         for (float v : a) { sum += v; abs += Math.abs(v); }
         StringBuilder f = new StringBuilder();
@@ -438,15 +579,15 @@ final class Sa3Engine {
         }
     }
 
-    static boolean finite(float[] a) {
+    private static boolean finite(float[] a) {
         for (float v : a) if (Float.isNaN(v) || Float.isInfinite(v)) return false;
         return true;
     }
 
-    static double ms(long t0) { return (System.nanoTime() - t0) / 1e6; }
+    private static double ms(long t0) { return (System.nanoTime() - t0) / 1e6; }
 
     /** Process memory from /proc/self/status; peak (VmHWM) reset per stage via clear_refs. */
-    static final class Stats {
+    private static final class Stats {
         static void resetPeak() {
             try (FileOutputStream o = new FileOutputStream("/proc/self/clear_refs")) { o.write("5".getBytes()); }
             catch (IOException ignored) { }

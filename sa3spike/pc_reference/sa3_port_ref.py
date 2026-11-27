@@ -1,4 +1,4 @@
-"""PC reference for the sa3spike Android port: the SAME pipeline the Java code implements
+"""PC reference for the Android SA3 engine (:soundgen Sa3Engine): the SAME pipeline the Java code implements
 (official optimized/tflite rung models via LiteRT CompiledModel), with the SAME deterministic
 SplitMix64+Box-Muller noise, so phone and PC can be compared stage by stage.
 

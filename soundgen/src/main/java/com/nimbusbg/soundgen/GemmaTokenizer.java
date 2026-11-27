@@ -1,4 +1,4 @@
-package com.nimbusbg.sa3spike;
+package com.nimbusbg.soundgen;
 
 import java.io.File;
 import java.io.IOException;

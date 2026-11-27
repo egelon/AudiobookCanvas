@@ -22,21 +22,27 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.nimbusbg.soundgen.Sa3Engine;
+
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * SA3 spike UI. Models are side-loaded into getExternalFilesDir("sa3") (see README). Also drivable from adb:
+ * SA3 spike UI over the :soundgen engine. Models are side-loaded into getExternalFilesDir("sa3") (see README).
+ * Also drivable from adb:
  *   am start -n com.nimbusbg.sa3spike/.MainActivity --es mode gen|parity --es prompt "..." --es seconds 17.8
  *            --es steps 8 --es threads 6 --es seed 42 [--es prompts "a|b|c"]   (results in logcat tag SA3Spike)
+ * "prompts" run as ONE batch; a prompt may end in "@seconds" to get its own length ("rain@38.6|door slam@4.45").
  */
 public class MainActivity extends Activity {
     private static final String TAG = "SA3Spike";
@@ -98,35 +104,58 @@ public class MainActivity extends Activity {
     // ───────────────────────── actions ─────────────────────────
     private void startGenerate(String[] prompts) {
         if (busy) { log("busy - ignored"); return; }
-        final Sa3Engine.Params base = readParams();
-        if (base == null) return;
+        final Params p = readParams();
+        if (p == null) return;
         run(() -> {
-            Sa3Engine eng = new Sa3Engine(modelDir, this::log);
+            List<Sa3Engine.Request> reqs = new ArrayList<>();
             for (String pr : prompts) {
-                Sa3Engine.Params p = copy(base);
-                p.prompt = pr.trim();
-                String slug = p.prompt.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
-                if (slug.length() > 40) slug = slug.substring(0, 40);
-                File wav = new File(outDir, String.format(Locale.US, "sa3_%s_%s_s%d.wav",
-                        new SimpleDateFormat("HHmmss", Locale.US).format(new Date()), slug.isEmpty() ? "uncond" : slug, p.seed));
-                log("thermal " + thermal());
-                lastWav = eng.generate(p, wav);
-                log("thermal " + thermal() + "   saved " + wav.getAbsolutePath());
+                // "text@4.45" gives that prompt its own length, so one batch can mix DiT rungs.
+                String text = pr.trim();
+                float secs = p.seconds;
+                int at = text.lastIndexOf('@');
+                if (at >= 0) {
+                    try {
+                        secs = Float.parseFloat(text.substring(at + 1).trim());
+                        text = text.substring(0, at).trim();
+                    } catch (NumberFormatException ignored) { }
+                }
+                reqs.add(new Sa3Engine.Request(text, secs, p.seed));
             }
+            log("thermal " + thermal());
+            List<float[][]> clips;
+            try (Sa3Engine eng = new Sa3Engine(modelDir, p.threads, this::log)) {
+                clips = eng.generateBatch(reqs, p.steps, null);     // all prompts in ONE stage-major batch
+            }
+            String stamp = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
+            for (int i = 0; i < clips.size(); i++) {
+                String slug = reqs.get(i).prompt.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+                if (slug.length() > 40) slug = slug.substring(0, 40);
+                File wav = new File(outDir, String.format(Locale.US, "sa3_%s_%s_s%d%s.wav",
+                        stamp, slug.isEmpty() ? "uncond" : slug, p.seed, clips.size() > 1 ? "_" + (i + 1) : ""));
+                float[][] audio = clips.get(i);
+                Sa3Engine.writeWav(wav, audio, audio[0].length);
+                lastWav = wav;
+                log("saved " + wav.getAbsolutePath());
+            }
+            log("thermal " + thermal());
         });
     }
 
     private void startParity() {
         if (busy) { log("busy - ignored"); return; }
-        final Sa3Engine.Params p = readParams();
+        final Params p = readParams();
         if (p == null) return;
-        run(() -> new Sa3Engine(modelDir, this::log).parity(p.threads));
+        run(() -> {
+            try (Sa3Engine eng = new Sa3Engine(modelDir, p.threads, this::log)) {
+                eng.parity(p.threads);
+            }
+        });
     }
 
     private interface Job { void run() throws Exception; }
 
     private void run(Job job) {
-        String missing = new Sa3Engine(modelDir, this::log).missingFiles();
+        String missing = missingFiles();
         if (!missing.isEmpty()) { log("missing model files: " + missing + "  (push them to " + modelDir + ")"); return; }
         busy = true;
         setButtons(false);
@@ -170,10 +199,16 @@ public class MainActivity extends Activity {
     }
 
     // ───────────────────────── params / status ─────────────────────────
-    private Sa3Engine.Params readParams() {
+    /** The numeric fields of the form; the prompt(s) come from the caller. */
+    private static final class Params {
+        float seconds;
+        int steps, threads;
+        long seed;
+    }
+
+    private Params readParams() {
         try {
-            Sa3Engine.Params p = new Sa3Engine.Params();
-            p.prompt = prompt.getText().toString();
+            Params p = new Params();
             p.seconds = Float.parseFloat(seconds.getText().toString().trim());
             p.steps = Integer.parseInt(steps.getText().toString().trim());
             p.threads = Integer.parseInt(threads.getText().toString().trim());
@@ -187,14 +222,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static Sa3Engine.Params copy(Sa3Engine.Params a) {
-        Sa3Engine.Params p = new Sa3Engine.Params();
-        p.prompt = a.prompt; p.seconds = a.seconds; p.steps = a.steps; p.threads = a.threads; p.seed = a.seed;
-        return p;
+    private String missingFiles() {
+        try (Sa3Engine eng = new Sa3Engine(modelDir, 1, this::log)) {
+            return eng.missingFiles();
+        }
     }
 
     private void refreshStatus() {
-        String missing = new Sa3Engine(modelDir, this::log).missingFiles();
+        String missing = missingFiles();
         status.setText(missing.isEmpty() ? "Models ready in " + modelDir
                 : "Missing: " + missing + "\nPush to " + modelDir + " (see sa3spike/README.md)");
         updateInfo();

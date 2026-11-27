@@ -1,4 +1,4 @@
-package com.nimbusbg.sa3spike;
+package com.nimbusbg.soundgen;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;

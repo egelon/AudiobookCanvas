@@ -1,0 +1,105 @@
+# soundgen — sound-effect generation engine (release library)
+
+Module contract for `:soundgen` (namespace `com.nimbusbg.soundgen`). It runs **Stable Audio 3 small-sfx**
+text-to-audio on the phone's CPU, to generate ambience beds and one-shots. Its consumer today is the test
+app [`:sa3spike`](../sa3spike/README.md), as `implementation project(':soundgen')`; `:app` does not
+depend on it yet. Rail: root [CLAUDE.md](../CLAUDE.md).
+
+## Public surface
+
+- `Sa3Engine(File modelDir, int threads, Log log)` — cheap to construct; it opens no model. NOT
+  thread-safe: confine an instance to one thread.
+  - `generateBatch(List<Request> requests, int steps, Progress progress)` returns one `float[2][n]` per
+    request, in order, with `n = round(seconds · 44100)` (stereo, 44.1 kHz). `progress` may be null.
+  - `Request(prompt, seconds, seed)`. The same request renders the same audio on a given device,
+    whatever else is in the batch.
+  - `Progress.onStage(stage, requestIndex, requestCount, step, steps)` is called on the generating
+    thread as each unit of work starts. `requestIndex` is 0-based. In `Stage.DIFFUSION`, `step` is the
+    1-based sampler step now starting, of `steps`. `Stage.TEXT` and `Stage.DECODE` are one unit per
+    request and report `0, 0`.
+  - `latents(seconds)`, `ditRung(L)`, `schedule(steps)`, `Noise` — the pure maths, public so callers can
+    pick clip lengths and tests can pin the numbers.
+  - `writeWav(file, audio, frames)` — 16-bit stereo WAV. The engine itself writes no audio files.
+  - `FILES`, `missingFiles()` — the model files (below) and which of them are absent.
+  - `parity(threads)` — the PARITY self-check, for the spike app (see "Verify").
+  - `close()` drops the tokenizer and makes further calls throw. No model is ever resident between calls.
+- `GemmaTokenizer(File modelFile)`, `encode(text)` — the pure-Java tokenizer the engine uses.
+
+## Pipeline
+
+T5Gemma text encoder → rung DiT (rectified-flow pingpong sampler, cfg 1; the product uses 8 steps) →
+SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNPACK with a weight cache.
+
+- **Stage-major batches.** `generateBatch` opens the T5 model, encodes every prompt and closes it; opens
+  the DiT, samples every clip and closes it; opens the decoder, decodes every clip and closes it. Peak
+  memory is therefore the largest single stage (about 1.9 GB RSS, the T5 stage), and each model loads
+  once per batch.
+  - A request that cannot run (length over the largest rung, seconds ≤ 0) fails the whole batch before
+    any model is opened.
+  - The returned clips all sit on the Java heap at once (a 38.6 s bed is about 13.6 MB), so the caller
+    bounds the batch size.
+- **Rungs.** The DiT has fixed lengths ("rungs") of 8, 48, 96, 192, 416, 704, 1056 and 1292 latents,
+  where `L = ceil(seconds · 44100 / 4096)`. A length between rungs runs on the next rung up and pays for
+  all of it. 17.8 s (192), 38.6 s (416) and 4.45 s (48) are exact rungs; 4.46 s is already 49 latents and
+  runs on rung 96, at about twice the work.
+- **Per-request state in a shared model.** One DiT instance serves requests on different rungs. Its
+  buffers are created per rung signature, and every conditioning input (text states, mask, seconds, the
+  length-dependent attention mask) is rewritten for each request. The global-conditioning cache is per
+  request, because it depends on the request's seconds.
+
+## Contracts
+
+- **Official runtime, ported 1:1.** The engine is a Java port of Stability's
+  `Stability-AI/stable-audio-3` `optimized/tflite` (`scripts/sa3_tflite.py`, `rung_dit.py`,
+  `rung_decoder.py`, `models/defs/tflite_pipeline.py`). When the upstream scripts change, re-port from
+  them; do not improvise.
+- **LiteRT ≥ 2.2.0**, pinned to `com.google.ai.edge.litert:litert:2.4.1` and exported as `api` (the rung
+  models need the multi-signature `CompiledModel`). arm64-v8a only.
+- **Tensors are bound by name, never by position.** Signature keys, input names and shapes are recorded
+  in `Sa3Engine` and were dumped from the real files with `sa3spike/pc_reference/dump_sigs.py`.
+  Positional buffer order differs from `args_N` order. Re-dump the files before trusting a new model build.
+- **The PC mirror stays 1:1 with the engine.** `sa3spike/pc_reference/sa3_port_ref.py` implements the
+  same pipeline, including the SplitMix64/Box-Muller noise, so a seed renders the same clip on the PC
+  and the phone. Change both together. The noise order per request is fixed: x0, then one draw per
+  sampler step, all from that request's own `Noise(seed)`.
+- **The tokenizer is pure Java.** `GemmaTokenizer` reproduces `sentencepiece.Encode` for this one model
+  (BPE, byte fallback, no BOS/EOS).
+- **No device gate lives here.** The engine loads whatever it is given. Its callers decide whether the
+  device may run it (CPU features, RAM) and that no other big model is resident.
+
+## Model folder
+
+Model files are **never committed** (including `tokenizer.model`). `modelDir` holds, as `Sa3Engine.FILES`:
+
+- `tokenizer.model`
+- `t5gemma/encoder_fp16.tflite`
+- `sa3-sm-sfx/dit_w8a8.tflite`
+- `same-s/dec_w8a8.tflite`
+
+The `.tflite` files come from the ungated HF repo `stabilityai/stable-audio-3-optimized` (`tflite/…`),
+and the tokenizer from the GitHub repo's `optimized/tflite/models/`. The total is about 1.2 GB. LiteRT
+writes a `*.xnnwc` weight cache next to each model on first load, about as large again; delete the
+caches whenever a model file is replaced.
+
+## Verify
+
+- **Unit tests:** `SA3_TOKENIZER=<path>/tokenizer.model ./gradlew :soundgen:testDebugUnitTest`.
+  - `Sa3MathTest` pins the schedule, the rung lengths and the noise against the PC reference's numbers.
+  - `GemmaTokenizerTest` checks the tokenizer against 41 official vectors in
+    `src/test/resources/tokenizer_vectors.tsv` (regenerated by `sa3spike/pc_reference/tok_vectors.py`).
+    It is skipped when `SA3_TOKENIZER` is not set.
+- **On a device:** the models cannot run in a JVM test, so the engine is verified through the spike app.
+  Run its PARITY mode, pull the two dumps and compare them with `sa3spike/pc_reference/parity_cos.py`
+  (steps in [`sa3spike/README.md`](../sa3spike/README.md)). The phone's int8 output against the PC's
+  fp32 models must give cos ≥ 0.99 for both the DiT and the decoder.
+  - `parity(threads)` writes `parity_dit_v.f32` and `parity_dec.f32` into `<modelDir>/../out`, which
+    must exist.
+- **After any pipeline change:** re-run `sa3spike/pc_reference/upstream_check.py`, which proves the PC
+  mirror equals Stability's unmodified upstream classes.
+
+## Licence
+
+The weights are under the **Stability AI Community License** (free commercial use below US$1M annual
+revenue, with registration) plus the **Gemma Terms** (T5Gemma). Clear both, and the
+[soundscape licensing rules](../tools/soundscape/CLAUDE.md), before generated audio reaches users.
+LiteRT is Apache-2.0.

@@ -1,5 +1,5 @@
-"""Regenerates ../src/test/resources/tokenizer_vectors.tsv with the OFFICIAL sentencepiece library.
-usage: python -I tok_vectors.py tokenizer.model ../src/test/resources/tokenizer_vectors.tsv"""
+"""Regenerates ../../soundgen/src/test/resources/tokenizer_vectors.tsv with the OFFICIAL sentencepiece library.
+usage: python -I tok_vectors.py tokenizer.model ../../soundgen/src/test/resources/tokenizer_vectors.tsv"""
 import sys
 import sentencepiece as spm
 sp = spm.SentencePieceProcessor(); sp.LoadFromFile(sys.argv[1])

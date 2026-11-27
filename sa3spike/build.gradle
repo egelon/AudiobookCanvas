@@ -1,5 +1,5 @@
-// SPIKE APP (never shipped): Stable Audio 3 small-sfx text-to-audio on the phone's CPU, via the
-// official LiteRT rung models (stabilityai/stable-audio-3-optimized) and LiteRT's CompiledModel API.
+// SPIKE APP (never shipped): a test harness for the :soundgen engine (Stable Audio 3 small-sfx
+// text-to-audio on the phone's CPU via the official LiteRT rung models): generate, PARITY, play.
 // Standalone application (its own package) - nothing in :app depends on it. See sa3spike/README.md.
 plugins {
     id 'com.android.application'
@@ -33,7 +33,6 @@ android {
 }
 
 dependencies {
-    // LiteRT 2.x: CompiledModel + multi-signature run + XNNPACK weight cache (the rung models need >= 2.2.0).
-    implementation 'com.google.ai.edge.litert:litert:2.4.1'
-    testImplementation 'junit:junit:4.13.2'
+    // The engine, the tokenizer and (transitively, as `api`) LiteRT.
+    implementation project(':soundgen')
 }

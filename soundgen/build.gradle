@@ -1,0 +1,29 @@
+// Sound-effect generation engine (release library): Stable Audio 3 small-sfx text-to-audio on the
+// phone's CPU, via the official LiteRT rung models (stabilityai/stable-audio-3-optimized) and LiteRT's
+// CompiledModel API. Pure Java on top of the LiteRT AAR - no NDK build here. arm64 only. Model files
+// are never committed. See soundgen/README.md.
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'com.nimbusbg.soundgen'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 29
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    // LiteRT 2.x: CompiledModel + multi-signature run + XNNPACK weight cache (the rung models need >= 2.2.0).
+    // `api`: consumers get LiteRT's natives and may catch LiteRtException.
+    api 'com.google.ai.edge.litert:litert:2.4.1'
+    testImplementation 'junit:junit:4.13.2'
+}

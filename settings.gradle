@@ -19,5 +19,7 @@ include ':app'
 include ':kittentts'
 // DEBUG-ONLY on-device LLM spike (upstream llama.cpp JNI). See llamaspike/README.md.
 include ':llamaspike'
-// SPIKE APP: Stable Audio 3 small-sfx on-device (LiteRT rung models). See sa3spike/README.md.
+// Sound-effect generation engine (Stable Audio 3 small-sfx on LiteRT, release library). See soundgen/README.md.
+include ':soundgen'
+// SPIKE APP: Stable Audio 3 small-sfx on-device, a test harness over :soundgen. See sa3spike/README.md.
 include ':sa3spike'
