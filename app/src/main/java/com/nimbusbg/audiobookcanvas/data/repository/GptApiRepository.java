@@ -352,7 +352,7 @@ public class GptApiRepository
                 "'pov_character' (the canonical cast name whose first-person perspective narrates this scene - internal monologue " +
                 "counts; it MUST be a name from the cast list; use an empty string for a scene narrated in third person; dual-POV " +
                 "books typically alternate the POV character per scene or chapter) and 'sound_cues'. " +
-                "Each sound cue has a 'key' (the sound to play), a 'role' (bed or oneshot), an 'intensity', a 'prominence', a " +
+                "Each sound cue has a 'key' (the sound to play), a 'role' (bed or oneshot), an 'intensity' (1-10), a 'prominence' (1-10), a " +
                 "'density_per_min' and a 'distance' (far, mid or near). Every sound cue 'key' MUST be chosen ONLY from the allowed " +
                 "vocabulary listed at the end of these instructions - never invent a key outside that list.\n" +
                 "[ner_block] Produce line-by-line speaker attribution for the CURRENT chunk, exactly one entry per current-chunk line, " +

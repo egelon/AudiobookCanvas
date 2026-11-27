@@ -92,7 +92,7 @@ public class ResolveLayersTest {
         owned.add(bed(2, "forest", 2, "fantasy", 0.2, 0.3));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("forest", 2, 60));
+        cues.add(bedCue("forest", 2, 6));
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
@@ -112,8 +112,8 @@ public class ResolveLayersTest {
         owned.add(bed(2, "not_a_real_key", 2, "core", 0.2, 0.3));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("not_a_real_key", 2, 80)); // not in SemanticVocabulary -> skipped
-        cues.add(bedCue("forest", 2, 40));         // valid
+        cues.add(bedCue("not_a_real_key", 2, 8)); // not in SemanticVocabulary -> skipped
+        cues.add(bedCue("forest", 2, 4));         // valid
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
@@ -135,10 +135,10 @@ public class ResolveLayersTest {
         owned.add(bed(4, "rain", 1, "core", 0.0, 0.0));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("forest", 1, 90));
-        cues.add(bedCue("ocean", 1, 80));
-        cues.add(bedCue("cave", 1, 70));
-        cues.add(bedCue("rain", 1, 10)); // lowest prominence -> dropped past the cap of 3
+        cues.add(bedCue("forest", 1, 9));
+        cues.add(bedCue("ocean", 1, 8));
+        cues.add(bedCue("cave", 1, 7));
+        cues.add(bedCue("rain", 1, 1)); // lowest prominence -> dropped past the cap of 3
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
@@ -168,7 +168,7 @@ public class ResolveLayersTest {
         owned.add(bed(11, "ocean", 2, "core", 0.90, 0.90));  // far from origin
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("storm", 2, 50)); // "storm" is valid vocab but unowned
+        cues.add(bedCue("storm", 2, 5)); // "storm" is valid vocab but unowned
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
@@ -187,7 +187,7 @@ public class ResolveLayersTest {
         owned.add(oneshot(20, "thunder", 2, "core", 0.0, 0.0));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("storm", 2, 50));
+        cues.add(bedCue("storm", 2, 5));
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
@@ -206,8 +206,8 @@ public class ResolveLayersTest {
         owned.add(oneshot(4, "thunder", 3, "fantasy", 0.0, 0.0));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("forest", 2, 55));
-        cues.add(oneshotCue("thunder", 2, 40, 2));
+        cues.add(bedCue("forest", 2, 6));
+        cues.add(oneshotCue("thunder", 2, 4, 2));
 
         ResolveResult a = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
         ResolveResult b = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
@@ -228,8 +228,8 @@ public class ResolveLayersTest {
 
         List<SoundCue> cues = new ArrayList<>();
         // one-shot first in the cue list, bed second — output must still be bed-then-oneshot.
-        cues.add(oneshotCue("thunder", 2, 40, 1));
-        cues.add(bedCue("forest", 2, 60));
+        cues.add(oneshotCue("thunder", 2, 4, 1));
+        cues.add(bedCue("forest", 2, 6));
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
         List<SceneLayerSpec> layers = result.getLayers();
@@ -239,6 +239,41 @@ public class ResolveLayersTest {
         // one-shot frequency taken from the cue's density_per_min.
         assertNotNull(layers.get(1).getOneshotFrequencyPerMin());
         assertEquals(Integer.valueOf(1), layers.get(1).getOneshotFrequencyPerMin());
+    }
+
+    // ---- cue scale: 1..10 intensity/prominence through the resolver -------
+
+    @Test
+    public void cueIntensityOnTenScale_picksThePackLevelVariant() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        owned.add(bed(1, "rain", 2, "core", 0.0, 0.0));
+        owned.add(bed(2, "rain", 4, "core", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(bedCue("rain", 5, 6)); // mid-scale cue -> pack level 2, not the loudest variant
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
+
+        List<SceneLayerSpec> beds = bedsOf(result.getLayers());
+        assertEquals(1, beds.size());
+        assertEquals("cue intensity 5 of 10 is pack level 2", 1, beds.get(0).getAssetId());
+    }
+
+    @Test
+    public void oneshotOnTenScale_getsAudibleVolumeAndPackLevelFrequency() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        owned.add(oneshot(1, "thunder", 4, "core", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(oneshotCue("thunder", 10, 5, null)); // no density -> default by intensity
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
+
+        assertEquals(1, result.getLayers().size());
+        SceneLayerSpec shot = result.getLayers().get(0);
+        assertEquals("ONESHOT", shot.getRole());
+        assertEquals("prominence 5 of 10 is half the one-shot volume", 13, shot.getVolume());
+        assertEquals(Integer.valueOf(8), shot.getOneshotFrequencyPerMin());
     }
 
     // ---- parseCues: best-effort, snake_case density_per_min ---------------
@@ -284,8 +319,8 @@ public class ResolveLayersTest {
         owned.add(bed(1, "rain", 2, "fantasy", -0.4, 0.4));
         owned.add(oneshot(2, "thunder", 3, "fantasy", 0.0, 0.0));
 
-        String json = "[{\"key\":\"rain\",\"role\":\"bed\",\"intensity\":2,\"prominence\":55},"
-                + "{\"key\":\"thunder\",\"role\":\"oneshot\",\"intensity\":3,\"prominence\":50,"
+        String json = "[{\"key\":\"rain\",\"role\":\"bed\",\"intensity\":2,\"prominence\":6},"
+                + "{\"key\":\"thunder\",\"role\":\"oneshot\",\"intensity\":3,\"prominence\":5,"
                 + "\"density_per_min\":2}]";
 
         ResolveResult result =
@@ -305,7 +340,7 @@ public class ResolveLayersTest {
         owned.add(bed(2, "forest", 2, "fantasy", 0.2, 0.3));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("forest", 2, 55));
+        cues.add(bedCue("forest", 2, 6));
 
         // Genre LABEL casing ("Fantasy") differs from the canonical bundle_id ("fantasy") — the
         // genre tier must still fire and pick the fantasy bed, not fall through to core (id 1).

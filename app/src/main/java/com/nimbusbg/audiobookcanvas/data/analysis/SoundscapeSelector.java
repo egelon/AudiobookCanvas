@@ -30,6 +30,13 @@ import java.util.TreeSet;
  * dropping the lowest-prominence cues first; concurrent bed volumes are
  * normalized onto the {@link #BED_BUS_BUDGET} ambience-bus budget.
  *
+ * <p><b>Cue scale:</b> a cue's {@code intensity} and {@code prominence} are whole
+ * numbers from 1 to 10, on every analysis path. Pack assets come in intensity
+ * levels 1..4, so intensity goes through {@link #packIntensityLevel} before a
+ * variant is picked; a one-shot's volume is {@link #ONESHOT_VOLUME} scaled by
+ * prominence out of 10 ({@link #oneshotVolume}). Bed volumes are relative
+ * prominence shares, so they do not depend on the scale.
+ *
  * <p>The whole path is a <b>pure, total, deterministic</b> function of the
  * {@code (cues, genre, catalog)} triple: it never touches Room/Android, it never
  * throws on malformed input, and ties always break toward the lowest asset id, so
@@ -41,8 +48,10 @@ public final class SoundscapeSelector {
 
     /** One-shots sit a bit higher than the bed. */
     static final int ONESHOT_VOLUME = 25;
-    /** One-shot frequency (per minute) = this * intensityLevel (1..4 -> 2,4,6,8). */
+    /** One-shot frequency (per minute) = this * pack intensity level (1..4 -> 2,4,6,8). */
     static final int ONESHOT_FREQ_PER_LEVEL = 2;
+    /** Top of the cue scale: the analysis emits cue {@code intensity} and {@code prominence} as 1..10. */
+    static final int CUE_SCALE_MAX = 10;
 
     // ---- multi-source resolver tunables (Phase 4) -------------------------
 
@@ -125,13 +134,14 @@ public final class SoundscapeSelector {
      * else assets from the {@code core} bundle, else &mdash; when the key has no owned
      * realization at all &mdash; a fallback to the nearest asset in the WHOLE owned category
      * by V-A (neutral cue mood), with the cue key recorded in {@link ResolveResult#getUnownedKeys()}.
-     * Within the chosen candidate list the intensity variant nearest {@code cue.intensity} is
-     * picked ({@link #nearestIntensityVariant}).
+     * Within the chosen candidate list the intensity variant nearest the cue's pack level
+     * ({@link #packIntensityLevel} of {@code cue.intensity}) is picked
+     * ({@link #nearestIntensityVariant}).
      *
      * <p><b>Caps:</b> at most {@link #MAX_BEDS} beds and {@link #MAX_ONESHOT_POOLS} one-shots;
      * the lowest-{@code prominence} cues beyond a cap are dropped. <b>Volume:</b> concurrent
      * BED prominences are normalized so their volumes sum to at most {@link #BED_BUS_BUDGET};
-     * one-shots use {@link #ONESHOT_VOLUME} scaled by prominence. One-shot frequency comes from
+     * one-shots use {@link #ONESHOT_VOLUME} scaled by prominence out of 10. One-shot frequency comes from
      * {@code cue.densityPerMin}, defaulting to {@link #oneshotFrequencyFor(int)} when null.
      *
      * @return beds first (in cue order, post-cap) then one-shots; never null.
@@ -214,16 +224,18 @@ public final class SoundscapeSelector {
         List<AmbienceAsset> categoryAssets = ofCategory(catalog, category);
         List<AmbienceAsset> withKey = withSemanticKey(categoryAssets, cue.key);
         if (!withKey.isEmpty()) {
+            // Cue intensity is 1..10; pack variants are levels 1..4.
+            int level = packIntensityLevel(cue.intensity);
             List<AmbienceAsset> genreCandidates = ofBundle(withKey, genre);
             if (!genreCandidates.isEmpty()) {
-                return nearestIntensityVariant(genreCandidates, cue.intensity);
+                return nearestIntensityVariant(genreCandidates, level);
             }
             List<AmbienceAsset> coreCandidates = ofBundle(withKey, CORE_BUNDLE);
             if (!coreCandidates.isEmpty()) {
-                return nearestIntensityVariant(coreCandidates, cue.intensity);
+                return nearestIntensityVariant(coreCandidates, level);
             }
             // Owned under some other bundle: still an owned realization of the key.
-            return nearestIntensityVariant(withKey, cue.intensity);
+            return nearestIntensityVariant(withKey, level);
         }
         // No owned realization of this key -> upsell signal, whether or not the owned
         // category has anything to fall back to.
@@ -270,10 +282,32 @@ public final class SoundscapeSelector {
         return clampVolume((int) Math.round((double) BED_BUS_BUDGET * p / prominenceSum));
     }
 
-    /** A one-shot's volume: {@link #ONESHOT_VOLUME} scaled by {@code prominence}/100. */
-    private static int oneshotVolume(int prominence) {
-        int p = prominence < 0 ? 0 : (prominence > 100 ? 100 : prominence);
-        return clampVolume((int) Math.round((double) ONESHOT_VOLUME * p / 100.0));
+    /**
+     * A one-shot's volume: {@link #ONESHOT_VOLUME} scaled by {@code prominence} out of 10
+     * (the cue scale). Prominence is clamped into 0..10 first, so 10 or more is the full
+     * one-shot volume and 1 is still audible.
+     */
+    static int oneshotVolume(int prominence) {
+        int p = prominence < 0 ? 0 : (prominence > CUE_SCALE_MAX ? CUE_SCALE_MAX : prominence);
+        return clampVolume((int) Math.round((double) ONESHOT_VOLUME * p / CUE_SCALE_MAX));
+    }
+
+    /**
+     * The pack intensity level (1..4, the bundled assets' {@code intensity_level}) for a cue
+     * intensity on the 1..10 cue scale: 1&ndash;2 &rarr; 1, 3&ndash;5 &rarr; 2, 6&ndash;8 &rarr; 3,
+     * 9&ndash;10 &rarr; 4. Out-of-range input is clamped (below 1 &rarr; 1, above 10 &rarr; 4).
+     */
+    static int packIntensityLevel(int cueIntensity) {
+        if (cueIntensity <= 2) {
+            return 1;
+        }
+        if (cueIntensity <= 5) {
+            return 2;
+        }
+        if (cueIntensity <= 8) {
+            return 3;
+        }
+        return 4;
     }
 
     private static List<AmbienceAsset> withSemanticKey(List<AmbienceAsset> assets, String key) {
@@ -306,9 +340,9 @@ public final class SoundscapeSelector {
 
     // ---- one-shots --------------------------------------------------------
 
-    static int oneshotFrequencyFor(int intensityLevel) {
-        int level = intensityLevel < 1 ? 1 : intensityLevel;
-        return ONESHOT_FREQ_PER_LEVEL * level;
+    /** Default one-shot fire rate (per minute) for a cue intensity on the 1..10 cue scale. */
+    static int oneshotFrequencyFor(int cueIntensity) {
+        return ONESHOT_FREQ_PER_LEVEL * packIntensityLevel(cueIntensity);
     }
 
     // ---- shared selection primitives -------------------------------------
@@ -402,8 +436,9 @@ public final class SoundscapeSelector {
     /**
      * One item of a scene's {@code sound_cues} array (Phase 4). Mirrors the model's cue JSON:
      * a genre-neutral {@code key} (from {@link SemanticVocabulary}), a {@code role}
-     * ({@code "bed"} or {@code "oneshot"}), a per-source {@code intensity} (1..4, picks the
-     * variant), a {@code prominence} (0..100, drives volume + cap ordering), a nullable
+     * ({@code "bed"} or {@code "oneshot"}), a per-source {@code intensity} (1..10, picks the
+     * variant via {@link #packIntensityLevel}), a {@code prominence} (1..10, drives volume +
+     * cap ordering), a nullable
      * {@code densityPerMin} (one-shot fire rate) and a {@code distance} hint
      * ({@code far}/{@code mid}/{@code near}).
      */
