@@ -84,8 +84,8 @@
             tools:text="POV: Elena"
             tools:visibility="visible" />
 
-        <!-- Determinate audio-generation progress for this scene (synthesis fills
-             the first half, the bake the second). Visible only while its job runs. -->
+        <!-- This scene's audio job: its progress while it works, a running bar while it
+             waits for something else to finish. Visible only while the job runs. -->
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/scene_generating_progress"
             style="@style/Widget.Audiobook.LinearProgress"
@@ -95,6 +95,17 @@
             android:max="100"
             android:visibility="gone"
             tools:progress="42"
+            tools:visibility="visible" />
+
+        <!-- What the job is doing, or why the scene's audio waits (SceneAdapter) -->
+        <TextView
+            android:id="@+id/scene_caption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+            android:visibility="gone"
+            tools:text="Creating sounds 2 of 4 · desert bed"
             tools:visibility="visible" />
 
     </LinearLayout>

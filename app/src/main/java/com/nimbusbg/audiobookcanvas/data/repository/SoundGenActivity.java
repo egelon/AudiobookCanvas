@@ -16,7 +16,9 @@ import com.nimbusbg.soundgen.Sa3Engine;
  * (only it knows the scene) posts {@link #waiting}, {@link #loading} and {@link #generating} as its
  * {@link SoundGenRepository.Listener} is called; {@link SoundGenRepository} posts {@link #idle} when
  * a batch ends, whatever its result, so a status can never outlive its batch. That idle also wipes a
- * {@link #failed} posted during the batch: post it AFTER {@code ensureGeneratedSync} has returned.</p>
+ * {@link #failed} posted during the batch: post it AFTER {@code ensureGeneratedSync} has returned.
+ * A failure stays until the next post, so the scene job that posted it takes it down when it ends
+ * ({@link #clearFailed}): it can never outlive its job.</p>
  */
 public final class SoundGenActivity
 {
@@ -72,6 +74,16 @@ public final class SoundGenActivity
             this.secondsPerSound = secondsPerSound;
             this.detail = detail;
         }
+
+        /**
+         * GENERATING: the "n" of "n of {@link #total}", the sound being made, by the rule the scene's
+         * own caption uses ({@link SceneSoundSource#soundNumber}), so the card and the row always
+         * agree and the number never counts up once per stage. 0 in every other phase.
+         */
+        public int soundNumber()
+        {
+            return stage == null ? 0 : SceneSoundSource.soundNumber(stage, done, total);
+        }
     }
 
     private static final State IDLE = new State(Phase.IDLE, null, 0, null, null, 0, 0, 0, 0, 0, null);
@@ -87,7 +99,7 @@ public final class SoundGenActivity
     }
 
     /** The last state posted, from any thread (the LiveData lags it by a main-thread turn). */
-    static State current()
+    public static State current()
     {
         return current;
     }
@@ -136,5 +148,18 @@ public final class SoundGenActivity
     public static void idle()
     {
         post(IDLE);
+    }
+
+    /**
+     * The job of {@code sceneId} is over: a failure it posted has been shown for as long as it
+     * mattered. Goes idle only if that failure is still the last post (one step with the check, so
+     * another scene's batch is never wiped).
+     */
+    public static synchronized void clearFailed(int sceneId)
+    {
+        if (current.phase == Phase.FAILED && current.sceneId == sceneId)
+        {
+            post(IDLE);
+        }
     }
 }

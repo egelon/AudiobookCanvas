@@ -208,6 +208,44 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <!-- READY scenes while automatic audio waits for the book's genre (ProcessTextFileViewModel.getSoundsDeferredUntilChunk): chunks processed, chunks needed -->
     <string name="scene_caption_wait_genre">Sounds start after the genre is settled (chunk %1$d of %2$d)</string>
     <string name="soundgen_failed_using_packs">The sounds could not be created. This scene uses the pre-made packs.</string>
+    <!-- The shared sound generator's card on the Preparing screen and its line in the processing
+         notification (util/SoundGenActivityText, from SoundGenActivity) -->
+    <string name="soundgen_card_headline">Sound generator · creating %1$s</string>
+    <string name="soundgen_card_headline_loading">Sound generator · loading the sound model…</string>
+    <string name="soundgen_card_headline_waiting">Sound generator · waiting</string>
+    <string name="soundgen_card_headline_failed">Sound generation failed — using pre-made packs</string>
+    <!-- What the engine is doing to the sound; leads the two detail lines below -->
+    <string name="soundgen_stage_text">Reading the prompt</string>
+    <string name="soundgen_stage_diffusion">Step %1$d of %2$d</string>
+    <string name="soundgen_stage_decode">Finishing</string>
+    <!-- stage, seconds per sound, scene number, the sound being made, sounds in the batch -->
+    <string name="soundgen_card_detail">%1$s · %2$.1f s per sound · scene %3$d · %4$d of %5$d new sounds</string>
+    <!-- the same before the first sound is timed -->
+    <string name="soundgen_card_detail_untimed">%1$s · scene %2$d · %3$d of %4$d new sounds</string>
+    <plurals name="soundgen_card_detail_loading">
+        <item quantity="one">Scene %1$d · %2$d new sound</item>
+        <item quantity="other">Scene %1$d · %2$d new sounds</item>
+    </plurals>
+    <!-- why it waits, scene number -->
+    <string name="soundgen_card_detail_waiting">%1$s · scene %2$d</string>
+    <string name="soundgen_card_detail_failed">Scene %1$d: %2$s</string>
+    <string name="soundgen_card_detail_scene">Scene %1$d</string>
+    <string name="soundgen_wait_voice_engine">Waiting for the voice engine to finish</string>
+    <string name="soundgen_wait_other_model">Waiting for another model to load</string>
+    <string name="notification_sounds_generating">Creating sounds for scene %1$d (%2$d of %3$d)</string>
+    <string name="notification_sounds_loading">Loading the sound model for scene %1$d</string>
+    <plurals name="notification_sounds_waiting">
+        <item quantity="one">Sounds wait for the analysis model (%1$d scene queued)</item>
+        <item quantity="other">Sounds wait for the analysis model (%1$d scenes queued)</item>
+    </plurals>
+    <plurals name="notification_sounds_waiting_voice">
+        <item quantity="one">Sounds wait for the voice engine to finish (%1$d scene queued)</item>
+        <item quantity="other">Sounds wait for the voice engine to finish (%1$d scenes queued)</item>
+    </plurals>
+    <plurals name="notification_sounds_waiting_other">
+        <item quantity="one">Sounds wait for another model to load (%1$d scene queued)</item>
+        <item quantity="other">Sounds wait for another model to load (%1$d scenes queued)</item>
+    </plurals>
     <string name="change_txt_file_btn_label">Change file</string>
     <string name="action_delete_project">Delete</string>
     <string name="action_delete">Delete</string>
@@ -288,6 +326,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="stop_audio_btn_label">Stop</string>
     <string name="audio_not_generated_yet">Generate the audio first</string>
     <string name="audio_playback_failed">Couldn\'t play the audio</string>
+    <string name="stage_creating_sounds">Creating sounds…</string>
     <string name="stage_generating_lines">Generating character voices…</string>
     <string name="stage_baking">Baking page audio &amp; soundscape…</string>
     <string name="stage_exporting">Saving to your Music library…</string>

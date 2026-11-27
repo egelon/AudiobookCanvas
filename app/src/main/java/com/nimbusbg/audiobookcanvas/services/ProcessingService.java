@@ -18,9 +18,12 @@ import androidx.lifecycle.Observer;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
+import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenActivity;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
+import com.nimbusbg.audiobookcanvas.util.SoundGenActivityText;
 import com.nimbusbg.audiobookcanvas.views.MainActivity;
 
 /**
@@ -30,7 +33,9 @@ import com.nimbusbg.audiobookcanvas.views.MainActivity;
  * service's job is purely to (a) put the process in the foreground so Android does not
  * Doze the radio/CPU out from under those executors, (b) hold a partial {@link
  * PowerManager.WakeLock} so the CPU stays awake with the screen off, and (c) show an
- * ongoing progress notification (also the FGS requirement).
+ * ongoing progress notification (also the FGS requirement): the chunk, the analysis
+ * model's step, the phone's heat and, while the on-device sound generator works or waits,
+ * its line ({@link #notificationText} says which goes where).
  *
  * <p>Controlled with three intents:
  * <ul>
@@ -97,18 +102,39 @@ public class ProcessingService extends Service {
                 return;
             }
             lastModelKey = key;
-            if (foreground) {
-                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) {
-                    nm.notify(NOTIF_ID, buildNotification(lastProcessed, lastTotal, lastCurrent));
-                }
-            }
+            refreshNotification();
         };
         ModelActivity.get().observeForever(modelObserver);
+        // What the on-device sound generator is doing, for whichever scene: refresh the notification
+        // when its words change. A waiting generator re-posts every couple of seconds and a working
+        // one at every diffusion step; neither is in the words, so neither churns the notification.
+        soundGenObserver = state -> {
+            String[] lines = soundLines(state);
+            String key = lines[0] == null ? "" : lines[0] + "\n" + lines[1];
+            if (key.equals(lastSoundKey)) {
+                return;
+            }
+            lastSoundKey = key;
+            refreshNotification();
+        };
+        SoundGenActivity.get().observeForever(soundGenObserver);
+    }
+
+    /** Re-posts the notification with the latest counts; nothing to refresh until it is shown. */
+    private void refreshNotification() {
+        if (!foreground) {
+            return;
+        }
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIF_ID, buildNotification(lastProcessed, lastTotal, lastCurrent));
+        }
     }
 
     private Observer<ModelActivity.State> modelObserver;
     private String lastModelKey = "";
+    private Observer<SoundGenActivity.State> soundGenObserver;
+    private String lastSoundKey = "";
     private boolean foreground;
     private int lastProcessed, lastTotal, lastCurrent;
 
@@ -151,6 +177,9 @@ public class ProcessingService extends Service {
         foreground = false;
         if (modelObserver != null) {
             ModelActivity.get().removeObserver(modelObserver);
+        }
+        if (soundGenObserver != null) {
+            SoundGenActivity.get().removeObserver(soundGenObserver);
         }
         releaseWakeLock();
         super.onDestroy();
@@ -231,22 +260,23 @@ public class ProcessingService extends Service {
         // On-device model: heat feedback (Android's heat level + battery temperature).
         String heat = LlmProviderPreferences.getProvider(this) == LlmProviderPreferences.Provider.LOCAL
                 ? PhoneThermal.describe(this) : null;
-        // Collapsed: the chunk + the heat (on-device) or the step (cloud). Expanded: chunk, step, heat.
-        String collapsed = heat != null ? text + " · " + heat : modelLine != null ? text + " · " + modelLine : text;
-        if (heat != null) {
-            modelLine = modelLine != null ? modelLine + "\n" + heat : heat;
-        }
+        // The on-device sound generator, for whichever scene it works on or waits for.
+        SoundGenActivity.State sound = SoundGenActivity.get().getValue();
+        String[] soundLines = soundLines(sound);
+        boolean soundsBusy = sound != null && (sound.phase == SoundGenActivity.Phase.LOADING
+                || sound.phase == SoundGenActivity.Phase.GENERATING);
+        String[] shown = notificationText(text, modelLine, heat, soundLines[0], soundLines[1], soundsBusy);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.processing_notification_title))
-                .setContentText(collapsed)
+                .setContentText(shown[0])
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(contentIntent)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .addAction(0, getString(R.string.processing_notification_stop), stopIntent);
-        if (modelLine != null) {
-            b.setStyle(new NotificationCompat.BigTextStyle().bigText(text + "\n" + modelLine));
+        if (shown[1] != null) {
+            b.setStyle(new NotificationCompat.BigTextStyle().bigText(shown[1]));
         }
 
         if (total > 0) {
@@ -255,5 +285,51 @@ public class ProcessingService extends Service {
             b.setProgress(0, 0, true); // indeterminate while preparing
         }
         return b.build();
+    }
+
+    /**
+     * The sound generator's words for the notification: [0] its line ("Creating sounds for scene 12
+     * (2 of 4)", or why it waits and how many scenes are queued), [1] what it is making right now
+     * (only while it makes a sound). Both null while it is idle. Main thread, no I/O.
+     */
+    private String[] soundLines(@Nullable SoundGenActivity.State sound) {
+        if (sound == null || sound.phase == SoundGenActivity.Phase.IDLE) {
+            return new String[]{null, null};
+        }
+        // Only a scene job posts a status, so the job queue already exists: this never creates it.
+        SceneAudioOrchestrator jobs = SceneAudioOrchestrator.getInstance(getApplication());
+        String line = SoundGenActivityText.notificationLine(this, sound, jobs.getPendingSceneCount(),
+                jobs.sceneNumberOf(sound.sceneId));
+        String making = sound.phase == SoundGenActivity.Phase.GENERATING
+                ? SoundGenActivityText.headline(this, sound) : null;
+        return new String[]{line, making};
+    }
+
+    /**
+     * Pure: where the notification's lines go. [0] is the collapsed line: the chunk plus ONE more
+     * thing, by priority a WORKING sound generator's line, the heat (on-device model), the
+     * analysis step, a waiting generator's line. [1] is the expanded text, one line each in the
+     * order chunk, step, sounds, what is being made, heat; null when the chunk is all there is.
+     *
+     * @param soundsBusy the generator is loading or making a sound (not waiting, not failed): only
+     *                   then does its line take the collapsed place from the analysis step
+     */
+    static String[] notificationText(String chunk, @Nullable String step, @Nullable String heat,
+                                     @Nullable String sounds, @Nullable String soundsDetail,
+                                     boolean soundsBusy) {
+        String second = soundsBusy && sounds != null ? sounds
+                : heat != null ? heat
+                : step != null ? step
+                : sounds;
+        String collapsed = second != null ? chunk + " · " + second : chunk;
+        StringBuilder expanded = new StringBuilder(chunk);
+        boolean more = false;
+        for (String line : new String[]{step, sounds, soundsDetail, heat}) {
+            if (line != null) {
+                expanded.append('\n').append(line);
+                more = true;
+            }
+        }
+        return new String[]{collapsed, more ? expanded.toString() : null};
     }
 }

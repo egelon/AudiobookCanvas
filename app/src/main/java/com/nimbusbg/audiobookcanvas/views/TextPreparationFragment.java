@@ -26,8 +26,10 @@ import android.widget.Toast;
 import com.google.android.material.chip.Chip;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenActivity;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
+import com.nimbusbg.audiobookcanvas.util.SoundGenActivityText;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
@@ -69,6 +71,11 @@ public class TextPreparationFragment extends Fragment
     private List<Scene> latestScenes = new ArrayList<>();
     private Set<Integer> readySceneIds = new HashSet<>();
     private Integer haltedIndex = null;
+    // Automatic scene audio held back until the genre settles: the chunks needed (null when
+    // nothing is held back) and the chunks processed, as the progress header counts them.
+    @Nullable
+    private Integer soundsDeferredUntilChunk = null;
+    private int processedChunks = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState)
@@ -254,9 +261,21 @@ public class TextPreparationFragment extends Fragment
             recomputeSceneReadiness();
         });
 
-        // 3b) Per-row determinate progress: scenes actively running on the audio chain.
-        processTextFileViewModel.getGeneratingSceneProgress().observe(getViewLifecycleOwner(),
-                progress -> sceneAdapter.setGeneratingProgress(progress));
+        // 3b) Per-row audio status: what each scene actively running on the audio chain is
+        //     doing (bar + caption), and which ones wait for something else to finish.
+        processTextFileViewModel.getSceneStatus().observe(getViewLifecycleOwner(),
+                status -> sceneAdapter.setSceneStatus(status));
+
+        // 3c) Automatic audio held back until the book's genre settles: READY rows say so,
+        //     with the header's chunk count (pushed again from renderProgress as it moves).
+        processTextFileViewModel.getSoundsDeferredUntilChunk().observe(getViewLifecycleOwner(), settleChunks -> {
+            soundsDeferredUntilChunk = settleChunks;
+            sceneAdapter.setDeferredUntilChunk(soundsDeferredUntilChunk, processedChunks);
+        });
+
+        // 3d) The shared sound generator's card: what it is making or waiting for, for
+        //     whichever scene (process-wide, like the analysis model's status above).
+        SoundGenActivity.get().observe(getViewLifecycleOwner(), this::renderSoundGen);
 
         // 4) Chunk states — drive derived scene readiness + the processing controls.
         processTextFileViewModel.getTextBlocksWithData().observe(getViewLifecycleOwner(), blocks -> {
@@ -320,6 +339,40 @@ public class TextPreparationFragment extends Fragment
         binding.modelActivityProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
     }
 
+    /**
+     * The sound generator's card, visible only while the generator is not idle. Its bar counts
+     * the diffusion steps of the batch and just runs while there is nothing to count; a failure
+     * has no bar.
+     */
+    private void renderSoundGen(SoundGenActivity.State s)
+    {
+        if (binding == null) { return; }
+        String headline = SoundGenActivityText.headline(requireContext(), s);
+        binding.soundGenCard.setVisibility(headline != null ? View.VISIBLE : View.GONE);
+        if (headline == null) { return; }
+        binding.soundGenHeadline.setText(headline);
+        // The state names the scene by id; the row number is what the list shows.
+        String detail = SoundGenActivityText.detail(requireContext(), s,
+                processTextFileViewModel.runningSceneNumber(s.sceneId));
+        binding.soundGenDetail.setText(detail);
+        binding.soundGenDetail.setVisibility(detail != null ? View.VISIBLE : View.GONE);
+        float f = SoundGenActivityText.fraction(s);
+        boolean indeterminate = f < 0;
+        if (binding.soundGenProgress.isIndeterminate() != indeterminate)
+        {
+            // Material indicators may not switch mode while shown.
+            binding.soundGenProgress.setVisibility(View.INVISIBLE);
+            binding.soundGenProgress.setIndeterminate(indeterminate);
+        }
+        if (!indeterminate)
+        {
+            binding.soundGenProgress.setMax(1000);
+            binding.soundGenProgress.setProgressCompat(Math.round(f * 1000), true);
+        }
+        binding.soundGenProgress.setVisibility(
+                s.phase != SoundGenActivity.Phase.FAILED ? View.VISIBLE : View.GONE);
+    }
+
     private void renderProgressFromBlocks()
     {
         if (binding == null || latestBlocks.isEmpty()) { return; }
@@ -343,6 +396,9 @@ public class TextPreparationFragment extends Fragment
         binding.progressCountText.setText(processed + " / " + total + " chunks processed");
         // Nothing left to estimate once every chunk is done.
         binding.etaText.setVisibility(total > 0 && processed >= total ? View.GONE : View.VISIBLE);
+        // The same count tells the held-back rows how far the genre is from settled.
+        processedChunks = processed;
+        sceneAdapter.setDeferredUntilChunk(soundsDeferredUntilChunk, processedChunks);
     }
 
     /** Derives per-scene readiness from the latest scenes + chunk states and repaints. */

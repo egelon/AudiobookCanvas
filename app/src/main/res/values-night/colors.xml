@@ -93,6 +93,7 @@
     <color name="status_review">#E4B13B</color>
     <color name="status_done">#7ACA84</color>
     <color name="status_error">#FFB4AB</color>
+    <color name="status_waiting">#FFB690</color>
 
     <color name="status_idle_container">#353D38</color>
     <color name="status_in_progress_container">#005048</color>
@@ -100,6 +101,7 @@
     <color name="status_review_container">#4E3800</color>
     <color name="status_done_container">#004619</color>
     <color name="status_error_container">#93000A</color>
+    <color name="status_waiting_container">#5F2E0E</color>
 
     <color name="status_idle_on_container">#DBE5DE</color>
     <color name="status_in_progress_on_container">#84F6E4</color>
@@ -107,4 +109,5 @@
     <color name="status_review_on_container">#FFDEA0</color>
     <color name="status_done_on_container">#A3F5AA</color>
     <color name="status_error_on_container">#FFDAD6</color>
+    <color name="status_waiting_on_container">#FFDBC8</color>
 </resources>

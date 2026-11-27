@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -78,8 +79,8 @@ import okhttp3.Response;
  * {@code GenerationPreferences}) and the review screen's manual button — and the
  * pending-set dedup means a scene can never run twice concurrently. What each running
  * scene is doing (0..1 progress, phase, a caption, whether it waits) is observable via
- * {@link #getSceneStatus}; {@link #getSceneProgress} is its progress alone (the scene
- * list's per-row determinate progress bar).</p>
+ * {@link #getSceneStatus} (the scene list's rows: pill, bar and caption);
+ * {@link #getSceneProgress} is its progress alone.</p>
  *
  * <p><b>Sounds (soundscape on):</b> each job settles its sound source ONCE
  * ({@link #resolveUseGeneration}): on-device generation when the user chose it, the phone
@@ -203,6 +204,11 @@ public class SceneAudioOrchestrator
     private final Set<Integer> pending = new HashSet<>();
     /** Mirrors {@code pending}: jobStarted where an id is added, jobFinished where removed. */
     private final IdleNotifier idleNotifier = new IdleNotifier();
+    /**
+     * Scene id -> the number its row shows in the scene list, for each RUNNING job: looked up once
+     * as the job starts and dropped when it ends. For {@link #sceneNumberOf}.
+     */
+    private final Map<Integer, Integer> runningSceneNumbers = new ConcurrentHashMap<>();
     /** A Kitten engine release is already waiting for the queue to go idle. */
     private final AtomicBoolean kittenReleaseScheduled = new AtomicBoolean(false);
     /**
@@ -326,6 +332,9 @@ public class SceneAudioOrchestrator
             finally
             {
                 markRunning(sceneId, false);
+                // "Could not create the sounds" was about this job: it goes with it.
+                SoundGenActivity.clearFailed(sceneId);
+                runningSceneNumbers.remove(sceneId);
                 synchronized (pending)
                 {
                     pending.remove(sceneId);
@@ -333,6 +342,29 @@ public class SceneAudioOrchestrator
                 idleNotifier.jobFinished();
             }
         });
+    }
+
+    /**
+     * How many scene jobs are queued or running right now (a scene whose sounds wait counts: its
+     * job runs). For "n scenes queued" in the processing notification. Any thread.
+     */
+    public int getPendingSceneCount()
+    {
+        synchronized (pending)
+        {
+            return pending.size();
+        }
+    }
+
+    /**
+     * The number the scene list shows for a scene whose job is RUNNING (its 1-based position in
+     * its book), or 0 for any other scene. The sound generator's status carries scene ids; this
+     * turns one into the "scene N" a reader recognises. Any thread, no I/O.
+     */
+    public int sceneNumberOf(int sceneId)
+    {
+        Integer number = runningSceneNumbers.get(sceneId);
+        return number == null ? 0 : number;
     }
 
     /**
@@ -467,8 +499,7 @@ public class SceneAudioOrchestrator
 
     /**
      * Per-scene 0..1 progress of the ACTIVELY-running jobs — the fractions of
-     * {@link #getSceneStatus}, posted with it. Drives the per-row determinate progress
-     * bar on the scene list.
+     * {@link #getSceneStatus}, posted with it.
      */
     public androidx.lifecycle.LiveData<Map<Integer, Double>> getSceneProgress()
     {
@@ -575,6 +606,8 @@ public class SceneAudioOrchestrator
             fireError(listener, "Scene or project not found");
             return;
         }
+        runningSceneNumbers.put(sceneId,
+                database.sceneDao().countScenesUpTo(projectId, scene.getStartOffset()));
         String audiobookName = metadata.project.getOutput_audiobook_path();
         String bookLang = metadata.audiobookData.getLanguage();
         // Captured ONCE per job (null = translation off): drives the translation step,

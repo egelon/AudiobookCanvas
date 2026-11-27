@@ -141,6 +141,9 @@
     <color name="status_review">#896500</color>        <!-- generated, needs review -->
     <color name="status_done">#2A793C</color>          <!-- finished -->
     <color name="status_error">#BA1A1A</color>         <!-- error -->
+    <!-- held back until something else finishes. Copper, not the mock's amber: that is
+         "needs review" here, and a wait must not read as a request to the user. -->
+    <color name="status_waiting">#A04A12</color>
 
     <color name="status_idle_container">#E1EBE3</color>
     <color name="status_in_progress_container">#C9F2EA</color>
@@ -148,6 +151,7 @@
     <color name="status_review_container">#FFE5B6</color>
     <color name="status_done_container">#C8F5CC</color>
     <color name="status_error_container">#FFDAD6</color>
+    <color name="status_waiting_container">#FFDCC6</color>
 
     <!-- Text on a status container (≥4.5:1); the strong ink above is for dots/bars -->
     <color name="status_idle_on_container">#353D38</color>
@@ -156,6 +160,7 @@
     <color name="status_review_on_container">#4E3800</color>
     <color name="status_done_on_container">#004619</color>
     <color name="status_error_on_container">#771411</color>
+    <color name="status_waiting_on_container">#552508</color>
 
     <!-- Legacy aliases referenced by adapters / drawables (resolve per-config) -->
     <color name="textblock_not_requested">@color/status_idle</color>

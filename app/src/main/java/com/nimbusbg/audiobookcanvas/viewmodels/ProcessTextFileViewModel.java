@@ -339,12 +339,21 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /**
-     * Per-scene 0..1 progress of jobs actively running on the shared audio chain —
-     * drives the per-row determinate progress bar in the scene list.
+     * What each job actively running on the shared audio chain is doing (progress, phase,
+     * caption, whether it waits) — drives each scene row's pill, bar and caption.
      */
-    public LiveData<java.util.Map<Integer, Double>> getGeneratingSceneProgress()
+    public LiveData<java.util.Map<Integer, SceneAudioOrchestrator.SceneStatus>> getSceneStatus()
     {
-        return SceneAudioOrchestrator.getInstance(getApplication()).getSceneProgress();
+        return SceneAudioOrchestrator.getInstance(getApplication()).getSceneStatus();
+    }
+
+    /**
+     * The number the scene list shows for a scene whose audio job is running (in whichever
+     * book it belongs to), or 0 — see {@link SceneAudioOrchestrator#sceneNumberOf}.
+     */
+    public int runningSceneNumber(int sceneId)
+    {
+        return SceneAudioOrchestrator.getInstance(getApplication()).sceneNumberOf(sceneId);
     }
 
     /** Index of the chunk that halted after exhausting retries, else null. */

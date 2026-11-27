@@ -6,6 +6,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MediatorLiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.Transformations;
 
@@ -53,8 +54,9 @@ public class CharacterLinesViewModel extends AndroidViewModel
     private final LiveData<ProjectWithMetadata> projectMetadata;
 
     private final MutableLiveData<Boolean> ttsInitStatus = new MutableLiveData<>();
-    // 0..1 end-to-end progress of the per-scene audio job (synthesis fills the first
-    // half, the bake the second); the stage label rides generationStage.
+    // 0..1 end-to-end progress of the per-scene audio job (SceneAudioOrchestrator.jobProgress:
+    // sounds when they are generated, then voices, then the bake); the stage label rides
+    // generationStage.
     private final MutableLiveData<Double> sceneAudioProgress = new MutableLiveData<>();
 
     /**
@@ -64,6 +66,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
      */
     public enum GenerationStage
     {
+        CREATING_SOUNDS,
         GENERATING_LINES,
         BAKING_AUDIO,
         EXPORTING,
@@ -71,7 +74,13 @@ public class CharacterLinesViewModel extends AndroidViewModel
         FAILED
     }
 
-    private final MutableLiveData<GenerationStage> generationStage = new MutableLiveData<>();
+    // While this screen's job runs, its stage is the job's PHASE (from the orchestrator's
+    // scene status), never a fixed point of its progress: where the phases meet depends on
+    // whether the job generates its sounds. DONE / FAILED come from the job's own listener.
+    private final MediatorLiveData<GenerationStage> generationStage = new MediatorLiveData<>();
+    // True from generateSceneAudio() until that job reports its end. Outside it a status of
+    // this scene is not this screen's job (or is a snapshot older than its end) and is ignored.
+    private volatile boolean sceneJobActive;
 
     public CharacterLinesViewModel(@NonNull Application application, int sceneId, int projectId)
     {
@@ -105,6 +114,33 @@ public class CharacterLinesViewModel extends AndroidViewModel
         });
         allCharacters = databaseRepository.getAllCharactersByProjectId(projectId);
         projectMetadata = databaseRepository.getProjectWithMetadataById(projectId);
+
+        generationStage.addSource(sceneAudioOrchestrator.getSceneStatus(), running -> {
+            SceneAudioOrchestrator.SceneStatus status = running == null ? null : running.get(sceneId);
+            if (!sceneJobActive || status == null)
+            {
+                return;
+            }
+            GenerationStage stage = stageFor(status.phase);
+            if (generationStage.getValue() != stage)
+            {
+                generationStage.setValue(stage);
+            }
+        });
+    }
+
+    /** Pure: the stage label for a phase of the scene job. */
+    static GenerationStage stageFor(SceneAudioOrchestrator.Phase phase)
+    {
+        switch (phase)
+        {
+            case SOUNDS:
+                return GenerationStage.CREATING_SOUNDS;
+            case MIXING:
+                return GenerationStage.BAKING_AUDIO;
+            default:
+                return GenerationStage.GENERATING_LINES;
+        }
     }
 
     /** The active translation target language, or null when translation is off. */
@@ -167,23 +203,25 @@ public class CharacterLinesViewModel extends AndroidViewModel
      */
     public void generateSceneAudio()
     {
+        // The label until the job reports its first phase (it may wait in the queue).
         generationStage.postValue(GenerationStage.GENERATING_LINES);
         sceneAudioProgress.postValue(0.0);
+        sceneJobActive = true;
         sceneAudioOrchestrator.enqueueScene(currentProjectId, currentSceneId, true,
                 new SceneAudioOrchestrator.SceneAudioListener()
         {
             @Override
             public void onProgress(double fraction)
             {
-                generationStage.postValue(fraction < 0.5
-                        ? GenerationStage.GENERATING_LINES
-                        : GenerationStage.BAKING_AUDIO);
+                // The stage label follows the job's phase (the status source above).
                 sceneAudioProgress.postValue(fraction);
             }
 
             @Override
             public void onEnd(File pageFile)
             {
+                // First, so that no status still on its way can put a running stage back.
+                sceneJobActive = false;
                 sceneAudioProgress.postValue(1.0);
                 generationStage.postValue(GenerationStage.DONE);
             }
@@ -192,6 +230,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
             public void onError(String message)
             {
                 Log.e("CharacterLinesViewModel", "generateSceneAudio failed: " + message);
+                sceneJobActive = false;
                 generationStage.postValue(GenerationStage.FAILED);
             }
         });

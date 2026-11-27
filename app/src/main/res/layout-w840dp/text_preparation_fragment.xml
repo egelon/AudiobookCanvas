@@ -106,6 +106,53 @@
                         tools:visibility="visible" />
                 </LinearLayout>
 
+                <!-- SOUND GENERATOR: what the shared on-device sound generator is doing right now, for
+                     whichever scene it works on (SoundGenActivity). Shown only while it is not idle. -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/soundGenCard"
+                    style="@style/Widget.Audiobook.Card.Section"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/screen_margin"
+                    android:layout_marginEnd="@dimen/screen_margin"
+                    android:layout_marginBottom="@dimen/space_sm"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="@dimen/space_md">
+
+                        <TextView
+                            android:id="@+id/soundGenHeadline"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/TextAppearance.Audiobook.TitleMedium"
+                            tools:text="Sound generator · creating 'desert' bed (intense)" />
+
+                        <TextView
+                            android:id="@+id/soundGenDetail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textAppearance="@style/TextAppearance.Audiobook.BodyMuted"
+                            android:visibility="gone"
+                            tools:text="Step 5 of 8 · 2.1 s per sound · scene 12 · 2 of 4 new sounds"
+                            tools:visibility="visible" />
+
+                        <com.google.android.material.progressindicator.LinearProgressIndicator
+                            android:id="@+id/soundGenProgress"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:indeterminate="true"
+                            android:visibility="gone"
+                            tools:visibility="visible" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
                 <!-- HALT BANNER -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/haltBanner"

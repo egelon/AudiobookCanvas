@@ -256,6 +256,8 @@ public class CharacterLinesFragment extends Fragment
     {
         switch (stage)
         {
+            case CREATING_SOUNDS:
+                return R.string.stage_creating_sounds;
             case GENERATING_LINES:
                 return R.string.stage_generating_lines;
             case BAKING_AUDIO:

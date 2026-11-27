@@ -71,4 +71,9 @@ public interface SceneDao extends BaseDao<Scene> {
     // Synchronous variant for off-main-thread work (executor tasks).
     @Query("SELECT * FROM scene WHERE id = :sceneId")
     Scene getSceneByIdSync(int sceneId);
+
+    // A scene's 1-based position among its project's scenes in book order: the number its row
+    // shows in the scene list (which is ordered by start_offset).
+    @Query("SELECT COUNT(*) FROM scene WHERE project_id = :projectId AND start_offset <= :startOffset")
+    int countScenesUpTo(int projectId, long startOffset);
 }
