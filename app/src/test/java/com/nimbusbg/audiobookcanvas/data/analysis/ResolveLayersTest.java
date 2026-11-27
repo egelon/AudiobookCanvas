@@ -276,6 +276,82 @@ public class ResolveLayersTest {
         assertEquals(Integer.valueOf(8), shot.getOneshotFrequencyPerMin());
     }
 
+    // ---- selection core with a pluggable asset lookup ---------------------
+
+    @Test
+    public void lookupDrivenResolveMatchesPackResolve() {
+        List<AmbienceAsset> owned = new ArrayList<>();
+        owned.add(bed(1, "forest", 2, "core", 0.2, 0.3));
+        owned.add(bed(2, "forest", 2, "fantasy", 0.2, 0.3));
+        owned.add(bed(3, "ocean", 1, "core", 0.05, 0.05));
+        owned.add(bed(4, "cave", 3, "fantasy", 0.4, 0.1));
+        owned.add(bed(5, "rain", 2, "core", 0.0, 0.0));
+        owned.add(oneshot(6, "thunder", 2, "fantasy", 0.0, 0.0));
+        owned.add(oneshot(7, "thunder", 4, "fantasy", 0.0, 0.0));
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(bedCue("forest", 4, 9));
+        cues.add(bedCue("ocean", 2, 7));
+        cues.add(bedCue("cave", 7, 5));
+        cues.add(bedCue("rain", 4, 2));                 // fourth bed -> dropped by the cap
+        cues.add(bedCue("storm", 5, 1));                // unowned key -> V-A fallback + upsell
+        cues.add(bedCue("not_a_real_key", 5, 10));      // not in the vocabulary -> skipped
+        cues.add(oneshotCue("thunder", 9, 6, null));    // default frequency by intensity
+        cues.add(oneshotCue("thunder", 3, 4, 5));       // explicit density
+        cues.add(new SoundCue("wind", "music", 5, 5, null, null)); // neither bed nor oneshot
+
+        ResolveResult viaPack = SoundscapeSelector.resolveLayers(cues, "Fantasy", owned);
+        ResolveResult viaLookup = SoundscapeSelector.resolveLayers(
+                cues, SoundscapeSelector.packLookup("Fantasy", owned));
+
+        List<SceneLayerSpec> expected = viaPack.getLayers();
+        List<SceneLayerSpec> actual = viaLookup.getLayers();
+        assertEquals("fixture resolves three beds and two one-shots", 5, expected.size());
+        assertEquals(expected.size(), actual.size());
+        for (int i = 0; i < expected.size(); i++) {
+            assertEquals("asset id of layer " + i,
+                    expected.get(i).getAssetId(), actual.get(i).getAssetId());
+            assertEquals("role of layer " + i, expected.get(i).getRole(), actual.get(i).getRole());
+            assertEquals("volume of layer " + i,
+                    expected.get(i).getVolume(), actual.get(i).getVolume());
+            assertEquals("frequency of layer " + i,
+                    expected.get(i).getOneshotFrequencyPerMin(),
+                    actual.get(i).getOneshotFrequencyPerMin());
+        }
+        assertEquals(viaPack.getUnownedKeys(), viaLookup.getUnownedKeys());
+        assertTrue(viaLookup.getUnownedKeys().contains("storm"));
+    }
+
+    @Test
+    public void lookupReturningNullDropsCueOnly() {
+        final AmbienceAsset desert = bed(42, "desert", 2, "core", 0.0, 0.0);
+        final List<String> categoriesSeen = new ArrayList<>();
+        SoundscapeSelector.AssetLookup lookup = (cue, category, unownedOut) -> {
+            categoriesSeen.add(cue.getKey() + ":" + category);
+            return "desert".equals(cue.getKey()) ? desert : null;
+        };
+
+        List<SoundCue> cues = new ArrayList<>();
+        cues.add(bedCue("wind", 5, 9));   // higher prominence, but the lookup has nothing for it
+        cues.add(bedCue("desert", 5, 3));
+
+        ResolveResult result = SoundscapeSelector.resolveLayers(cues, lookup);
+
+        assertEquals(1, result.getLayers().size());
+        SceneLayerSpec only = result.getLayers().get(0);
+        assertEquals("BED", only.getRole());
+        assertEquals(42, only.getAssetId());
+        assertEquals("the dropped cue takes no share of the bed budget",
+                SoundscapeSelector.BED_BUS_BUDGET, only.getVolume());
+        assertTrue("a null from the lookup is not an upsell by itself",
+                result.getUnownedKeys().isEmpty());
+
+        List<String> expectedCalls = new ArrayList<>();
+        expectedCalls.add("wind:" + SoundscapeSelector.CATEGORY_BED);
+        expectedCalls.add("desert:" + SoundscapeSelector.CATEGORY_BED);
+        assertEquals(expectedCalls, categoriesSeen);
+    }
+
     // ---- parseCues: best-effort, snake_case density_per_min ---------------
 
     @Test

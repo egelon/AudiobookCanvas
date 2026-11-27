@@ -1,5 +1,7 @@
 package com.nimbusbg.audiobookcanvas.data.analysis;
 
+import androidx.annotation.Nullable;
+
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
@@ -18,11 +20,17 @@ import java.util.TreeSet;
  *
  * <p>{@link #parseCues} turns a scene's raw {@code sound_cues} JSON (as emitted by
  * the model) into {@link SoundCue}s; {@link #resolveLayers} resolves those cues
- * against the project's OWNED {@link AmbienceAsset} catalog into the
- * {@link SceneLayerSpec}s the bake plays, plus the set of cue keys the user does
- * not yet own (an upsell signal).
+ * into the {@link SceneLayerSpec}s the bake plays, plus the set of cue keys the
+ * user does not yet own (an upsell signal).
  *
- * <p><b>Precedence per cue:</b> owned assets realizing the cue's key in the
+ * <p><b>Two parts.</b> The selection core
+ * ({@link #resolveLayers(List, AssetLookup)}) owns everything that does not depend
+ * on where the sounds come from: the vocabulary/role filter, the caps, the bed
+ * budget, and the one-shot volume and frequency. Which asset realizes a cue is the
+ * {@link AssetLookup}'s decision. {@link #packLookup} is the lookup over the
+ * project's OWNED {@link AmbienceAsset} catalog.
+ *
+ * <p><b>Pack precedence per cue:</b> owned assets realizing the cue's key in the
  * project genre bundle, else the {@link #CORE_BUNDLE}, else any other owned
  * bundle; a key with no owned realization at all falls back to the nearest asset
  * in the whole owned category by V-A (from the neutral origin). <b>Caps:</b> at
@@ -37,10 +45,11 @@ import java.util.TreeSet;
  * prominence out of 10 ({@link #oneshotVolume}). Bed volumes are relative
  * prominence shares, so they do not depend on the scale.
  *
- * <p>The whole path is a <b>pure, total, deterministic</b> function of the
- * {@code (cues, genre, catalog)} triple: it never touches Room/Android, it never
- * throws on malformed input, and ties always break toward the lowest asset id, so
- * identical cues over the same catalog resolve to the same asset ids.
+ * <p>With the pack lookup the whole path is a <b>pure, total, deterministic</b>
+ * function of the {@code (cues, genre, catalog)} triple: it never touches
+ * Room/Android, it never throws on malformed input, and ties always break toward
+ * the lowest asset id, so identical cues over the same catalog resolve to the same
+ * asset ids. The core is as deterministic as the lookup it is given.
  */
 public final class SoundscapeSelector {
 
@@ -74,8 +83,10 @@ public final class SoundscapeSelector {
     static final String ROLE_BED = "BED";
     static final String ROLE_ONESHOT = "ONESHOT";
 
-    private static final String CATEGORY_BED = "BED";
-    private static final String CATEGORY_ONESHOT = "ONESHOT";
+    /** The asset category a {@code bed} cue asks an {@link AssetLookup} for. */
+    public static final String CATEGORY_BED = "BED";
+    /** The asset category a {@code oneshot} cue asks an {@link AssetLookup} for. */
+    public static final String CATEGORY_ONESHOT = "ONESHOT";
 
     private static final Type CUE_LIST_TYPE = new TypeToken<List<CueJson>>() {}.getType();
 
@@ -84,11 +95,32 @@ public final class SoundscapeSelector {
     // ======================================================================
     // Multi-source cue -> asset resolver (Phase 4).
     //
-    // Resolves the LLM's explicit per-scene sound_cues[] against the project's
-    // OWNED asset catalog, with bundle precedence (project genre -> core ->
-    // whole-category V-A fallback) and an upsell signal for cues the user does
-    // not yet own. Pure, total, deterministic (ties -> lowest asset id).
+    // Resolves the LLM's explicit per-scene sound_cues[] into layers. The core
+    // filters, caps and sets volumes; an AssetLookup picks each cue's asset.
+    // The pack lookup uses the project's OWNED asset catalog, with bundle
+    // precedence (project genre -> core -> whole-category V-A fallback) and an
+    // upsell signal for cues the user does not yet own. Pure, total,
+    // deterministic (ties -> lowest asset id).
     // ======================================================================
+
+    /**
+     * Picks the asset that realizes one cue. The selection core
+     * ({@link #resolveLayers(List, AssetLookup)}) calls it once for every cue that passed
+     * the vocabulary and role filter, in cue order.
+     */
+    public interface AssetLookup {
+        /**
+         * @param cue        the cue, already validated: its key is in the
+         *                   {@link SemanticVocabulary} and its role is {@code bed} or
+         *                   {@code oneshot} (in any casing).
+         * @param category   {@link #CATEGORY_BED} or {@link #CATEGORY_ONESHOT}, from the cue's role.
+         * @param unownedOut the result's upsell set; add the cue key here when the user does
+         *                   not own a realization of it. Returning null does not add it.
+         * @return the asset to play, or null when there is none. Null drops only this cue.
+         */
+        @Nullable
+        AmbienceAsset find(SoundCue cue, String category, Set<String> unownedOut);
+    }
 
     /**
      * Parse a scene's {@code sound_cues} JSON array (as emitted by the model and carried
@@ -122,39 +154,67 @@ public final class SoundscapeSelector {
     /**
      * Resolve a scene's {@code cues} against the project's {@code ownedCatalog} into the
      * concrete {@link SceneLayerSpec}s to play, plus the set of cue keys the user does not
-     * yet own (an upsell signal).
-     *
-     * <p><b>Per cue (in order):</b> a cue is SKIPPED when its {@code key} is not in the
-     * controlled {@link SemanticVocabulary} (review-note validation) or its {@code role} is
-     * neither {@code bed} nor {@code oneshot}. Otherwise the cue's category is BED for role
-     * {@code bed} and ONESHOT for role {@code oneshot}, and the candidate assets are the
-     * owned assets of that category whose {@code semantic_key} equals the cue key.
-     *
-     * <p><b>Precedence</b> among candidates: assets from the project {@code genre} bundle,
-     * else assets from the {@code core} bundle, else &mdash; when the key has no owned
-     * realization at all &mdash; a fallback to the nearest asset in the WHOLE owned category
-     * by V-A (neutral cue mood), with the cue key recorded in {@link ResolveResult#getUnownedKeys()}.
-     * Within the chosen candidate list the intensity variant nearest the cue's pack level
-     * ({@link #packIntensityLevel} of {@code cue.intensity}) is picked
-     * ({@link #nearestIntensityVariant}).
-     *
-     * <p><b>Caps:</b> at most {@link #MAX_BEDS} beds and {@link #MAX_ONESHOT_POOLS} one-shots;
-     * the lowest-{@code prominence} cues beyond a cap are dropped. <b>Volume:</b> concurrent
-     * BED prominences are normalized so their volumes sum to at most {@link #BED_BUS_BUDGET};
-     * one-shots use {@link #ONESHOT_VOLUME} scaled by prominence out of 10. One-shot frequency comes from
-     * {@code cue.densityPerMin}, defaulting to {@link #oneshotFrequencyFor(int)} when null.
+     * yet own (an upsell signal). This is the selection core
+     * ({@link #resolveLayers(List, AssetLookup)}) over {@link #packLookup}: see the first for
+     * the filter, caps and volumes, and the second for which owned asset a cue gets.
      *
      * @return beds first (in cue order, post-cap) then one-shots; never null.
      */
     public static ResolveResult resolveLayers(List<SoundCue> cues, String genre,
                                               List<AmbienceAsset> ownedCatalog) {
+        return resolveLayers(cues, packLookup(genre, ownedCatalog));
+    }
+
+    /**
+     * The lookup over the project's OWNED pack catalog. The candidate assets for a cue are
+     * the owned assets of the cue's category whose {@code semantic_key} equals the cue key.
+     *
+     * <p><b>Precedence</b> among candidates: assets from the project {@code genre} bundle,
+     * else assets from the {@code core} bundle, else &mdash; when the key has no owned
+     * realization at all &mdash; a fallback to the nearest asset in the WHOLE owned category
+     * by V-A (neutral cue mood), with the cue key recorded as unowned
+     * ({@link ResolveResult#getUnownedKeys()}). Within the chosen candidate list the
+     * intensity variant nearest the cue's pack level ({@link #packIntensityLevel} of
+     * {@code cue.intensity}) is picked ({@link #nearestIntensityVariant}).
+     *
+     * @param ownedCatalog the owned assets; null is read as an empty catalog.
+     */
+    public static AssetLookup packLookup(String genre, List<AmbienceAsset> ownedCatalog) {
+        final List<AmbienceAsset> catalog =
+                ownedCatalog == null ? new ArrayList<>() : ownedCatalog;
+        return (cue, category, unownedOut) ->
+                resolveOne(cue, category, genre, catalog, unownedOut);
+    }
+
+    /**
+     * The selection core: resolve a scene's {@code cues} into the concrete
+     * {@link SceneLayerSpec}s to play, asking {@code lookup} for each cue's asset.
+     *
+     * <p><b>Per cue (in order):</b> a cue is SKIPPED when its {@code key} is not in the
+     * controlled {@link SemanticVocabulary} (review-note validation) or its {@code role} is
+     * neither {@code bed} nor {@code oneshot}. Otherwise the cue's category is
+     * {@link #CATEGORY_BED} for role {@code bed} and {@link #CATEGORY_ONESHOT} for role
+     * {@code oneshot}, and {@code lookup} is asked for the asset. A null answer drops only
+     * that cue.
+     *
+     * <p><b>Caps:</b> at most {@link #MAX_BEDS} beds and {@link #MAX_ONESHOT_POOLS} one-shots;
+     * the lowest-{@code prominence} cues beyond a cap are dropped (ties keep the lowest asset
+     * id). <b>Volume:</b> concurrent BED prominences are normalized so their volumes sum to at
+     * most {@link #BED_BUS_BUDGET}; one-shots use {@link #ONESHOT_VOLUME} scaled by prominence
+     * out of 10. One-shot frequency comes from {@code cue.densityPerMin}, defaulting to
+     * {@link #oneshotFrequencyFor(int)} when null.
+     *
+     * @param lookup picks each cue's asset; a null lookup resolves nothing.
+     * @return beds first (in cue order, post-cap) then one-shots, plus whatever keys the
+     *         lookup recorded as unowned; never null.
+     */
+    public static ResolveResult resolveLayers(List<SoundCue> cues, AssetLookup lookup) {
         List<SceneLayerSpec> layers = new ArrayList<>();
         // Deterministic, sorted upsell set (order independent of catalog/cue insertion).
         Set<String> unowned = new TreeSet<>();
-        if (cues == null || cues.isEmpty()) {
+        if (cues == null || cues.isEmpty() || lookup == null) {
             return new ResolveResult(layers, unowned);
         }
-        List<AmbienceAsset> catalog = ownedCatalog == null ? new ArrayList<>() : ownedCatalog;
 
         // Resolve each valid cue to an asset, keeping the cue alongside for volume/cap math.
         List<Resolved> beds = new ArrayList<>();
@@ -173,9 +233,9 @@ public final class SoundscapeSelector {
                 continue; // neither bed nor oneshot.
             }
 
-            AmbienceAsset asset = resolveOne(cue, category, genre, catalog, unowned);
+            AmbienceAsset asset = lookup.find(cue, category, unowned);
             if (asset == null) {
-                continue; // owned category is empty for that role -> nothing to play.
+                continue; // the lookup has nothing for this cue -> nothing to play.
             }
             Resolved r = new Resolved(cue, asset);
             if (category.equals(CATEGORY_BED)) {
