@@ -36,3 +36,6 @@ web-bundles/
 *.gguf
 # Built / pulled APKs are never committed.
 *.apk
+
+# Brainstorm visual-companion mockups (local only)
+.superpowers/
