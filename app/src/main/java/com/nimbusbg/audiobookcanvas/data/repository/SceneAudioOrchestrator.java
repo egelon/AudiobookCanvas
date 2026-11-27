@@ -241,7 +241,7 @@ public class SceneAudioOrchestrator
         /** The job waits for something else to finish first: the bar has nothing to count. */
         public final boolean waiting;
 
-        SceneStatus(double fraction, Phase phase, @Nullable String caption, boolean waiting)
+        public SceneStatus(double fraction, Phase phase, @Nullable String caption, boolean waiting)
         {
             this.fraction = fraction;
             this.phase = phase;
