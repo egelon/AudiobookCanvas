@@ -73,6 +73,12 @@ SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNP
   (BPE, byte fallback, no BOS/EOS).
 - **No device gate lives here.** The engine loads whatever it is given. Its callers decide whether the
   device may run it (CPU features, RAM) and that no other big model is resident.
+- **One caller in `:app`.** `data/repository/SoundGenRepository` is the only main-code class that
+  constructs an `Sa3Engine`: a fresh engine per batch, on its one static engine thread, behind
+  `SoundGenSupport.isDeviceSupported` and the `BigModelGate` lease (contracts in the data-layer
+  `CLAUDE.md`; map in `docs/architecture/audio-pipeline.md`). It chooses the clip lengths (38.6 s beds,
+  4.45 s one-shots: exact rungs), 4 threads and 8 steps, and does all post-processing (loop, trim,
+  loudness) itself. The engine returns raw float audio and judges nothing.
 
 ## Model folder
 
@@ -105,6 +111,32 @@ caches whenever a model file is replaced.
     must exist.
 - **After any pipeline change:** re-run `sa3spike/pc_reference/upstream_check.py`, which proves the PC
   mirror equals Stability's unmodified upstream classes.
+
+## Measured in the product (2026-11-28, Galaxy SM-F971B, SM8850, 11 GB, 4 threads, 8 steps)
+
+Batches run by `:app`'s scene jobs, read from the engine's own log lines:
+
+| Batch | Wall | Text | DiT (load + sample) | Decoder | Peak RSS in the text stage |
+|---|---|---|---|---|---|
+| 2 beds + 2 one-shots | 11.4 s | 1.5 s | 0.3 + 6.2 s | 3.4 s | 2.2 GB |
+| 1 bed + 2 one-shots | 6.3 s | 1.1 s | 0.3 + 3.5 s | 1.3 s | 2.1 GB |
+| 1 one-shot | 1.5 s | 0.7 s | 0.1 + 0.5 s | 0.2 s | 2.5 GB |
+| 3 beds + 2 one-shots, phone at thermal status 4 | 25.5 s | 2.6 s | 0.5 + 15.9 s | 6.3 s | 1.9 GB |
+
+- A 38.6 s bed costs about 2.4–2.6 s of DiT (about 300 ms a step) and 1.0–1.5 s of decoding; a 4.45 s
+  one-shot about 0.5–0.6 s and 0.1–0.2 s. The weight caches make a model load 0.1–0.3 s. On a phone
+  that is already hot (thermal status 4, straight after a long on-device analysis run) everything takes
+  about twice as long.
+- The peak RSS figure is the process high-water mark, so it also counts whatever else the app holds.
+- **A raw clip's level is not flat.** Six 38.6 s beds were measured, each from a different prompt. Every
+  one starts 5–19 dB down in its first second. Five of them fall by 13–22 dB over their last 4–9 s (the
+  sixth by about 6 dB), as if the model ended the sound inside the requested length. The cause is not
+  investigated. The port passes PARITY against Stability's runtime, so this is how the model renders
+  these prompts at this length, not a port defect. A caller that loops a clip must deal with it: `:app`'s
+  2 s tail-into-head crossfade makes the wrap continuous but leaves that dip once per loop (see the
+  audio-pipeline doc's gotchas).
+- Raw output is quiet and varies a lot between prompts: whole-clip RMS from 0.002 (about −54 dBFS, a
+  fabric rustle and cicadas) to 0.173 (a storm bed). The caller normalizes loudness.
 
 ## Licence
 

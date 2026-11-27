@@ -15,8 +15,9 @@ This document describes how Audiobook Canvas is built, configured at runtime, an
 |------|------|------|
 | Root build script | Declares plugin versions (`apply false`) | `build.gradle` |
 | App module build script | SDK levels, `compileOptions`, Room schema arg, dependency list | `app/build.gradle` |
-| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`) | `settings.gradle` |
+| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`, `:soundgen`, and the never-shipped `:llamaspike` and `:sa3spike`) | `settings.gradle` |
 | KittenTTS 2 engine library | NDK/CMake native build (llama.cpp LM + ONNX decoder), CPU gate, decoder conversion tools | `kittentts/` ([README](../../kittentts/README.md)) |
+| Sound-generation engine library | Stable Audio 3 small-sfx on LiteRT (pure Java + LiteRT's prebuilt natives; no NDK build of its own) | `soundgen/` ([README](../../soundgen/README.md)) |
 | Gradle properties | JVM args, AndroidX flags, `buildconfig` toggle | `gradle.properties` |
 | Wrapper config | Gradle distribution version | `gradle/wrapper/gradle-wrapper.properties` |
 | Manifest | Permissions, foreground service, Application class, single Activity | `app/src/main/AndroidManifest.xml` |
@@ -81,6 +82,7 @@ flowchart LR
 | UI | `material:1.14.0` (Material 3 Expressive themes for Views), `appcompat:1.6.1`, `cardview:1.0.0`, `recyclerview:1.2.1`, `constraintlayout:2.1.4`, `preference:1.2.0`, `legacy-support-v4:1.0.0` |
 | **Playback** | `androidx.media3:media3-exoplayer:1.5.1`, `media3-session:1.5.1` (background audiobook player — `PlaybackService`; playback only, the bake stays raw `MediaCodec`/`MediaMuxer`) |
 | **On-device TTS** | `com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1` (Supertonic; also ships the `libonnxruntime.so` 1.28.2 that `:kittentts` reuses), `commons-compress:1.27.1`, `project(':kittentts')` (KittenTTS 2) |
+| **On-device sound generation** | `project(':soundgen')`, which exports `com.google.ai.edge.litert:litert:2.4.1` as `api` with Play `ai-delivery` excluded (models are opened from file paths; `ai-delivery` would add asset-delivery, WorkManager and a boot receiver). LiteRT's natives are packaged for the ABIs `:app`'s `abiFilters` allow and share the process with sherpa-onnx's and `libkittenjni` |
 | Test | `junit:4.13.2`, `robolectric:4.11.1` (`testImplementation`), `androidx.test:core:1.5.0`, `androidx.arch.core:core-testing:2.2.0`, `androidx.test.ext:junit:1.1.5`, `espresso-core:3.5.1` |
 
 `settings.gradle` declares `RepositoriesMode.FAIL_ON_PROJECT_REPOS` with `google()`, `mavenCentral()`, and `maven { url 'https://jitpack.io' }` (kept although the former `android_audio_mixer` JitPack dependency is removed — audio decode/mix/encode is all platform `MediaCodec`/`MediaMuxer` now).

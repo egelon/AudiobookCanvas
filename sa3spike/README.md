@@ -76,7 +76,9 @@ length between rungs pads up to the next one, so 17.8 s (192) and 38.6 s (416) a
   fp32, so the remaining gap is int8 kernel noise. A same-seed render on
   the phone matches the PC render (log-spectrum correlation 1.00). Three prompts on one seed came out
   spectrally distinct and on-prompt. Quality was judged from spectra only, not yet by ear. Loop seams for
-  beds are untested.
+  beds were not tested here; they were measured in the product on 2026-11-28 (see
+  [`soundgen/README.md`](../soundgen/README.md), "Measured in the product": the wrap is continuous
+  after `:app`'s crossfade, but a bed's level dips once per loop).
 - **Fast.**
   - 17.8 s of audio in 2.3 s with 4 threads (7.7× realtime): T5 0.6 s, DiT 8 steps × 128 ms, decoder 0.45 s.
   - 38.6 s in 4.2 s (9.3×).
@@ -89,4 +91,5 @@ length between rungs pads up to the next one, so 17.8 s (192) and 38.6 s (416) a
   mmapped model and cache pages, so it overstates what a RAM gate would actually need.
 - **Heat.** Back-to-back runs ending in a 2-min clip took the thermal status to 4 (critical) while the
   phone was charging. Single short clips stayed at 0. A product version needs pacing, like the local-LLM
-  heat controls.
+  heat controls. The product (v1) has none: a scene job generates its few missing sounds in one short
+  batch and the voices follow.

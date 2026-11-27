@@ -6,6 +6,7 @@ This is the back half of the production pipeline: turning attributed `CharacterL
 
 - Synthesize each `CharacterLine` to a per‑line `.mp3` using that character's assigned voice (on‑device or OpenAI).
 - Render the block's **scene‑aware ambience bus** (beds + scheduled one‑shots) as one page‑length WAV (when soundscape is enabled).
+- Supply that bus with sounds from one of two **sound sources**: the pre‑made packs, or sounds **generated on the phone** for this book (Stable Audio 3 small‑sfx).
 - **Bake the page in ONE streaming pass**: decode each line clip once, mix the streamed ambience underneath, encode the page once.
 - Manage the on‑disk layout and publish the finished file to the device Music directory.
 
@@ -30,45 +31,57 @@ This is the back half of the production pipeline: turning attributed `CharacterL
 | `AmbienceRenderRepository` | Composes the page's ambience bus into one WAV | `data/repository/AmbienceRenderRepository.java` |
 | `AmbienceLibraryRepository` | Resolves bundled ambience assets to files | `data/repository/AmbienceLibraryRepository.java` |
 | `SoundscapeInput` | One placed bed/one‑shot for the ambience render | `data/repository/SoundscapeInput.java` |
+| `SceneSoundSource` | The scene job's sound step: packs or generation, then the scene's layers | `data/repository/SceneSoundSource.java` |
+| `SoundGenRepository` | Generates a book's missing sounds on ONE engine thread; owns the per‑book sound files and rows | `data/repository/SoundGenRepository.java` |
+| `BigModelGate` | Process‑wide lease: generation never runs beside the on‑device analysis model or Kitten | `data/repository/BigModelGate.java` |
+| `SoundGenModelRepository` | Sound model download → SHA‑256 verify → install / delete | `data/repository/SoundGenModelRepository.java` |
+| `SoundGenActivity` | Process‑wide live status of the generator (card + notification) | `data/repository/SoundGenActivity.java` |
+| `SoundGenKeys` / `SoundGenPrompts` / `SoundGenAudio` | Pure helpers: effect key, tier and generator id; cue → prompt; loop / trim / loudness | `data/analysis/*.java` |
+| `Sa3Engine` | The Stable Audio 3 engine itself (release library `:soundgen`) | [`soundgen/`](../../soundgen/README.md) |
 | `MediaStorageRepository` | File/folder mgmt + MediaStore publish | `data/repository/MediaStorageRepository.java` |
 | `VoicePreferences` / `SoundscapePreferences` | Voice mode + soundscape settings | `util/*.java` |
 | `MixingProcessListener` / `TtsUtteranceListener` / `TtsInitListener` | Progress callbacks | `data/listeners/*.java` |
 
 ## How it works / data flow
 
-### End‑to‑end
+### End‑to‑end — one scene job
 
 ```mermaid
 sequenceDiagram
-    participant VM as CharacterLinesViewModel
-    participant SYN as TTS (on-device | OpenAI)
-    participant MS as MediaStorageRepository
+    participant JOB as SceneAudioOrchestrator job
+    participant SND as SceneSoundSource
+    participant GEN as SoundGenRepository engine thread
+    participant GATE as BigModelGate
+    participant SYN as Voice engine
     participant REN as AmbienceRenderRepository
     participant BAKE as PageBakeRepository
-    VM->>VM: recordAllCharacterLines()  (VoiceMode = ON_DEVICE | OPENAI)
-    loop each CharacterLine
-        alt clip already cached on disk (non-empty)
-            VM->>VM: skip synthesis, count as processed
-        else clip missing / invalidated
-            VM->>SYN: synthesize(line, getVoiceByCharacterName(char))
-            SYN-->>VM: per-line .mp3 written
+    JOB->>JOB: translate the scene, only when translation is on
+    JOB->>JOB: page exists and force is false, then stop here
+    opt soundscape enabled
+        JOB->>SND: prepare(scene, useGeneration)
+        opt generation mode
+            SND->>GEN: ensureGeneratedSync(wants, genre)
+            opt a wanted sound is missing
+                GEN->>GATE: acquireGenerator
+                GATE-->>GEN: lease, once the analysis model and Kitten left memory
+                GEN->>GEN: one Sa3Engine batch, then WAV files and GENERATED rows
+                GEN->>GATE: releaseGenerator
+            end
+            GEN-->>SND: Outcome with assets, generated, reused, failed
         end
-        VM->>VM: processedUtterances = processedCount.incrementAndGet()
+        SND->>SND: writeLayersForSource replaces the scene layers
     end
-    VM->>VM: bakePageAudio()
-    VM->>MS: getMatchingFilesForId(folder, blockId)
-    VM->>VM: captureClipDurations() (real per-line timings)
-    alt SoundscapePreferences.isEnabled()
-        VM->>REN: renderAmbienceForBlock() (scenes -> layers -> ONE page-length WAV)
-    else disabled
-        VM->>VM: ambience = null
+    JOB->>JOB: gcOrphanClips
+    loop each line without a cached clip
+        JOB->>SYN: synthesize to a content-addressed clip
     end
-    VM->>BAKE: bakePage(clips, ambienceWav, bakedFile)
-    BAKE->>BAKE: per clip decode once -> mix streamed ambience -> AAC-encode once
-    BAKE-->>VM: onEnd -> KEEP line clips (synthesis cache)
-    VM->>VM: publishPreviewCopy() (canonical page file for the Play preview)
-    VM->>MS: moveFileToMusicDirectory(bakedFile)
+    JOB->>REN: renderAmbienceTrack, under bakeLock
+    JOB->>BAKE: bakePage with clips and the ambience WAV
+    BAKE-->>JOB: onEnd, line clips are kept as the cache
+    JOB->>JOB: publish the page and copy it to Music
 ```
+
+The voice engine is Android TTS, Supertonic, Kitten or OpenAI (next section). The sound step is described under "Sound source" below.
 
 ### Synthesis — four selectable modes
 
@@ -92,7 +105,7 @@ Failure hygiene keeps existence == validity: the OpenAI path writes the body onl
 
 ### The per-scene job chain (`SceneAudioOrchestrator`, Phase 4)
 
-Audio production is orchestrated per SCENE by a process-wide singleton with a small job pool (`SCENE_JOB_PARALLELISM = 2`) — several scenes' network-bound synthesis overlaps, while every ambience render + page bake serializes on one lock (MediaCodec instances are the scarce device resource; the lock also keeps the soundscape-resolution self-heal race-free). **Rate limiting:** OpenAI TTS requests draw from a global fair semaphore (`MAX_CONCURRENT_TTS = 4` in flight across all jobs), and a 429/5xx response releases its permit and retries up to 3 attempts honoring `Retry-After` (exponential 2·2^n s fallback, capped at 30 s) — so batch generation can't stampede the API. The ACTIVELY-running scenes' 0..1 progress is observable (`getSceneProgress`, whole-percent granularity; queued-but-waiting scenes deliberately show nothing) and drives the per-row determinate progress bar on the scene list; `enqueueReadyScenes` pre-filters pages already baked **for the active language** before queueing so finished scenes never re-enter the queue. Chain per scene: **translate (when enabled) → GC orphans → synthesize missing content-addressed clips → render this scene's ambience → `bakePage` → publish**. **Translation (Phase 6, amendment D) lives only here:** each job captures the active target language ONCE (`TranslationPreferences`; null = off). When active and the scene isn't fully translated (`TranslationRepository.isRangeFullyTranslatedSync`), the job's first step is one blocking `GptApiRepository.translateScene` call (glossary carried forward per language, awaited ≤240 s) parsed by `SceneTranslationParser` under the **all-or-nothing** contract — HTTP failure, timeout, or an incomplete parse aborts the job persisting nothing (the translated page never appears, so the auto path naturally retries on the next chunk); success persists the scene's `LineTranslation` rows and merges its `glossary_additions` (first rendering wins). Downstream the job speaks the translation rows (`resolveSpokenText`; a missing row aborts rather than baking a mixed-language page), keys clips on the active lang + spoken text, initializes on-device TTS with the TARGET locale, and bakes to the lang-suffixed page name — original and translated pages coexist on disk. Emotion directions are never translated (model instructions, sent verbatim). Two drivers share the queue, so a scene can never bake twice concurrently: the processing pass auto-enqueues every READY scene after each chunk's tiling and once at end-of-extraction (`enqueueReadyScenes`, gated on `GenerationPreferences.isAutoGenerateAudio`, `force=false` skips already-baked pages; when the jobs would generate their sounds on the phone, this automatic path queues nothing until the genre has settled — `util/SoundGenPolicy`: 3 chunks processed, or extraction finished — and then queues every READY scene at once), and the review screen's Generate button re-bakes explicitly, without that wait (`force=true`; warm clips make post-review re-bakes cheap). Voice resolution applies the **Narrator→POV redirect**: in a first-person scene (`scene.pov_character_name`) narration is spoken in the POV character's voice — resolved dynamically per job, never copied, so changing that character's voice re-keys the narration clips automatically. Clip inputs are collected **in line order by their computed names** (no directory globbing); a line whose synthesis FAILED (terminal error) is skipped, matching the old bake-what-exists behavior. An INCOMPLETE scene is never baked: synthesis gives up only after `SYNTHESIS_STALL_TIMEOUT_SECONDS` (5 min) with no line starting, finishing, being dispatched, or retried in ANY job — measured from the last activity, never from queue time, so a job whose lines wait behind another job's on a slow on-device engine isn't timed out — and a stall or an utterance dropped before finishing (e.g. by a `QUEUE_FLUSH` voice preview) aborts the job without a page, so the next enqueue retries it with the finished clips still cached.
+Audio production is orchestrated per SCENE by a process-wide singleton with a small job pool (`SCENE_JOB_PARALLELISM = 2`) — several scenes' network-bound synthesis overlaps, while every ambience render + page bake serializes on one lock (MediaCodec instances are the scarce device resource; the lock also keeps the soundscape-resolution self-heal race-free). **Rate limiting:** OpenAI TTS requests draw from a global fair semaphore (`MAX_CONCURRENT_TTS = 4` in flight across all jobs), and a 429/5xx response releases its permit and retries up to 3 attempts honoring `Retry-After` (exponential 2·2^n s fallback, capped at 30 s) — so batch generation can't stampede the API. What each ACTIVELY-running scene is doing is observable (`getSceneStatus`: a 0..1 fraction at whole-percent granularity, the phase SOUNDS / VOICES / MIXING, a worded caption and a `waiting` flag; queued-but-waiting scenes deliberately show nothing) and drives the per-row progress bar and caption on the scene list; `enqueueReadyScenes` pre-filters pages already baked **for the active language** before queueing so finished scenes never re-enter the queue. Chain per scene: **translate (when enabled) → page check (`force=false` stops here when the page exists) → sounds (generate what the book lacks in generation mode; re-resolve the scene's layers in both modes) → GC orphans → synthesize missing content-addressed clips → render this scene's ambience → `bakePage` → publish**. The bar's shares follow the phases (`jobProgress`): SOUNDS 0–0.2, VOICES 0.2–0.6, MIXING 0.6–1 when the engine made sounds for this job, otherwise the old halves (VOICES 0–0.5, MIXING 0.5–1). **Translation (Phase 6, amendment D) lives only here:** each job captures the active target language ONCE (`TranslationPreferences`; null = off). When active and the scene isn't fully translated (`TranslationRepository.isRangeFullyTranslatedSync`), the job's first step is one blocking `GptApiRepository.translateScene` call (glossary carried forward per language, awaited ≤240 s) parsed by `SceneTranslationParser` under the **all-or-nothing** contract — HTTP failure, timeout, or an incomplete parse aborts the job persisting nothing (the translated page never appears, so the auto path naturally retries on the next chunk); success persists the scene's `LineTranslation` rows and merges its `glossary_additions` (first rendering wins). Downstream the job speaks the translation rows (`resolveSpokenText`; a missing row aborts rather than baking a mixed-language page), keys clips on the active lang + spoken text, initializes on-device TTS with the TARGET locale, and bakes to the lang-suffixed page name — original and translated pages coexist on disk. Emotion directions are never translated (model instructions, sent verbatim). Two drivers share the queue, so a scene can never bake twice concurrently: the processing pass auto-enqueues every READY scene after each chunk's tiling and once at end-of-extraction (`enqueueReadyScenes`, gated on `GenerationPreferences.isAutoGenerateAudio`, `force=false` skips already-baked pages; when the jobs would generate their sounds on the phone, this automatic path queues nothing until the genre has settled — `util/SoundGenPolicy`: 3 chunks processed, or extraction finished — and then queues every READY scene at once), and the review screen's Generate button re-bakes explicitly, without that wait (`force=true`; warm clips make post-review re-bakes cheap). Voice resolution applies the **Narrator→POV redirect**: in a first-person scene (`scene.pov_character_name`) narration is spoken in the POV character's voice — resolved dynamically per job, never copied, so changing that character's voice re-keys the narration clips automatically. Clip inputs are collected **in line order by their computed names** (no directory globbing); a line whose synthesis FAILED (terminal error) is skipped, matching the old bake-what-exists behavior. An INCOMPLETE scene is never baked: synthesis gives up only after `SYNTHESIS_STALL_TIMEOUT_SECONDS` (5 min) with no line starting, finishing, being dispatched, or retried in ANY job — measured from the last activity, never from queue time, so a job whose lines wait behind another job's on a slow on-device engine isn't timed out — and a stall or an utterance dropped before finishing (e.g. by a `QUEUE_FLUSH` voice preview) aborts the job without a page, so the next enqueue retries it with the finished clips still cached.
 
 ### The single‑pass bake
 
@@ -110,13 +123,31 @@ Failure paths (the bake reports through the app's `MixingProcessListener`; `onEr
 
 ### Soundscape render & publish
 
-When `SoundscapePreferences.isEnabled()`, `SceneAudioOrchestrator.renderAmbienceForScene` maps THIS scene's resolved `SceneLayer`s to assets (`AmbienceLibraryRepository.resolveBundledFile`, with the idempotent resolution self‑heal when layers are missing but owned assets exist), builds ONE window spanning the whole page (page == scene, so the byte→time mapping is trivially exact) with **closed edges** — `BedSegmentPlanner` therefore fades the beds in and out at the page boundaries (the true cross‑scene crossfade is deferred; see `future-edits.md`) — schedules the one‑shots deterministically, and composes everything into ONE page‑length 44.1 kHz stereo WAV (`AmbienceRenderRepository.renderAmbienceTrack`). That WAV is what the bake streams under the narration; `null` (no layers / nothing audible / render failure) simply means a narration‑only page. When soundscape is disabled the same bake runs with no ambience input.
+When `SoundscapePreferences.isEnabled()`, `SceneAudioOrchestrator.renderAmbienceForScene` maps THIS scene's `SceneLayer`s to assets (`AmbienceLibraryRepository.resolveBundledFile`: a bundled row resolves to its cached asset copy, any other row to its absolute `file_path`; in pack mode with the idempotent resolution self‑heal when layers are missing but owned assets exist, in generation mode with the job's own layers written again first — see "Sound source"), builds ONE window spanning the whole page (page == scene, so the byte→time mapping is trivially exact) with **closed edges** — `BedSegmentPlanner` therefore fades the beds in and out at the page boundaries (the true cross‑scene crossfade is deferred; see `future-edits.md`) — schedules the one‑shots deterministically, and composes everything into ONE page‑length 44.1 kHz stereo WAV (`AmbienceRenderRepository.renderAmbienceTrack`). That WAV is what the bake streams under the narration; `null` (no layers / nothing audible / render failure) simply means a narration‑only page. When soundscape is disabled the same bake runs with no ambience input.
 
 On success the baked page is copied over the scene's canonical page file (the Play‑button preview, `getGeneratedAudioFile`) and published to `Music/AudiobookCanvas/<audiobookName>` via `MediaStorageRepository.moveFileToMusicDirectory` (`MediaStore`), which deletes the baked temp copy.
 
 **Playback** queues the scene pages in book order: `PlayerViewModel` observes the project's scenes and `PlaybackQueue.buildPlayableScenes` resolves them to existing page files ordered by `start_offset` **in the active language** (translation on = only that language's suffixed pages qualify — a scene whose translated page isn't baked yet is simply not playable, never a cross-language fallback; resume points key on scene ids).
 
 The scene‑aware soundscape replaces the old hardcoded single bundled track (`R.raw.enchanted_duel` at 20%); the three `res/raw/*.wav` cues plus the `MusicTrack` entity remain from that era (schema only — no code path).
+
+### Sound source — pre‑made packs or on‑device generation
+
+Settings → Soundscape → **Sound source** (`sound_source`: `packs`, the default, or `generate`) chooses where a scene's beds and one‑shots come from. The binding rules live in the data‑layer contract ([`data/CLAUDE.md`](../../app/src/main/java/com/nimbusbg/audiobookcanvas/data/CLAUDE.md)) and the engine's in [`soundgen/README.md`](../../soundgen/README.md); this is the map.
+
+- **One decision per job.** `SceneAudioOrchestrator.resolveUseGeneration(soundscapeEnabled, prefersGeneration, deviceSupported, modelInstalled)`: generation only when all four hold (`SoundGenSupport.isDeviceSupported` is Kitten's gate: arm64 with dotprod + i8mm, at least 7.5 GB RAM). Anything else is packs. It is decided BEFORE the generator is asked, because a call into it would still wait for, and unload, the other big models.
+- **Same selection rules, different lookup.** Both sources run `SoundscapeSelector.resolveLayers` (vocabulary/role filter, `MAX_BEDS` / `MAX_ONESHOT_POOLS` caps, bed bus budget, one‑shot volume and rate on the 1–10 cue scale). Packs answer from the owned catalog; generation answers from the book's own generated sounds. Scene layers are derived data, so EVERY job writes its scene's `sceneLayer` rows again for the source it uses. That is what makes a source switch heal by itself. A page already baked keeps its sound until it is baked again.
+- **One sound per book and effect key.** A generated sound is keyed `gen:<role>:<semantic key>:<tier>` (tier = the cue's 1–10 intensity in three buckets: 1–3, 4–6, 7–10) and shared by every scene of the book that asks for it. It is a `GENERATED` `ambienceAsset` row of the project plus one WAV. A row is reused only while it was made by the current `SoundGenKeys.GENERATOR_ID` (model build, step count, prompt version `pN`) and its file exists. The genre flavours the prompt and is recorded in `provenance`, but never keys or invalidates a sound.
+- **Prompts** come from a table: one short single‑idea phrase per `SemanticVocabulary` key (`SoundGenPrompts`), wrapped by a bed or one‑shot template with an intensity word and the genre, e.g. `moderate open desert wind over dunes, blowing sand hiss, continuous ambience, no music, no voices, science fiction`. Changing a phrase or a template means bumping `pN`.
+- **One batch per job, stage by stage.** The missing sounds of a job are ONE `Sa3Engine.generateBatch` call on `SoundGenRepository`'s single static engine thread (4 threads, 8 steps): the text encoder for all prompts, then the DiT for all, then the decoder for all, each model opened once and closed straight after. Nothing heavy is resident between batches. Two jobs that want the same new sound generate it once.
+- **Clips.** A bed is generated at 38.6 s (an exact DiT rung), folded into a loop by a 2 s equal‑power crossfade of its tail into its head (`SoundGenAudio.makeLoop`, so the renderer's hard loop wrap is continuous; stored length 36.6 s) and normalized to −21 dBFS RMS. A one‑shot is 4.45 s, with trailing silence trimmed, a short fade‑out, and active RMS at −13 dBFS. The peak ceiling is −1 dBFS. The two targets are the medians of the bundled packs, so the layer volumes behave the same in both modes.
+- **Never costs the page.** A sound that cannot be made (engine error, unusable or near‑silent output, failed write) simply has no layer in this job and is tried again by the next one. A batch that produced nothing at all sends this scene to the packs (logged, and shown as a failure line on the generator card). The generator never throws at the job.
+- **Memory (`BigModelGate`).** The generator's text stage peaks at about 2 GB, the on‑device analysis model holds about 5 GB and Kitten about 1.9 GB. So generation takes a process‑wide lease before each batch: it WAITS while the analysis model is loaded (a book analysed on the phone gets its sounds, and so its pages, after extraction has released the model), and it asks a loaded Kitten to release (Kitten reloads at its next line). While the lease is held, those two models wait to load. Supertonic, Android TTS and the cloud paths take no lease.
+- **Automatic generation waits for the genre** (`util/SoundGenPolicy`): the processing pass queues no automatic scene audio until 3 chunks are processed or extraction has finished. A manual Generate never waits.
+- **Feedback.** While a job is in its sound step, its scene row says "Creating sounds n of m · <cue>", or shows the Waiting pill with the reason. `SoundGenActivity` feeds the generator card on the Preparing screen and one line of the processing notification (see [Presentation Layer](presentation-layer.md)).
+- **Model.** Four files (about 1.2 GB, plus LiteRT's `*.xnnwc` weight caches of about the same size, written on first load), installed by `SoundGenModelRepository` from Settings into `filesDir/sound_models/sa3-sm-sfx-v1/`. Settings shows the licence (Stability AI Community License + Gemma Terms).
+
+Measured on a Galaxy SM‑F971B (Snapdragon SM8850, 11 GB) on 2026‑11‑28: a scene's four new sounds (two beds, two one‑shots) took 11.4 s (text 1.5 s, DiT 6.2 s, decoder 3.4 s; a bed is about 2.5 s of DiT, a one‑shot about 0.6 s), one new one‑shot alone 1.5 s, and the app's PSS peaked at about 2.1 GB during the text stage. More numbers are in [`soundgen/README.md`](../../soundgen/README.md).
 
 ### File naming (ONE home: `util/AudioFileNames`)
 
@@ -125,6 +156,7 @@ The scene‑aware soundscape replaces the old hardcoded single bundled track (`R
 | Per‑line clip (content‑addressed) | `clip_<sha256/16B‑hex>.mp3` over `voiceMode\|voice\|lang\|text\|instructions` (engine input via `renderFor`) | `AudioFileNames.clipFileName` / `isClipFileName` |
 | Per‑scene page (derived, never stored) | `<projectId>_scene_<sceneId>.mp3` (original language) / `<projectId>_scene_<sceneId>_<lang>.mp3` (translated, Phase 6 — null/empty lang = unsuffixed) | `AudioFileNames.scenePageFileName` / `isScenePageFileName` |
 | Published file | `Music/AudiobookCanvas/<audiobookName>/…` | `MediaStorageRepository.moveFileToMusicDirectory` |
+| Generated sound (per book; not an `AudioFileNames` name) | `filesDir/ambience_gen/<projectId>/<effect key with ':' as '_'>.wav`, e.g. `gen_bed_desert_2.wav`: 16‑bit stereo 44.1 kHz, written as `.wav.tmp` and renamed before its row is inserted; deleted with the project (`SoundGenRepository.deleteProjectFiles`) | `SoundGenRepository` / `SoundGenKeys.effectKey` |
 | *(legacy, GC'd)* | `textBlock_<blockId>_Line_<index>.mp3` / `<projectID>_textBlock_<i>.mp3` | `TextBlock.lineAudioFileName` — pending Phase‑5 removal |
 
 ### Bundled ambience library
@@ -163,6 +195,8 @@ Service contract (see the class javadoc for the authoritative version):
 ## Gotchas & tech debt
 
 - **No dynamic ducking** of ambience under speech — the ambience bus is mixed at its planned gains regardless of narration content.
+- **A generated bed dips once per loop** (measured 2026‑11‑28 on six beds): the model's 38.6 s clip starts 5–19 dB down in its first second and, on five of the six, falls by 13–22 dB over its last 4–9 s. The 2 s loop crossfade makes the wrap continuous (no click, no step), but the dip stays, so under a long scene the bed nearly disappears for several seconds every 36.6 s (in a baked page the ambience floor went from about −40 to −55 dBFS). Pack beds do not do this. Open: loop only the level part of the clip, or generate differently.
+- **One clip folder for every project imported under the default audiobook name.** The clip cache lives under `<external files>/<output_audiobook_path>/`, and every project imported without changing the name gets the same path (`New Audiobook`). `gcOrphanClips` sweeps that folder against ONE project's live keys. So a scene job of one book deletes the other books' cached line clips there (identical lines in the same voice survive, because the key has no project in it; scene pages are never touched). The cost is re-synthesis, which is money with OpenAI voices.
 - **Narration resampling is linear interpolation** (`PcmSupport.convert`): fine for 24 kHz TTS speech upsampled to 44.1 kHz, but not a band‑limited resampler — revisit if a hi‑fi source ever feeds the bake.
 - **`MediaCodec` paths are device‑only**: `PcmSupport.decode` and the bake's encode loop cannot run under JVM tests (the pure parts — convert, WAV header/reader, input filter, clamp — are JVM‑tested in `PcmSupportConvertTest`/`WavStreamReaderTest`/`PageBakeInputFilterTest`).
 - The `MusicTrack` entity / `TextBlock.background_track_*` columns and the `res/raw/*.wav` cues remain from the pre‑soundscape era (schema only — no code path).
