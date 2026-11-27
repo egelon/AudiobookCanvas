@@ -977,6 +977,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             currentlyProcessing.postValue(null);
             isProcessingStarted = false;
             isErrorRetryStarted = false;
+            // Halted: the run is over until the user retries. Free the on-device analysis model like a
+            // finished run does (it reloads on a retry); sound generation waits for it to be gone.
+            CloudLlmRepository.releaseOnDeviceModel();
             stopProcessingService();
         }
     }
@@ -1214,6 +1217,13 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         stopped = true;
         gptApiRepository.stopQueuedRequests();
         backoffExecutor.shutdownNow();
+        if (isProcessingStarted)
+        {
+            // Torn down mid-run: nobody will report this run's end any more. The on-device model is
+            // freed after the step in flight returns (its result is ignored: stopped is set).
+            isProcessingStarted = false;
+            CloudLlmRepository.releaseOnDeviceModel();
+        }
         if (!deferredStopPending)
         {
             stopProcessingService();

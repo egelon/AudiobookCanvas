@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -38,6 +39,18 @@ import okhttp3.Response;
  * structured calls on ONE process-wide background thread (calls of one book are sequential and free tiers
  * rate-limit per minute), checks keys, and exchanges the OpenRouter sign-in code for the user's key.
  * Results come back through listeners on that thread. Never uses the OpenAI client or key.
+ *
+ * <p><b>How long the on-device model stays loaded</b> (about 5 GB; sound generation waits for it to be
+ * gone, see {@link BigModelGate}). It is loaded lazily by the first call that needs it and is always
+ * unloaded on this repository's thread, after the call running there has returned:</p>
+ * <ul>
+ *   <li><b>During an extraction run</b> it is kept, across chunks and across the single calls in
+ *       between. A run begins with its first {@link #extractChunk} and ends when its owner says so:
+ *       {@link #releaseOnDeviceModel} (finished, halted or abandoned) or {@link #cancelRunning}
+ *       (stopped). Both unload it. An owner that never reports the end keeps the model loaded.</li>
+ *   <li><b>Outside a run</b>, a single call ({@link #completeJson}: scene translation, language
+ *       detection) unloads it as soon as its callback has been delivered.</li>
+ * </ul>
  */
 public final class CloudLlmRepository
 {
@@ -51,6 +64,12 @@ public final class CloudLlmRepository
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     /** Bumped by {@link #cancelRunning}; a chain started under an older value stops at its next step. */
     private static volatile int cancelEpoch;
+    /**
+     * An extraction run is in progress, so the on-device model is kept loaded (see the class comment).
+     * Set by every {@link #extractChunk}; cleared by {@link #releaseOnDeviceModel} and
+     * {@link #cancelRunning}. A flag, not a count: runs are one at a time, and each chunk sets it again.
+     */
+    private static volatile boolean extractionRunActive;
     static final String OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key";
     static final String GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1";
 
@@ -145,6 +164,7 @@ public final class CloudLlmRepository
                                     ExtractionChain.Progress progress, ContentListener listener)
     {
         final Context app = ctx.getApplicationContext();
+        extractionRunActive = true;   // keep the on-device model until the run's owner reports its end
         EXECUTOR.execute(() ->
         {
             String content = null, error;
@@ -220,6 +240,7 @@ public final class CloudLlmRepository
      */
     public static void cancelRunning()
     {
+        extractionRunActive = false;
         cancelEpoch++;   // a chain between two steps stops before the next one
         LocalLlm.Factory f = LocalLlm.get();
         if (f != null)
@@ -243,28 +264,37 @@ public final class CloudLlmRepository
     }
 
     /**
-     * Extraction ended normally: free the on-device model's memory (about 5 GB), if it is loaded.
-     * Queued on this repository's thread, so it runs only after every step already running or queued
-     * there has returned, never under one. The model reloads lazily at its next use. Without this the
-     * model stayed loaded until the process died, and sound generation, which waits for it
+     * The extraction run is over without a Stop (finished, halted on an error, or abandoned by its
+     * owner): free the on-device model's memory (about 5 GB), if it is loaded. Queued on this
+     * repository's thread, so it runs only after every step already running or queued there has
+     * returned, never under one. The model reloads lazily at its next use. Without this the model
+     * stayed loaded until the process died, and sound generation, which waits for it
      * ({@link BigModelGate}), never started for a book analysed on-device.
      */
     public static void releaseOnDeviceModel()
     {
-        EXECUTOR.execute(() ->
+        extractionRunActive = false;
+        EXECUTOR.execute(CloudLlmRepository::releaseModelUnlessRunActive);
+    }
+
+    /**
+     * Unloads the on-device model if one is loaded and no extraction run needs it. This repository's
+     * thread only (the model is never unloaded from another thread, or under a running step).
+     */
+    private static void releaseModelUnlessRunActive()
+    {
+        if (extractionRunActive) { return; }   // a run began meanwhile: its chunks keep the model
+        LocalLlm.Factory f = LocalLlm.get();
+        if (f == null || !f.isLoaded()) { return; }
+        try
         {
-            LocalLlm.Factory f = LocalLlm.get();
-            if (f == null || !f.isLoaded()) { return; }
-            try
-            {
-                f.release();
-            }
-            catch (Throwable e)
-            {
-                Log.w(TAG, "release failed", e);
-            }
-            ModelActivity.idleUnlessFailed();   // never a stale "model loaded"; a failure line stays
-        });
+            f.release();
+        }
+        catch (Throwable e)
+        {
+            Log.w(TAG, "release failed", e);
+        }
+        ModelActivity.idleUnlessFailed();   // never a stale "model loaded"; a failure line stays
     }
 
     /** Tests only: returns when everything queued so far on this repository's thread has run. */
@@ -272,7 +302,10 @@ public final class CloudLlmRepository
     {
         CountDownLatch drained = new CountDownLatch(1);
         EXECUTOR.execute(drained::countDown);
-        drained.await();
+        if (!drained.await(10, TimeUnit.SECONDS))
+        {
+            throw new IllegalStateException("the repository thread is stuck");
+        }
     }
 
     /** The request is over: idle, or the error for the status line. */
@@ -288,7 +321,11 @@ public final class CloudLlmRepository
         return m != null && !m.isEmpty() ? m : e.getClass().getSimpleName();
     }
 
-    /** One structured call (language detection, translation) on the selected cloud provider. */
+    /**
+     * One structured call (language detection, translation) on the selected cloud provider. Outside an
+     * extraction run the on-device model it loaded is unloaded again right after the callback: a scene
+     * job translates BEFORE it generates sounds, and the generator waits for that model to be gone.
+     */
     public static void completeJson(Context ctx, String name, String system, String user, JsonObject schema,
                                     int maxTokens, ContentListener listener)
     {
@@ -319,6 +356,7 @@ public final class CloudLlmRepository
             }
             finish(app, error);
             deliver(listener, content, error);
+            releaseModelUnlessRunActive();
         });
     }
 

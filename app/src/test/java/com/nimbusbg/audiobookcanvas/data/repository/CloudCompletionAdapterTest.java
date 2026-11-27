@@ -31,6 +31,7 @@ import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -48,10 +49,12 @@ import okhttp3.Response;
 public class CloudCompletionAdapterTest
 {
     @After
-    public void tearDown()
+    public void tearDown() throws Exception
     {
-        LocalLlm.register(null);
         BigModelGate.resetForTest();
+        CloudLlmRepository.releaseOnDeviceModel();   // ends an extraction run a test left open
+        CloudLlmRepository.drainForTest();
+        LocalLlm.register(null);
     }
 
     private static void useFakeLocalModel(Context ctx, LlmClient client)
@@ -296,18 +299,49 @@ public class CloudCompletionAdapterTest
         }
     }
 
+    private static TrackedModel useTrackedModel(Context ctx, boolean answersAtOnce)
+    {
+        TrackedModel model = new TrackedModel();
+        if (answersAtOnce) { model.mayAnswer.countDown(); }
+        LocalLlm.register(model);
+        PreferenceManager.getDefaultSharedPreferences(ctx).edit()
+                .putString(LlmProviderPreferences.KEY_PROVIDER, LlmProviderPreferences.VALUE_LOCAL).commit();
+        return model;
+    }
+
+    /**
+     * One chunk of an extraction run on the registered model; the latch opens at its single callback.
+     * The fake's replies are no real extraction, so the chunk may well fail: what matters here is
+     * that a run is in progress and the model was loaded for it.
+     */
+    private static CountDownLatch extractAChunk(Context app)
+    {
+        CountDownLatch done = new CountDownLatch(1);
+        CloudLlmRepository.extractChunk(app, "\"Hello,\" she said.\nHe nodded.", "en_US", new ArrayList<>(), null,
+                null, new CloudLlmRepository.ContentListener()
+                {
+                    @Override
+                    public void onContent(String json)
+                    {
+                        done.countDown();
+                    }
+
+                    @Override
+                    public void onError(String message)
+                    {
+                        done.countDown();
+                    }
+                });
+        return done;
+    }
+
     @Test
     public void theOnDeviceModelIsReleasedAfterTheRunningStepNotDuringIt() throws Exception
     {
         Application app = ApplicationProvider.getApplicationContext();
-        TrackedModel model = new TrackedModel();
-        LocalLlm.register(model);
-        PreferenceManager.getDefaultSharedPreferences(app).edit()
-                .putString(LlmProviderPreferences.KEY_PROVIDER, LlmProviderPreferences.VALUE_LOCAL).commit();
-        String[] content = new String[1];
-        String[] error = new String[1];
+        TrackedModel model = useTrackedModel(app, false);
 
-        CountDownLatch done = complete(app, content, error);
+        CountDownLatch done = extractAChunk(app);
         assertTrue(model.inCall.await(10, TimeUnit.SECONDS));      // the model is answering a step
         CloudLlmRepository.releaseOnDeviceModel();
         assertFalse("unloaded under a running step", model.released.await(300, TimeUnit.MILLISECONDS));
@@ -315,7 +349,6 @@ public class CloudCompletionAdapterTest
 
         model.mayAnswer.countDown();
         assertTrue(done.await(10, TimeUnit.SECONDS));
-        assertNotNull(content[0]);
         assertTrue(model.released.await(10, TimeUnit.SECONDS));
         assertEquals("cloud-llm", model.releaseThread);
         assertFalse(model.loaded);
@@ -353,5 +386,104 @@ public class CloudCompletionAdapterTest
         CloudLlmRepository.drainForTest();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         return ModelActivity.get().getValue();
+    }
+
+    // ---- who frees the on-device model: single calls, and every end of an extraction run ----
+
+    /** Scene translation / language detection with no extraction running: nothing else would free it. */
+    @Test
+    public void aSingleCallOutsideAnExtractionRunReleasesTheModelAfterItsCallback() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        TrackedModel model = useTrackedModel(app, true);
+        final int[] releasesAtCallback = {-1};
+        final boolean[] loadedAtCallback = new boolean[1];
+
+        CloudLlmRepository.completeJson(app, "translate", "system", "user", new JsonObject(), 16,
+                new CloudLlmRepository.ContentListener()
+                {
+                    @Override
+                    public void onContent(String json)
+                    {
+                        releasesAtCallback[0] = model.releases.get();
+                        loadedAtCallback[0] = model.loaded;
+                    }
+
+                    @Override
+                    public void onError(String message)
+                    {
+                        throw new AssertionError(message);
+                    }
+                });
+
+        assertTrue("the model stayed loaded after the call", model.released.await(10, TimeUnit.SECONDS));
+        assertEquals("released before the callback was delivered", 0, releasesAtCallback[0]);
+        assertTrue(loadedAtCallback[0]);
+        assertEquals("cloud-llm", model.releaseThread);
+        assertFalse(model.loaded);
+        CloudLlmRepository.drainForTest();
+        assertEquals(1, model.releases.get());
+    }
+
+    /** The chain keeps the model across a book's chunks: a translation in between must not unload it. */
+    @Test
+    public void aSingleCallDuringAnExtractionRunKeepsTheModel() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        TrackedModel model = useTrackedModel(app, true);
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        assertTrue(extractAChunk(app).await(10, TimeUnit.SECONDS));     // the run is in progress
+        assertTrue(complete(app, content, error).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.drainForTest();
+
+        assertNotNull(content[0]);
+        assertEquals("unloaded between two chunks of a run", 0, model.releases.get());
+        assertTrue(model.loaded);
+    }
+
+    /**
+     * A run that halts (retries exhausted) ends like a finished one: the view model reports it with
+     * {@code releaseOnDeviceModel}. The model is freed, and the run is over, so a later single call
+     * frees the model it loads as well.
+     */
+    @Test
+    public void aHaltedRunReleasesTheModelAndIsOver() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        TrackedModel model = useTrackedModel(app, true);
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        assertTrue(extractAChunk(app).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.releaseOnDeviceModel();      // what the halt path calls
+        CloudLlmRepository.drainForTest();
+        assertEquals(1, model.releases.get());
+        assertFalse(model.loaded);
+
+        assertTrue(complete(app, content, error).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.drainForTest();
+        assertEquals("the run was still counted as in progress", 2, model.releases.get());
+        assertFalse(model.loaded);
+    }
+
+    @Test
+    public void aStoppedRunIsOverToo() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        TrackedModel model = useTrackedModel(app, true);
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        assertTrue(extractAChunk(app).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.cancelRunning();
+        CloudLlmRepository.drainForTest();
+        assertEquals(1, model.releases.get());
+
+        assertTrue(complete(app, content, error).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.drainForTest();
+        assertEquals("the run was still counted as in progress", 2, model.releases.get());
+        assertFalse(model.loaded);
     }
 }
