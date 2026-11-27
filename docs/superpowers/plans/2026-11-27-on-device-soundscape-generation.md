@@ -49,7 +49,7 @@ it first: this plan argues from it.
 
 **Generation parameters**
 - 8 steps, 4 threads, cfg 1.
-- Bed 38.6 s (DiT rung 416), one-shot 4.46 s (rung 48), 44.1 kHz stereo 16-bit WAV.
+- Bed 38.6 s (DiT rung 416), one-shot 4.45 s (rung 48), 44.1 kHz stereo 16-bit WAV.
 - Loudness targets, measured from the bundled packs:
   - beds: −21 dBFS RMS;
   - one-shots: −13 dBFS active-RMS (frames ≥ 10 % of max), peak ceiling −1 dBFS.
@@ -131,7 +131,7 @@ it first: this plan argues from it.
     types public.
 - [ ] **Step 2: Write `Sa3MathTest`.**
   - `schedule(8)`: length 9, `[0]==1f`, `[8]==0f`, strictly decreasing.
-  - `latents(17.8f)==192` and `ditRung(192)==192`; `latents(38.6f)==416`; `latents(4.46f)==48`.
+  - `latents(17.8f)==192` and `ditRung(192)==192`; `latents(38.6f)==416`; `latents(4.45f)==48`.
   - `ditRung(1293)` throws `IllegalArgumentException`.
   - `new Noise(42).gauss(8)[0]` is within 1e-6 of `0.414720f`, and `[2]` within 1e-6 of `1.729593f`.
     These are the PC reference values in `sa3spike/pc_reference` parity output.
@@ -168,7 +168,7 @@ it first: this plan argues from it.
   four model files exist under `getExternalFilesDir("sound_models")/sa3-sm-sfx-v1/`):
   - load sherpa-onnx's natives (construct nothing heavy, just `System.loadLibrary` as the app does);
   - then, if `KittenSupport.isDeviceSupported`, load `libkittenjni`;
-  - then `generateBatch` one 4.46 s request;
+  - then `generateBatch` one 4.45 s request;
   - assert the result is non-NaN and non-silent (rms > 1e-4).
 - [ ] **Step 2: Run it.** Push the models first:
   `adb push <models>/... /sdcard/Android/data/com.nimbusbg.audiobookcanvas/files/sound_models/sa3-sm-sfx-v1/`.
@@ -495,7 +495,7 @@ it first: this plan argues from it.
       2. The `wants` already present are `reused`.
       3. If any are missing: `BigModelGate.acquireGenerator(probe, l::onWaiting)`; re-read the rows,
          since another job may have generated meanwhile; build requests (prompt
-         `SoundGenPrompts.build`, seconds 38.6 bed or 4.46 one-shot, seed `SoundGenKeys.seed`); one
+         `SoundGenPrompts.build`, seconds 38.6 bed or 4.45 one-shot, seed `SoundGenKeys.seed`); one
          `engine.generate` call.
       4. Post-process each clip: bed `makeLoop` + `normalizeRms`; one-shot `trimTrailingSilence` +
          `normalizeActiveRms`.
