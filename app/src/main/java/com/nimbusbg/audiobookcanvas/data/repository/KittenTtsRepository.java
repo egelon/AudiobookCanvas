@@ -15,9 +15,12 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
@@ -35,7 +38,13 @@ import java.util.regex.Pattern;
  * <p>Long lines are split by {@link KittenTextChunker} (the engine has no long-text chunking),
  * each piece synthesized separately, and the pieces joined with a short silence into ONE
  * clip. The engine is loaded lazily on first use and kept until {@link #releaseEngine}
- * (model delete, or {@code SceneAudioOrchestrator} going idle after a Kitten job).</p>
+ * (model delete, or {@code SceneAudioOrchestrator} going idle after a Kitten job) or
+ * {@link #releaseEngineBlocking} (the sound generator taking the {@link BigModelGate} lease).</p>
+ *
+ * <p><b>Big-model lease:</b> the load, and only the load, is bracketed by
+ * {@link BigModelGate#beforeOtherModelLoad} / {@link BigModelGate#afterOtherModelLoad}, so it waits
+ * ON the engine thread while a sound-generation batch runs. Any old engine is closed BEFORE that
+ * wait: an engine thread blocked there never holds an engine (the gate's deadlock rule).</p>
  */
 public class KittenTtsRepository
 {
@@ -63,8 +72,14 @@ public class KittenTtsRepository
     /** The voice name becomes a file path under {@code voices/}: nothing else may pass. */
     private static final Pattern SAFE_VOICE_NAME = Pattern.compile("[A-Za-z0-9_-]+");
 
+    /** How long {@link #releaseEngineBlocking} waits for the engine thread to reach the release. */
+    private static final long RELEASE_WAIT_MS = 30_000;
+    /** How often that wait looks whether the engine is gone already. */
+    private static final long RELEASE_POLL_MS = 100;
+
     private static final ExecutorService engineExecutor = Executors.newSingleThreadExecutor();
-    private static KittenEngine engine;        // touched ONLY on engineExecutor
+    // Written and used ONLY on engineExecutor; volatile so isEngineLoaded can read it elsewhere.
+    private static volatile KittenEngine engine;
     private static File engineModelDir;        // ditto
 
     private final Context context;
@@ -175,6 +190,67 @@ public class KittenTtsRepository
         });
     }
 
+    /** An engine is in memory right now. Any thread; never blocks. */
+    static boolean isEngineLoaded()
+    {
+        return engine != null;
+    }
+
+    /**
+     * Asks the engine thread to free the engine and waits until it is gone, at most
+     * {@value #RELEASE_WAIT_MS} ms. Returns at once when nothing is loaded. The release is a task on
+     * the engine thread, so it runs after the lines already queued there: a busy engine can outlast
+     * the wait, and is then released when its queue reaches the task. An interrupt ends the wait and
+     * stays set on the thread. Never call it on the engine thread.
+     */
+    static void releaseEngineBlocking()
+    {
+        if (!isEngineLoaded())
+        {
+            return;
+        }
+        CountDownLatch released = new CountDownLatch(1);
+        releaseEngine(released::countDown);
+        if (!awaitReleased(released, KittenTtsRepository::isEngineLoaded, RELEASE_WAIT_MS, RELEASE_POLL_MS))
+        {
+            Log.w(TAG, "the engine was not released within " + RELEASE_WAIT_MS + " ms (busy or interrupted)");
+        }
+    }
+
+    /**
+     * Waits until {@code released} opens or {@code loaded} turns false, whichever is first; false
+     * after {@code timeoutMs} or on an interrupt (which stays set). {@code loaded} is asked every
+     * {@code pollMs} because the release task may never run: when the engine thread closed the
+     * engine itself and is now waiting in {@link BigModelGate#beforeOtherModelLoad} for the very
+     * caller of this method, the task sits behind that wait. The engine being gone is all the
+     * caller needs.
+     */
+    static boolean awaitReleased(CountDownLatch released, BooleanSupplier loaded, long timeoutMs, long pollMs)
+    {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        try
+        {
+            while (loaded.getAsBoolean())
+            {
+                long left = deadline - System.nanoTime();
+                if (left <= 0)
+                {
+                    return false;
+                }
+                if (released.await(Math.min(left, TimeUnit.MILLISECONDS.toNanos(pollMs)), TimeUnit.NANOSECONDS))
+                {
+                    return true;
+                }
+            }
+            return true;
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     /** Speaks one piece of a line (the engine call; a seam for tests). */
     interface PieceSynthesizer
     {
@@ -244,6 +320,19 @@ public class KittenTtsRepository
         {
             engine.close();
             engine = null;
+            engineModelDir = null;
+        }
+        // No engine is held from here until the load: this thread may now wait for a sound-generation
+        // batch without anyone having to wait for it (BigModelGate's deadlock rule).
+        try
+        {
+            BigModelGate.beforeOtherModelLoad();
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            Log.e(TAG, "interrupted while waiting to load Kitten", e);
+            return false;
         }
         try
         {
@@ -259,6 +348,10 @@ public class KittenTtsRepository
             engine = null;
             engineModelDir = null;
             return false;
+        }
+        finally
+        {
+            BigModelGate.afterOtherModelLoad();
         }
     }
 }

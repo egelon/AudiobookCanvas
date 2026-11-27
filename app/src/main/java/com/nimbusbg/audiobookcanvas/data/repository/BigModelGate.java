@@ -1,0 +1,282 @@
+package com.nimbusbg.audiobookcanvas.data.repository;
+
+import androidx.annotation.Nullable;
+
+import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
+
+/**
+ * The process-wide big-model lease. An 8 GB phone cannot hold the sound generator (about 1.9 GB at its
+ * peak) beside another big model, so sound generation never runs while the on-device analysis model
+ * (about 5 GB) or the Kitten voice engine (about 1.9 GB) is in memory, and neither of them is loaded
+ * while a generation batch runs.
+ *
+ * <p><b>Who calls what.</b></p>
+ * <ul>
+ *   <li><b>The sound generator</b>, around each batch: {@link #acquireGenerator}, then
+ *       {@link #releaseGenerator} in a {@code finally}. It WAITS for the analysis model to be released
+ *       (that model is kept across a book's chunks, so it is never unloaded for a sound) and for a model
+ *       that is mid-load. Then it takes the lease and asks a loaded Kitten to release; Kitten reloads
+ *       lazily at its next line.</li>
+ *   <li><b>The two loaders</b> ({@code CloudLlmRepository.clientFor} for the analysis model,
+ *       {@code KittenTtsRepository.ensureEngine} for Kitten), around the load itself and nothing else:
+ *       {@link #beforeOtherModelLoad}, then {@link #afterOtherModelLoad} in a {@code finally}. A load
+ *       that arrives during a batch waits for the batch to end. While no batch runs this is one
+ *       uncontended monitor entry.</li>
+ * </ul>
+ *
+ * <p><b>Locking.</b> One monitor guards the lease flag and the count of loads in progress, and it is
+ * held only to read or change them. The {@link Probe} and the {@link WaitListener} are always called
+ * OUTSIDE it: asking the analysis model whether it is loaded can block for minutes (the debug Gemma
+ * engine answers under the lock it holds for a whole generation step), and that must never stall a
+ * Kitten load that only wants to enter the gate. Because the probe runs unlocked, a load could start
+ * and finish between its answer and the lease being taken; the gate counts loads started and asks
+ * again when that count moved.</p>
+ *
+ * <p><b>Deadlock rules.</b></p>
+ * <ol>
+ *   <li><b>Never call {@link #acquireGenerator} on Kitten's engine thread or on
+ *       {@code CloudLlmRepository}'s thread.</b> It waits for work that only those threads can do (the
+ *       Kitten release is a task on Kitten's thread; the analysis model is released on the cloud
+ *       thread).</li>
+ *   <li><b>A loader blocked in {@link #beforeOtherModelLoad} must hold no big model.</b> Kitten's
+ *       loader blocks ON its engine thread, so a release queued behind it cannot run until the
+ *       generator lets go. That is harmless only because {@code ensureEngine} closes any old engine
+ *       BEFORE it enters the gate: a blocked Kitten thread has nothing loaded, the generator sees
+ *       "not loaded" and asks for no release, and {@code KittenTtsRepository.releaseEngineBlocking}
+ *       stops waiting as soon as the engine is gone, even if its own release task never ran.</li>
+ *   <li><b>{@link Probe#releaseKittenBlocking} must be bounded</b> (the production one gives up after
+ *       30 s). The lease is already held while it runs, so every other load waits behind it.</li>
+ *   <li>{@link #beforeOtherModelLoad} and {@link #afterOtherModelLoad} bracket the load only. Never
+ *       hold them across a synthesis or a model call: the generator waits for them.</li>
+ * </ol>
+ *
+ * <p><b>Known limit.</b> A Kitten that is busy (another scene's lines queued on its thread) releases
+ * only after those lines. If that takes longer than the release wait, the generator proceeds beside a
+ * loaded Kitten; the release still runs when the queue reaches it.</p>
+ */
+public final class BigModelGate
+{
+    /** What the generator needs to know about the other big models. */
+    public interface Probe
+    {
+        /** The on-device analysis model is in memory. May block while that model is busy. */
+        boolean analysisModelLoaded();
+
+        /** The Kitten voice engine is in memory. Must not block. */
+        boolean kittenLoaded();
+
+        /**
+         * Asks Kitten to free its engine and waits for it, for a bounded time. Called with the lease
+         * held. It cannot throw {@link InterruptedException}: when interrupted it returns with the
+         * thread's interrupt flag set, and {@link #acquireGenerator} then gives the lease back and throws.
+         */
+        void releaseKittenBlocking();
+    }
+
+    /** Why the generator is waiting. */
+    public enum WaitReason
+    {
+        /** The on-device analysis model is loaded; generation starts after it is released. */
+        ANALYSIS_MODEL,
+        /** Another big model is being loaded right now, or another generation batch holds the lease. */
+        OTHER_MODEL_LOADING
+    }
+
+    public interface WaitListener
+    {
+        /** Called on the acquiring thread before each wait, so again at every re-check. */
+        void onWaiting(WaitReason reason);
+    }
+
+    private static final long DEFAULT_RECHECK_MILLIS = 2000;
+
+    private static final Object LOCK = new Object();
+    /** Written under LOCK; volatile so the UI can read it without the monitor. */
+    private static volatile boolean generatorActive;
+    /** Loads between "before" and "after". Guarded by LOCK. */
+    private static int loadsInProgress;
+    /** Every load ever counted. Guarded by LOCK. Tells the generator that its probe answer is stale. */
+    private static long loadsStarted;
+    /** How often a waiting generator asks the analysis model again (its release is not signalled). */
+    private static volatile long recheckMillis = DEFAULT_RECHECK_MILLIS;
+
+    private BigModelGate() { }
+
+    /**
+     * Takes the lease for one generation batch. Blocks while the analysis model is loaded, while
+     * another model is mid-load and while another batch holds the lease, telling {@code listener} why
+     * before each wait. Then marks the generator active and asks a loaded Kitten to release.
+     *
+     * <p>Returns with the lease held: pair it with {@link #releaseGenerator} in a {@code finally}. When
+     * it throws (interrupted, or the probe failed) the lease is NOT held. Never call it on Kitten's
+     * engine thread or on {@code CloudLlmRepository}'s thread (see the class comment).</p>
+     */
+    public static void acquireGenerator(Probe probe, @Nullable WaitListener listener) throws InterruptedException
+    {
+        for (;;)
+        {
+            if (Thread.interrupted())
+            {
+                throw new InterruptedException();
+            }
+            long loadsSeen;
+            synchronized (LOCK)
+            {
+                loadsSeen = loadsStarted;
+            }
+            boolean analysisLoaded = probe.analysisModelLoaded();   // unlocked: it may block
+            WaitReason reason;
+            synchronized (LOCK)
+            {
+                if (analysisLoaded)
+                {
+                    reason = WaitReason.ANALYSIS_MODEL;
+                }
+                else if (generatorActive || loadsInProgress > 0)
+                {
+                    reason = WaitReason.OTHER_MODEL_LOADING;
+                }
+                else if (loadsStarted != loadsSeen)
+                {
+                    continue;   // a load ran while the probe answered: its "not loaded" may be stale
+                }
+                else
+                {
+                    generatorActive = true;
+                    break;
+                }
+            }
+            if (listener != null)
+            {
+                listener.onWaiting(reason);
+            }
+            synchronized (LOCK)
+            {
+                // The analysis model's release is not signalled, so that wait is a timed re-check. The
+                // other two end with a notifyAll; they are tested again here because it may have come
+                // while the listener ran.
+                if (reason == WaitReason.ANALYSIS_MODEL || generatorActive || loadsInProgress > 0)
+                {
+                    LOCK.wait(recheckMillis);
+                }
+            }
+        }
+
+        // The lease is held: from here no Kitten load can start, so a release cannot be undone.
+        boolean acquired = false;
+        try
+        {
+            if (probe.kittenLoaded())
+            {
+                probe.releaseKittenBlocking();
+            }
+            if (Thread.interrupted())
+            {
+                throw new InterruptedException();
+            }
+            acquired = true;
+        }
+        finally
+        {
+            if (!acquired)
+            {
+                releaseGenerator();
+            }
+        }
+    }
+
+    /** Gives the lease back and wakes the loads waiting for it. Safe to call when it is not held. */
+    public static void releaseGenerator()
+    {
+        synchronized (LOCK)
+        {
+            generatorActive = false;
+            LOCK.notifyAll();
+        }
+    }
+
+    /**
+     * Call right before loading the analysis model or Kitten, on the loading thread, holding no big
+     * model. Waits while a generation batch holds the lease, then counts this load as in progress.
+     * When it throws, nothing was counted: do not call {@link #afterOtherModelLoad}.
+     */
+    public static void beforeOtherModelLoad() throws InterruptedException
+    {
+        synchronized (LOCK)
+        {
+            while (generatorActive)
+            {
+                LOCK.wait();
+            }
+            loadsInProgress++;
+            loadsStarted++;
+        }
+    }
+
+    /**
+     * The load counted by {@link #beforeOtherModelLoad} is over, loaded or failed. Always call it in a
+     * {@code finally}. An unmatched call is ignored: the count never goes below zero, where it would
+     * hide a later load from the generator.
+     */
+    public static void afterOtherModelLoad()
+    {
+        synchronized (LOCK)
+        {
+            if (loadsInProgress > 0)
+            {
+                loadsInProgress--;
+            }
+            LOCK.notifyAll();
+        }
+    }
+
+    /** A generation batch holds the lease (for the UI; any thread). */
+    public static boolean isGeneratorActive()
+    {
+        return generatorActive;
+    }
+
+    /** The probe over the real engines. */
+    public static Probe defaultProbe()
+    {
+        return new Probe()
+        {
+            @Override
+            public boolean analysisModelLoaded()
+            {
+                LocalLlm.Factory f = LocalLlm.get();   // null when no build variant registered a model
+                return f != null && f.isLoaded();
+            }
+
+            @Override
+            public boolean kittenLoaded()
+            {
+                return KittenTtsRepository.isEngineLoaded();
+            }
+
+            @Override
+            public void releaseKittenBlocking()
+            {
+                KittenTtsRepository.releaseEngineBlocking();
+            }
+        };
+    }
+
+    /** Tests only: the production re-check interval is {@value #DEFAULT_RECHECK_MILLIS} ms. */
+    static void setRecheckMillisForTest(long millis)
+    {
+        recheckMillis = millis;
+    }
+
+    /** Tests only: no lease, no load in progress, the production re-check interval. */
+    static void resetForTest()
+    {
+        synchronized (LOCK)
+        {
+            generatorActive = false;
+            loadsInProgress = 0;
+            recheckMillis = DEFAULT_RECHECK_MILLIS;
+            LOCK.notifyAll();
+        }
+    }
+}

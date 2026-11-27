@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -13,6 +14,7 @@ import androidx.preference.PreferenceManager;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.nimbusbg.audiobookcanvas.data.extraction.LlmClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
@@ -29,6 +31,7 @@ import org.robolectric.annotation.Config;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import okhttp3.Call;
 import okhttp3.Response;
@@ -46,6 +49,7 @@ public class CloudCompletionAdapterTest
     public void tearDown()
     {
         LocalLlm.register(null);
+        BigModelGate.resetForTest();
     }
 
     private static void useFakeLocalModel(Context ctx, LlmClient client)
@@ -128,5 +132,120 @@ public class CloudCompletionAdapterTest
         assertEquals(1, calls[0]);
         assertNotNull(error[0]);
         assertTrue(error[0].contains("no room"));
+    }
+
+    // ---- the big-model lease around the on-device model's load (BigModelGate) ----
+
+    /** A model that is not loaded yet: counts its loads and says when the repository asked about it. */
+    private static final class CountingModel implements LocalLlm.Factory
+    {
+        final AtomicInteger opens = new AtomicInteger();
+        final CountDownLatch asked = new CountDownLatch(1);
+        final CountDownLatch opened = new CountDownLatch(1);
+
+        @Override public boolean isAvailable(Context c) { return true; }
+        @Override public String describe(Context c) { return "fake"; }
+        @Override public void release() { }
+
+        @Override
+        public boolean isLoaded()
+        {
+            asked.countDown();
+            return false;
+        }
+
+        @Override
+        public LlmClient open(Context c)
+        {
+            opens.incrementAndGet();
+            opened.countDown();
+            return (name, system, user, schema, seed, maxTokens) ->
+                    JsonParser.parseString("{\"ok\":true}").getAsJsonObject();
+        }
+    }
+
+    /** One structured call on the registered model; the latch opens at its single callback. */
+    private static CountDownLatch complete(Context app, String[] content, String[] error)
+    {
+        CountDownLatch done = new CountDownLatch(1);
+        CloudLlmRepository.completeJson(app, "probe", "system", "user", new JsonObject(), 16,
+                new CloudLlmRepository.ContentListener()
+                {
+                    @Override
+                    public void onContent(String json)
+                    {
+                        content[0] = json;
+                        done.countDown();
+                    }
+
+                    @Override
+                    public void onError(String message)
+                    {
+                        error[0] = message;
+                        done.countDown();
+                    }
+                });
+        return done;
+    }
+
+    private static CountingModel useCountingModel(Context ctx)
+    {
+        CountingModel model = new CountingModel();
+        LocalLlm.register(model);
+        PreferenceManager.getDefaultSharedPreferences(ctx).edit()
+                .putString(LlmProviderPreferences.KEY_PROVIDER, LlmProviderPreferences.VALUE_LOCAL).commit();
+        return model;
+    }
+
+    private static final BigModelGate.Probe NOTHING_LOADED = new BigModelGate.Probe()
+    {
+        @Override public boolean analysisModelLoaded() { return false; }
+        @Override public boolean kittenLoaded() { return false; }
+        @Override public void releaseKittenBlocking() { }
+    };
+
+    @Test
+    public void theOnDeviceModelIsNotLoadedWhileSoundsAreGenerated() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        CountingModel model = useCountingModel(app);
+        BigModelGate.acquireGenerator(NOTHING_LOADED, null);
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        CountDownLatch done = complete(app, content, error);
+        assertTrue(model.asked.await(10, TimeUnit.SECONDS));
+        assertFalse("loaded beside the sound generator", model.opened.await(300, TimeUnit.MILLISECONDS));
+
+        BigModelGate.releaseGenerator();
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertNull(error[0]);
+        assertNotNull(content[0]);
+        assertEquals(1, model.opens.get());
+    }
+
+    @Test
+    public void aStopWhileWaitingForTheSoundGeneratorLoadsNothing() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        CountingModel model = useCountingModel(app);
+        BigModelGate.acquireGenerator(NOTHING_LOADED, null);
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        CountDownLatch done = complete(app, content, error);
+        assertTrue(model.asked.await(10, TimeUnit.SECONDS));   // past the point where a Stop is noticed
+        CloudLlmRepository.cancelRunning();
+        BigModelGate.releaseGenerator();
+
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertEquals("cancelled", error[0]);
+        assertNull(content[0]);
+        assertEquals(0, model.opens.get());
+
+        // The gate is balanced: the next call loads normally.
+        assertTrue(complete(app, content, error).await(10, TimeUnit.SECONDS));
+        assertNotNull(content[0]);
+        assertEquals(1, model.opens.get());
     }
 }

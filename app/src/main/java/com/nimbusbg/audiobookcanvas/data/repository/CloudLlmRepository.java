@@ -19,6 +19,7 @@ import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.Provider;
 import com.nimbusbg.audiobookcanvas.util.Pkce;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -74,7 +75,9 @@ public final class CloudLlmRepository
 
     /**
      * The selected provider's client, or null when the provider is OpenAI. For the on-device model this
-     * LOADS it on first use (seconds, gigabytes): call only on this repository's thread.
+     * LOADS it on first use (seconds, gigabytes): call only on this repository's thread. That load
+     * goes through {@link BigModelGate}: it waits here while a sound-generation batch runs, and a Stop
+     * ({@link #cancelRunning}) during that wait fails with "cancelled" instead of loading.
      */
     static LlmClient clientFor(Context ctx) throws IOException
     {
@@ -85,15 +88,35 @@ public final class CloudLlmRepository
             case OPENROUTER: return new OpenRouterClient(key, OpenRouterClient.DEFAULT_MODEL);
             case GEMINI: return new GeminiClient(key, GeminiClient.DEFAULT_MODEL);
             case LOCAL:
+                final int epoch = cancelEpoch;
                 LocalLlm.Factory f = LocalLlm.get();
                 if (f == null) { throw new IOException("no on-device model in this build"); }
                 if (!f.isAvailable(ctx)) { throw new IOException("on-device model unavailable: " + f.describe(ctx)); }
                 if (f.isLoaded()) { return f.open(ctx); }
-                ModelActivity.loadingModel(f.displayName());
-                long t0 = android.os.SystemClock.elapsedRealtime();
-                LlmClient c = f.open(ctx);
-                ModelActivity.modelLoaded(f.displayName(), android.os.SystemClock.elapsedRealtime() - t0);
-                return c;
+                // The load only: never beside a sound-generation batch (it waits for the batch to end).
+                try
+                {
+                    BigModelGate.beforeOtherModelLoad();
+                }
+                catch (InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                    throw new InterruptedIOException("interrupted while waiting to load the on-device model");
+                }
+                try
+                {
+                    // Stopped while it waited: do not load gigabytes for a run nobody wants any more.
+                    if (epoch != cancelEpoch) { throw new IOException("cancelled"); }
+                    ModelActivity.loadingModel(f.displayName());
+                    long t0 = android.os.SystemClock.elapsedRealtime();
+                    LlmClient c = f.open(ctx);
+                    ModelActivity.modelLoaded(f.displayName(), android.os.SystemClock.elapsedRealtime() - t0);
+                    return c;
+                }
+                finally
+                {
+                    BigModelGate.afterOtherModelLoad();
+                }
             default: return null;
         }
     }
