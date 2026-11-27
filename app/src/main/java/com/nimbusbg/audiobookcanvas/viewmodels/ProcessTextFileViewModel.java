@@ -172,7 +172,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     private final MutableLiveData<Integer> halted = new MutableLiveData<>();
     private final MutableLiveData<Integer> currentlyProcessing = new MutableLiveData<>();
     // Null unless automatic scene audio is waiting for the book's genre to settle; then
-    // SoundGenPolicy.SETTLE_CHUNKS. Written only by autoEnqueueSceneAudio.
+    // SoundGenPolicy.SETTLE_CHUNKS. Written only by postSoundsDeferred.
     private final MutableLiveData<Integer> soundsDeferredUntilChunk = new MutableLiveData<>();
     // Scene list for the review UI (Phase 3 scene flip); lazily bound to the DAO LiveData.
     private LiveData<List<Scene>> scenes;
@@ -468,6 +468,10 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                             ? null
                             : new Gson().fromJson(st.getOpenSceneJson(), LlmSceneAnalyzer.OpenScene.class);
                 }
+                // Say from the start whether automatic audio waits for the genre: the last
+                // answer may be stale (settings changed while stopped) or missing (a new
+                // ViewModel resuming a book), and the next one comes only when a chunk ends.
+                postSoundsDeferred(false);
 
                 processChunk(blocks, startIndex);
             }
@@ -988,19 +992,26 @@ public class ProcessTextFileViewModel extends AndroidViewModel
      */
     private void autoEnqueueSceneAudio(boolean extractionFinished)
     {
+        boolean deferred = postSoundsDeferred(extractionFinished);
+        if (deferred || !GenerationPreferences.isAutoGenerateAudio(getApplication()))
+        {
+            return;
+        }
+        SceneAudioOrchestrator.getInstance(getApplication()).enqueueReadyScenes(projectId);
+    }
+
+    /**
+     * Posts {@link #getSoundsDeferredUntilChunk()} and returns it as a boolean: true only
+     * when auto-generate is ON and its audio still waits for the genre. On the write
+     * executor, like {@link #soundsWaitForGenre}.
+     */
+    private boolean postSoundsDeferred(boolean extractionFinished)
+    {
         final Application app = getApplication();
-        if (!GenerationPreferences.isAutoGenerateAudio(app))
-        {
-            soundsDeferredUntilChunk.postValue(null);
-            return;
-        }
-        if (soundsWaitForGenre(app, extractionFinished))
-        {
-            soundsDeferredUntilChunk.postValue(SoundGenPolicy.SETTLE_CHUNKS);
-            return;
-        }
-        soundsDeferredUntilChunk.postValue(null);
-        SceneAudioOrchestrator.getInstance(app).enqueueReadyScenes(projectId);
+        boolean deferred = GenerationPreferences.isAutoGenerateAudio(app)
+                && soundsWaitForGenre(app, extractionFinished);
+        soundsDeferredUntilChunk.postValue(deferred ? SoundGenPolicy.SETTLE_CHUNKS : null);
+        return deferred;
     }
 
     /**

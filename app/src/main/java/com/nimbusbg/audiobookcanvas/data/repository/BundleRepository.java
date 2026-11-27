@@ -17,8 +17,7 @@ import java.util.List;
  * {@link SoundBundle}s the user owns and, by extension, which global bundled
  * {@link AmbienceAsset}s are available to the soundscape resolver.
  *
- * <p>Follows the repository convention (cf. {@link ProcessingStateRepository} /
- * {@code SceneRepository}): DAOs are obtained from
+ * <p>Follows the repository convention (cf. {@code SceneRepository}): DAOs are obtained from
  * {@link AudiobookProjectDatabase#getInstance(android.content.Context)} and the write runs
  * on {@link AudiobookProjectDatabase#databaseWriteExecutor}. The reads here are synchronous
  * because the only callers (e.g. {@link SoundscapeResolutionRepository}) are already on a
