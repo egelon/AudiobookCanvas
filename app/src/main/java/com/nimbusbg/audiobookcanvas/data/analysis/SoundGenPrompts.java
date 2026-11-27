@@ -2,9 +2,12 @@ package com.nimbusbg.audiobookcanvas.data.analysis;
 
 import androidx.annotation.Nullable;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Text prompts for the on-device sound generator: one English phrase per {@link SemanticVocabulary}
@@ -15,6 +18,7 @@ import java.util.Map;
  * and says what you hear rather than what the scene means. It carries no loudness word and no role
  * word ("soft", "loud", "ambience", "single"…): {@link #build} adds those. It never says "music" —
  * the bed template asks for "no music", and the mood keys are ambient drones or textures instead.
+ * A key whose sound is human voices belongs in {@link #VOCAL_BEDS}.
  * No brand, franchise or product names.</p>
  *
  * <p><b>Changing a phrase or a template changes what gets generated</b>, so bump the {@code pN}
@@ -30,6 +34,19 @@ public final class SoundGenPrompts {
     /** Loudness word per tier (index {@code tier - 1}). A one-shot's top tier is "loud". */
     private static final String[] BED_LEVEL = {"soft", "moderate", "intense"};
     private static final String[] ONESHOT_LEVEL = {"soft", "moderate", "loud"};
+
+    /**
+     * Keys whose sound is made of human voices. What a bed must keep out is foreground speech and
+     * music under the narration, not people: a crowd or a market IS voices, so for these keys the
+     * bed template asks for "no clear speech" where every other bed asks for "no voices".
+     * One-shot prompts do not use this set.
+     */
+    static final Set<String> VOCAL_BEDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            // People & settlement: places heard as a mass of people
+            "crowd_murmur", "festive_crowd", "market", "battle_distant", "whispers",
+            "children_play", "temple", "harbor", "encampment", "plaza",
+            // People events and combat that are a voice themselves
+            "cheer", "scream", "laughter", "sobbing", "commotion", "battle_cry")));
 
     /** Semantic key → phrase. Exactly the {@link SemanticVocabulary} keys; unmodifiable. */
     static final Map<String, String> PHRASES;
@@ -241,7 +258,9 @@ public final class SoundGenPrompts {
      * Builds the generator prompt for one cue.
      *
      * <ul>
-     *   <li>Bed: {@code "<soft|moderate|intense> <phrase>, continuous ambience, no music, no voices"}</li>
+     *   <li>Bed: {@code "<soft|moderate|intense> <phrase>, continuous ambience, no music, no voices"};
+     *       for a {@link #VOCAL_BEDS} key the ending is {@code "no clear speech"} instead of
+     *       {@code "no voices"}</li>
      *   <li>One-shot: {@code "single short <soft|moderate|loud> <phrase> sound effect, isolated"}</li>
      * </ul>
      * A non-blank {@code genre} is appended as {@code ", <genre>"}.
@@ -256,7 +275,8 @@ public final class SoundGenPrompts {
         int level = Math.max(1, Math.min(3, tier)) - 1;
         String prompt;
         if (SoundGenKeys.ROLE_BED.equals(role)) {
-            prompt = BED_LEVEL[level] + " " + phrase + ", continuous ambience, no music, no voices";
+            prompt = BED_LEVEL[level] + " " + phrase + ", continuous ambience, no music, "
+                    + (VOCAL_BEDS.contains(semanticKey) ? "no clear speech" : "no voices");
         } else if (SoundGenKeys.ROLE_ONESHOT.equals(role)) {
             prompt = "single short " + ONESHOT_LEVEL[level] + " " + phrase + " sound effect, isolated";
         } else {

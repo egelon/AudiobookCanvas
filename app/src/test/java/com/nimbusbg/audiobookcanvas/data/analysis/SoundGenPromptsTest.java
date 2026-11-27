@@ -96,7 +96,8 @@ public class SoundGenPromptsTest {
         // produce prompts like "soft heavy rain" or "… ambience, continuous ambience".
         Set<String> templateWords = new HashSet<>(Arrays.asList(
                 "soft", "moderate", "intense", "loud", "quiet", "gentle", "faint", "heavy", "light",
-                "single", "short", "isolated", "continuous", "ambience", "effect", "loop", "voices"));
+                "single", "short", "isolated", "continuous", "ambience", "effect", "loop", "voices",
+                "speech"));
         for (String key : SemanticVocabulary.KEYS) {
             for (String word : SoundGenPrompts.phrase(key).split("[ ,]+")) {
                 assertFalse(key + " phrase uses template word '" + word + "'",
@@ -115,6 +116,50 @@ public class SoundGenPromptsTest {
         assertTrue(p, p.endsWith(", science fiction"));
         assertEquals("intense open desert wind over dunes, blowing sand hiss, continuous ambience, "
                 + "no music, no voices, science fiction", p);
+    }
+
+    @Test
+    public void vocalBedSaysNoClearSpeech() {
+        // A crowd bed IS voices: asking for "no voices" would fight the phrase.
+        String p = SoundGenPrompts.build("bed", "crowd_murmur", 2, null);
+        assertTrue(p, p.contains("no clear speech"));
+        assertFalse(p, p.contains("no voices"));
+        assertEquals("moderate crowd murmur, indistinct chatter, continuous ambience, no music, "
+                + "no clear speech", p);
+        assertEquals("soft people whispering, continuous ambience, no music, no clear speech, fantasy",
+                SoundGenPrompts.build("bed", "whispers", 1, "fantasy"));
+    }
+
+    @Test
+    public void nonVocalBedStillSaysNoVoices() {
+        String p = SoundGenPrompts.build("bed", "desert", 2, null);
+        assertTrue(p, p.endsWith(", continuous ambience, no music, no voices"));
+        assertFalse(p, p.contains("no clear speech"));
+    }
+
+    @Test
+    public void everyVocalBedKeyIsInTheVocabulary() {
+        for (String key : SoundGenPrompts.VOCAL_BEDS) {
+            assertTrue(key + " is not a vocabulary key", SemanticVocabulary.contains(key));
+        }
+    }
+
+    @Test
+    public void vocalBedsAreThePinnedSet() {
+        // Adding or removing a key changes that key's bed prompt: do it on purpose.
+        assertEquals(new HashSet<>(Arrays.asList(
+                "crowd_murmur", "festive_crowd", "market", "battle_distant", "whispers",
+                "children_play", "temple", "harbor", "encampment", "plaza",
+                "cheer", "scream", "laughter", "sobbing", "commotion", "battle_cry")),
+                SoundGenPrompts.VOCAL_BEDS);
+    }
+
+    @Test
+    public void vocalOneShotIsUnchanged() {
+        assertEquals("single short moderate crowd cheer sound effect, isolated",
+                SoundGenPrompts.build("oneshot", "cheer", 2, null));
+        assertEquals("single short loud crowd murmur, indistinct chatter sound effect, isolated",
+                SoundGenPrompts.build("oneshot", "crowd_murmur", 3, null));
     }
 
     @Test
@@ -168,7 +213,10 @@ public class SoundGenPromptsTest {
         for (String key : SemanticVocabulary.KEYS) {
             for (int tier = 1; tier <= 3; tier++) {
                 String bed = SoundGenPrompts.build("bed", key, tier, null);
-                assertTrue(bed, bed.endsWith(", continuous ambience, no music, no voices"));
+                String ending = SoundGenPrompts.VOCAL_BEDS.contains(key)
+                        ? ", continuous ambience, no music, no clear speech"
+                        : ", continuous ambience, no music, no voices";
+                assertTrue(bed, bed.endsWith(ending));
                 // "music" appears only in the template's "no music".
                 assertEquals(bed, bed.indexOf("music"), bed.lastIndexOf("music"));
                 String shot = SoundGenPrompts.build("oneshot", key, tier, null);
