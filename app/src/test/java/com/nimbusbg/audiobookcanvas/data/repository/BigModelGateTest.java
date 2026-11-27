@@ -321,7 +321,7 @@ public class BigModelGateTest
             public boolean analysisModelLoaded()
             {
                 analysisProbes.incrementAndGet();
-                if (load.done.getCount() > 0)
+                if (load.mayFinish.getCount() > 0)   // not "done": that opens only after the gate was told
                 {
                     // Asked while the load is in flight: it finishes right after this answer is made.
                     askedDuringTheLoad.set(true);
