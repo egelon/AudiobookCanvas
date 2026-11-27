@@ -693,7 +693,7 @@ public class SoundGenRepositoryTest
             public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
             {
                 heard.add(done + "/" + total + " " + current + " " + stage + " " + step + "/" + steps);
-                SoundGenActivity.generating(12, "'" + current.semanticKey + "'", done, total, step, steps, 0);
+                SoundGenActivity.generating(12, "'" + current.semanticKey + "'", stage, done, total, step, steps, 0);
                 phases.add(SoundGenActivity.current().phase);
             }
         };

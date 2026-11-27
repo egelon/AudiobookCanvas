@@ -4,6 +4,8 @@ import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.nimbusbg.soundgen.Sa3Engine;
+
 /**
  * What the on-device sound generator is doing right now, for the generator card and the processing
  * notification: waiting for the big-model lease (and why), loading, or which sound of which scene it
@@ -35,7 +37,14 @@ public final class SoundGenActivity
         /** GENERATING: the sound being made, e.g. "'desert' bed (intense)". Null otherwise. */
         @Nullable
         public final String cueLabel;
-        /** New sounds of this batch already through the current stage, and how many it makes in all. */
+        /**
+         * GENERATING: what the engine is doing to that sound. The batch runs stage by stage, and
+         * {@link #done} counts from 0 again in each, so read {@code done} and {@code step} against
+         * this, never against {@code steps == 0}. Null in every other phase.
+         */
+        @Nullable
+        public final Sa3Engine.Stage stage;
+        /** New sounds of this batch already through {@link #stage}, and how many it makes in all. */
         public final int done;
         public final int total;
         /** The diffusion step now running, of {@code steps}; both 0 in a stage that has no steps. */
@@ -48,12 +57,14 @@ public final class SoundGenActivity
         public final String detail;
 
         State(Phase phase, @Nullable BigModelGate.WaitReason waitReason, int sceneId, @Nullable String cueLabel,
-              int done, int total, int step, int steps, double secondsPerSound, @Nullable String detail)
+              @Nullable Sa3Engine.Stage stage, int done, int total, int step, int steps, double secondsPerSound,
+              @Nullable String detail)
         {
             this.phase = phase;
             this.waitReason = waitReason;
             this.sceneId = sceneId;
             this.cueLabel = cueLabel;
+            this.stage = stage;
             this.done = done;
             this.total = total;
             this.step = step;
@@ -63,7 +74,7 @@ public final class SoundGenActivity
         }
     }
 
-    private static final State IDLE = new State(Phase.IDLE, null, 0, null, 0, 0, 0, 0, 0, null);
+    private static final State IDLE = new State(Phase.IDLE, null, 0, null, null, 0, 0, 0, 0, 0, null);
     private static final MutableLiveData<State> LIVE = new MutableLiveData<>(IDLE);
     /** The last state posted: {@code postValue} reaches the LiveData only on the main thread's next turn. */
     private static volatile State current = IDLE;
@@ -90,26 +101,27 @@ public final class SoundGenActivity
     /** The batch for {@code sceneId} waits for the big-model lease. Posted again at every re-check. */
     public static void waiting(int sceneId, BigModelGate.WaitReason reason)
     {
-        post(new State(Phase.WAITING, reason, sceneId, null, 0, 0, 0, 0, 0, null));
+        post(new State(Phase.WAITING, reason, sceneId, null, null, 0, 0, 0, 0, 0, null));
     }
 
     /** The batch holds the lease and a model is being loaded; no sound is being diffused yet. */
     public static void loading(int sceneId, int total)
     {
-        post(new State(Phase.LOADING, null, sceneId, null, 0, total, 0, 0, 0, null));
+        post(new State(Phase.LOADING, null, sceneId, null, null, 0, total, 0, 0, 0, null));
     }
 
     /**
      * A sound is being made.
      *
+     * @param stage what the engine is doing to it; {@code done} is the count within this stage
      * @param step  the 1-based diffusion step now running, of {@code steps}; pass 0 and 0 for the
      *              stages that have no steps (never divide by {@code steps})
      */
-    public static void generating(int sceneId, String cueLabel, int done, int total, int step, int steps,
-                                  double secondsPerSound)
+    public static void generating(int sceneId, String cueLabel, Sa3Engine.Stage stage, int done, int total,
+                                  int step, int steps, double secondsPerSound)
     {
-        post(new State(Phase.GENERATING, null, sceneId, cueLabel, done, total, step, steps, secondsPerSound,
-                null));
+        post(new State(Phase.GENERATING, null, sceneId, cueLabel, stage, done, total, step, steps,
+                secondsPerSound, null));
     }
 
     /**
@@ -118,7 +130,7 @@ public final class SoundGenActivity
      */
     public static void failed(int sceneId, @Nullable String detail)
     {
-        post(new State(Phase.FAILED, null, sceneId, null, 0, 0, 0, 0, 0, detail));
+        post(new State(Phase.FAILED, null, sceneId, null, null, 0, 0, 0, 0, 0, detail));
     }
 
     public static void idle()

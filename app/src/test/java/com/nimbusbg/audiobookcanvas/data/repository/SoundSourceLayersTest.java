@@ -31,10 +31,12 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -42,7 +44,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * {@link SceneSoundSource} over an in-memory Room database: which assets a scene's layers point at
@@ -65,10 +70,11 @@ public class SoundSourceLayersTest
     private Scene scene;
     private FakeEngine engine;
     private FakeProbe probe;
+    private SoundGenRepository generator;
     private SceneSoundSource source;
     private final List<Shown> shown = Collections.synchronizedList(new ArrayList<>());
     private final SceneSoundSource.Progress progress =
-            (within, caption, waiting) -> shown.add(new Shown(within, caption, waiting));
+            (within, caption, waiting) -> shown.add(new Shown(within, caption, waiting, SoundGenActivity.current()));
 
     @Before
     public void setUp()
@@ -85,7 +91,7 @@ public class SoundSourceLayersTest
         scene = newScene(CUES);
         engine = new FakeEngine();
         probe = new FakeProbe();
-        SoundGenRepository generator = new SoundGenRepository(context, db, engine, probe);
+        generator = new SoundGenRepository(context, db, engine, probe);
         source = new SceneSoundSource(context, db, () -> generator);
     }
 
@@ -374,9 +380,129 @@ public class SoundSourceLayersTest
                 seen = true;
                 assertTrue(s.waiting);
                 assertEquals(0.0, s.within, 0);
+                assertEquals("the generator card says the same", SoundGenActivity.Phase.WAITING, s.card.phase);
+                assertEquals(BigModelGate.WaitReason.ANALYSIS_MODEL, s.card.waitReason);
+                assertEquals(scene.getId(), s.card.sceneId);
+                assertNull(s.card.stage);
+                assertNull(s.card.cueLabel);
             }
         }
         assertTrue("the wait for the analysis model was shown", seen);
+    }
+
+    // ---- the generator card (SoundGenActivity) -------------------------------------------------
+
+    /**
+     * What the card is given at every engine callback of a two-sound batch: loading while the prompts
+     * are read, then each sound's eight diffusion steps, then decoding, where the engine counts from 0
+     * again and only the stage tells the card so. The fake engine moves the clock half a second per
+     * step, so a sound's diffusion takes four seconds.
+     */
+    @Test
+    public void theGeneratorStatusFollowsTheBatchStageByStage()
+    {
+        engine.stepMillis = 500;
+        String[] labels = {"'desert' bed (intense)", "'footsteps' one-shot (moderate)"};
+
+        source.prepare(projectId, scene, true, progress);
+
+        List<SoundGenActivity.State> cards = engine.cards;
+        assertEquals(2 + 2 * FakeEngine.STEPS + 2, cards.size());
+        int at = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            SoundGenActivity.State card = cards.get(at++);
+            assertEquals(SoundGenActivity.Phase.LOADING, card.phase);
+            assertEquals(scene.getId(), card.sceneId);
+            assertEquals(2, card.total);
+            assertNull("a stage only while generating", card.stage);
+            assertNull(card.cueLabel);
+            assertNull(card.waitReason);
+            assertEquals(0.0, card.secondsPerSound, 0);
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            for (int step = 1; step <= FakeEngine.STEPS; step++)
+            {
+                SoundGenActivity.State card = cards.get(at++);
+                String where = "sound " + i + " step " + step;
+                assertEquals(where, SoundGenActivity.Phase.GENERATING, card.phase);
+                assertEquals(where, Sa3Engine.Stage.DIFFUSION, card.stage);
+                assertEquals(where, scene.getId(), card.sceneId);
+                assertEquals(where, labels[i], card.cueLabel);
+                assertEquals(where, i, card.done);
+                assertEquals(where, 2, card.total);
+                assertEquals(where, step, card.step);
+                assertEquals(where, FakeEngine.STEPS, card.steps);
+                assertNull(where, card.waitReason);
+                assertNull(where, card.detail);
+                // Nothing is known until the first sound is through; then it is that sound's time.
+                assertEquals(where, i == 0 ? 0.0 : 4.0, card.secondsPerSound, 1e-9);
+            }
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            SoundGenActivity.State card = cards.get(at++);
+            String where = "decoding sound " + i;
+            assertEquals(where, SoundGenActivity.Phase.GENERATING, card.phase);
+            assertEquals(where, Sa3Engine.Stage.DECODE, card.stage);
+            assertEquals(where, labels[i], card.cueLabel);
+            assertEquals(where, i, card.done);
+            assertEquals(where, 2, card.total);
+            assertEquals("no steps in this stage", 0, card.step);
+            assertEquals(0, card.steps);
+            assertEquals("both sounds took four seconds; decoding adds nothing", 4.0, card.secondsPerSound, 1e-9);
+        }
+        assertEquals("the batch is over", SoundGenActivity.Phase.IDLE, SoundGenActivity.current().phase);
+    }
+
+    /** With a clock that does not move the measure is still a number: no NaN from a division. */
+    @Test
+    public void secondsPerSoundIsAlwaysAFiniteNonNegativeNumber()
+    {
+        source.prepare(projectId, scene, true, progress);
+
+        assertFalse(engine.cards.isEmpty());
+        for (SoundGenActivity.State card : engine.cards)
+        {
+            assertFalse(Double.isNaN(card.secondsPerSound) || Double.isInfinite(card.secondsPerSound));
+            assertTrue(card.secondsPerSound >= 0);
+        }
+    }
+
+    /**
+     * A job that was interrupted has left: its batch runs on (the real engine is native code), but
+     * what it reports is no longer this job's to show, on the card or on the scene's row.
+     */
+    @Test
+    public void anInterruptedJobsBatchNoLongerPostsItsStatus() throws Exception
+    {
+        engine.hold = new CountDownLatch(1);
+        AtomicReference<SceneSoundSource.Plan> plan = new AtomicReference<>();
+        Thread job = new Thread(() -> plan.set(source.prepare(projectId, scene, true, progress)));
+        job.start();
+        assertTrue("the batch is inside the engine", engine.entered.await(10, TimeUnit.SECONDS));
+
+        job.interrupt();
+        job.join(10_000);
+
+        assertFalse(job.isAlive());
+        assertNotNull(plan.get());
+        assertFalse("nothing was generated for the job: packs", plan.get().useGeneration);
+        assertEquals(SoundGenActivity.Phase.FAILED, SoundGenActivity.current().phase);
+        int shownWhenTheJobLeft = shown.size();
+
+        engine.hold.countDown();   // the engine works on and reports every stage
+        // Queued behind that batch on the one engine thread: back when the batch is over.
+        generator.ensureGeneratedSync(projectId, Collections.<Want>emptyList(), null, null);
+
+        assertEquals(2 + 2 * FakeEngine.STEPS + 2, engine.cards.size());
+        for (SoundGenActivity.State card : engine.cards)
+        {
+            assertEquals("a late callback posted nothing", SoundGenActivity.Phase.FAILED, card.phase);
+            assertEquals(scene.getId(), card.sceneId);
+        }
+        assertEquals("nor did the scene's row hear of it", shownWhenTheJobLeft, shown.size());
     }
 
     // ---- pure helpers --------------------------------------------------------------------------
@@ -540,12 +666,15 @@ public class SoundSourceLayersTest
         final double within;
         final String caption;
         final boolean waiting;
+        /** The generator card at that moment. */
+        final SoundGenActivity.State card;
 
-        Shown(double within, String caption, boolean waiting)
+        Shown(double within, String caption, boolean waiting, SoundGenActivity.State card)
         {
             this.within = within;
             this.caption = caption;
             this.waiting = waiting;
+            this.card = card;
         }
     }
 
@@ -577,12 +706,19 @@ public class SoundSourceLayersTest
     private static final class FakeEngine implements SoundGenRepository.ClipEngine
     {
         private static final int SR = 44100;
-        private static final int STEPS = 2;
+        static final int STEPS = 8;
 
         final AtomicInteger calls = new AtomicInteger();
         volatile Exception failure;
         /** One-shots come back silent, which the repository counts as failed. */
         volatile boolean silentOneShots;
+        /** The generator card right after each progress callback, in order. */
+        final List<SoundGenActivity.State> cards = Collections.synchronizedList(new ArrayList<>());
+        /** How far each diffusion step moves the (Robolectric, otherwise standing) clock. */
+        volatile long stepMillis;
+        /** Set: the batch waits here before it reports anything, and, like native code, ignores an interrupt. */
+        volatile CountDownLatch hold;
+        final CountDownLatch entered = new CountDownLatch(1);
 
         @Override
         public List<float[][]> generate(List<Sa3Engine.Request> reqs, Sa3Engine.Progress p) throws Exception
@@ -592,22 +728,42 @@ public class SoundSourceLayersTest
             {
                 throw failure;
             }
+            entered.countDown();
+            CountDownLatch held = hold;
+            while (held != null && held.getCount() > 0)
+            {
+                try
+                {
+                    held.await();
+                }
+                catch (InterruptedException ignored)
+                {
+                    // the caller left; the engine does not notice
+                }
+            }
             int n = reqs.size();
             for (int i = 0; i < n; i++)
             {
                 p.onStage(Sa3Engine.Stage.TEXT, i, n, 0, 0);
+                cards.add(SoundGenActivity.current());
             }
             for (int i = 0; i < n; i++)
             {
                 for (int step = 1; step <= STEPS; step++)
                 {
                     p.onStage(Sa3Engine.Stage.DIFFUSION, i, n, step, STEPS);
+                    cards.add(SoundGenActivity.current());
+                    if (stepMillis > 0)
+                    {
+                        ShadowSystemClock.advanceBy(Duration.ofMillis(stepMillis));   // the step's work
+                    }
                 }
             }
             List<float[][]> clips = new ArrayList<>();
             for (int i = 0; i < n; i++)
             {
                 p.onStage(Sa3Engine.Stage.DECODE, i, n, 0, 0);
+                cards.add(SoundGenActivity.current());
                 boolean oneShot = reqs.get(i).seconds < 10;
                 clips.add(noise(reqs.get(i), oneShot && silentOneShots ? 0f : 0.1f));
             }

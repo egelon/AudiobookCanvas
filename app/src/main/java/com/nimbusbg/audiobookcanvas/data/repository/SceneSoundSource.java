@@ -379,7 +379,8 @@ final class SceneSoundSource
             }
             else
             {
-                SoundGenActivity.generating(sceneId, cueLabel(current), done, total, step, steps, secondsPerSound);
+                SoundGenActivity.generating(sceneId, cueLabel(current), stage, done, total, step, steps,
+                        secondsPerSound);
             }
             progress.onSounds(soundsProgress(stage, done, total, step, steps),
                     context.getString(R.string.scene_caption_sounds, soundNumber(stage, done, total), total,
