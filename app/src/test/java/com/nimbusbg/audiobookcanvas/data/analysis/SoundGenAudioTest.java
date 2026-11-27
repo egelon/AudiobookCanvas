@@ -17,6 +17,8 @@ public class SoundGenAudioTest {
 
     private static final int SR = 44100;
     private static final int MS100 = SR / 10;
+    /** The trim measures silence in 50 ms blocks; its cut lands on a block edge. */
+    private static final int BLOCK = 2205;
 
     // ---- signal helpers ----------------------------------------------------
 
@@ -208,7 +210,7 @@ public class SoundGenAudioTest {
         float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, fade);
 
         assertEquals(2, out.length);
-        assertEquals(SR + fade, out[0].length, 64);
+        assertEquals(SR + fade, out[0].length, BLOCK);
         assertEquals(out[0].length, out[1].length);
         // Everything before the fade is the source untouched; the clip ends at exactly zero.
         for (int i = 0; i < out[0].length - fade; i++) {
@@ -243,7 +245,77 @@ public class SoundGenAudioTest {
 
         float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, fade);
 
-        assertEquals(SR + fade, out[0].length, 64);
+        assertEquals(SR + fade, out[0].length, BLOCK);
+    }
+
+    /** 1 s tone (peak 0.5), then 3 s of stereo Gaussian noise at {@code floorDb} RMS re that peak. */
+    private static float[][] toneThenNoiseFloor(double floorDb, long seed) {
+        float[][] clip = toneThenSilence(SR, 4 * SR, 0.5);
+        float[][] floor = noise(4 * SR, 0.5 * Math.pow(10, floorDb / 20.0), seed);
+        for (int c = 0; c < 2; c++) {
+            System.arraycopy(floor[c], SR, clip[c], SR, 3 * SR);
+        }
+        return clip;
+    }
+
+    @Test
+    public void trimCutsASteadyNoiseFloorJustUnderTheThreshold() {
+        // The floor's RMS is 6 dB under the -50 dB gate, but single samples of Gaussian noise
+        // spike ~14 dB over their RMS, i.e. well over the gate. Silence is a matter of level over
+        // time, not of one sample: the floor must still be cut.
+        float[][] clip = toneThenNoiseFloor(-56, 21L);
+        double gate = 0.5 * Math.pow(10, SoundGenAudio.SILENCE_DB / 20.0);
+        double floorPeak = 0;
+        for (int i = SR; i < 4 * SR; i++) {
+            floorPeak = Math.max(floorPeak, Math.max(Math.abs(clip[0][i]), Math.abs(clip[1][i])));
+        }
+        assertTrue("fixture: floor samples should cross the gate, peak " + floorPeak, floorPeak > gate);
+        int fade = SoundGenAudio.ONESHOT_FADE_FRAMES;
+
+        float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, fade);
+
+        assertEquals(SR + fade, out[0].length, BLOCK);
+        assertEquals(0f, out[0][out[0].length - 1], 0f);
+    }
+
+    @Test
+    public void trimKeepsATailJustOverTheThreshold() {
+        // The other side of the gate: a tail whose RMS is 6 dB over it is sound, not silence.
+        float[][] clip = toneThenNoiseFloor(-44, 22L);
+
+        float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB,
+                SoundGenAudio.ONESHOT_FADE_FRAMES);
+
+        assertEquals(4 * SR, out[0].length);
+    }
+
+    @Test
+    public void trimCutLandsOnTheEndOfTheLastSoundingBlock() {
+        // The tone stops 1335 frames into block 13: that block still sounds, so the cut is its end.
+        int tone = 30000;
+        float[][] clip = toneThenSilence(tone, 4 * SR, 0.5);
+        int fade = SoundGenAudio.ONESHOT_FADE_FRAMES;
+
+        float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, fade);
+
+        assertEquals(14 * BLOCK + fade, out[0].length);
+        assertEquals(tone + fade, out[0].length, BLOCK);
+        for (int i = 0; i < tone; i++) {
+            assertEquals(clip[0][i], out[0][i], 0f);
+        }
+    }
+
+    @Test
+    public void trimKeepsALoneClickWhateverTheThreshold() {
+        // One click in 50 ms has a block RMS 36 dB under its own peak. A gate stricter than that
+        // must still keep the loudest block: a clip that is not silent never comes back empty.
+        float[][] clip = zeros(SR);
+        clip[0][5000] = 0.5f; // block 2
+
+        float[][] out = SoundGenAudio.trimTrailingSilence(clip, -6f, 0);
+
+        assertEquals(3 * BLOCK, out[0].length);
+        assertEquals(0.5f, out[0][5000], 0f);
     }
 
     @Test
@@ -260,21 +332,37 @@ public class SoundGenAudioTest {
 
         float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, fade);
 
-        assertEquals(SR + fade, out[0].length, 64);
+        assertEquals(SR + fade, out[0].length, BLOCK);
     }
 
     @Test
-    public void trimWithoutFadeKeepsExactlyTheSound() {
-        float[][] clip = zeros(100);
-        clip[0][9] = 0.5f;
-        clip[1][19] = -0.5f; // the later channel decides
+    public void trimWithoutFadeEndsOnTheLastSoundingBlockOfAnyChannel() {
+        float[][] clip = zeros(SR);
+        clip[0][100] = 0.5f;          // left sounds in block 0
+        clip[1][BLOCK + 19] = -0.5f;  // right sounds in block 1: the later channel decides
 
         float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, 0);
 
-        assertEquals(20, out[0].length);
-        assertEquals(20, out[1].length);
-        assertEquals(0.5f, out[0][9], 0f);
-        assertEquals(-0.5f, out[1][19], 0f);
+        assertEquals(2 * BLOCK, out[0].length);
+        assertEquals(2 * BLOCK, out[1].length);
+        assertEquals(0.5f, out[0][100], 0f);
+        assertEquals(-0.5f, out[1][BLOCK + 19], 0f);
+    }
+
+    @Test
+    public void trimMeasuresAShortLastBlockOnItsOwn() {
+        // 1.5 blocks, sound only in the half block at the end: nothing to cut.
+        int n = BLOCK + BLOCK / 2;
+        float[][] clip = zeros(n);
+        clip[0][n - 10] = 0.5f;
+
+        float[][] out = SoundGenAudio.trimTrailingSilence(clip, SoundGenAudio.SILENCE_DB, 0);
+
+        assertEquals(n, out[0].length);
+        // A clip shorter than one block is one block.
+        float[][] tiny = zeros(100);
+        tiny[1][3] = 0.5f;
+        assertEquals(100, SoundGenAudio.trimTrailingSilence(tiny, SoundGenAudio.SILENCE_DB, 0)[0].length);
     }
 
     @Test

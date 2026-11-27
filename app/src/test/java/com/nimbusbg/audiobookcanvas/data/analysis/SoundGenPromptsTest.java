@@ -148,10 +148,19 @@ public class SoundGenPromptsTest {
     public void vocalBedsAreThePinnedSet() {
         // Adding or removing a key changes that key's bed prompt: do it on purpose.
         assertEquals(new HashSet<>(Arrays.asList(
-                "crowd_murmur", "festive_crowd", "market", "battle_distant", "whispers",
-                "children_play", "temple", "harbor", "encampment", "plaza",
+                "crowd_murmur", "festive_crowd", "market", "whispers", "children_play",
+                "encampment", "plaza",
                 "cheer", "scream", "laughter", "sobbing", "commotion", "battle_cry")),
                 SoundGenPrompts.VOCAL_BEDS);
+    }
+
+    @Test
+    public void placesWhosePhraseNamesNoVoicesKeepNoVoices() {
+        // Their phrases are steel, water and stone reverberation: nothing for "no voices" to fight.
+        for (String key : Arrays.asList("battle_distant", "temple", "harbor")) {
+            String p = SoundGenPrompts.build("bed", key, 2, null);
+            assertTrue(p, p.endsWith(", continuous ambience, no music, no voices"));
+        }
     }
 
     @Test

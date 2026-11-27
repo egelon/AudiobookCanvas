@@ -18,7 +18,7 @@ import java.util.Set;
  * and says what you hear rather than what the scene means. It carries no loudness word and no role
  * word ("soft", "loud", "ambience", "single"…): {@link #build} adds those. It never says "music" —
  * the bed template asks for "no music", and the mood keys are ambient drones or textures instead.
- * A key whose sound is human voices belongs in {@link #VOCAL_BEDS}.
+ * A key whose phrase asks for human voices belongs in {@link #VOCAL_BEDS}.
  * No brand, franchise or product names.</p>
  *
  * <p><b>Changing a phrase or a template changes what gets generated</b>, so bump the {@code pN}
@@ -36,15 +36,19 @@ public final class SoundGenPrompts {
     private static final String[] ONESHOT_LEVEL = {"soft", "moderate", "loud"};
 
     /**
-     * Keys whose sound is made of human voices. What a bed must keep out is foreground speech and
+     * Keys whose PHRASE asks for human voices. What a bed must keep out is foreground speech and
      * music under the narration, not people: a crowd or a market IS voices, so for these keys the
      * bed template asks for "no clear speech" where every other bed asks for "no voices".
      * One-shot prompts do not use this set.
+     *
+     * <p>Membership follows the phrase, not the place. A setting whose phrase names no people
+     * (harbor: lapping water; temple: stone reverberation; battle_distant: clashing steel) is NOT
+     * here and keeps "no voices". If a phrase gains or loses its people, move the key too.</p>
      */
     static final Set<String> VOCAL_BEDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-            // People & settlement: places heard as a mass of people
-            "crowd_murmur", "festive_crowd", "market", "battle_distant", "whispers",
-            "children_play", "temple", "harbor", "encampment", "plaza",
+            // People & settlement: the phrase is a crowd, chatter, whispering or children
+            "crowd_murmur", "festive_crowd", "market", "whispers", "children_play", "encampment",
+            "plaza",
             // People events and combat that are a voice themselves
             "cheer", "scream", "laughter", "sobbing", "commotion", "battle_cry")));
 

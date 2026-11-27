@@ -48,6 +48,9 @@ public final class SoundGenAudio {
     /** Linear level under which a clip counts as digital silence (−120 dBFS). */
     private static final double SILENCE_FLOOR = 1e-6;
 
+    /** Block length the trailing-silence trim measures level over: 50 ms at 44.1 kHz. */
+    private static final int TRIM_BLOCK_FRAMES = 2205;
+
     /**
      * Turns a clip into one that loops without a seam when played end to start.
      *
@@ -86,40 +89,49 @@ public final class SoundGenAudio {
     /**
      * Cuts the silence after a sound and fades the end out.
      *
-     * <p>The clip is kept up to its last sample (in any channel) at or above the threshold, plus
+     * <p>Silence is judged on level over time, not on single samples: the clip is cut into
+     * consecutive 50 ms blocks (2205 frames; a shorter last block is measured on its own) and a
+     * block sounds when its RMS over all channels is at or above the threshold.
+     * So a steady noise floor under the threshold is cut even though its single samples spike well
+     * over it. The clip is kept up to the END of its last sounding block, plus
      * {@code fadeOutFrames} more (fewer if the clip ends first); the last {@code fadeOutFrames} of
      * the result ramp linearly to zero. A clip that ends mid-sound keeps its length and just gets
      * the fade, so it never ends on a click.</p>
      *
      * <p>The threshold is relative to the clip's own peak because this runs BEFORE normalization,
      * and a raw generation can be very quiet: an absolute dBFS gate would eat the decay of a quiet
-     * clip, or all of it.</p>
+     * clip, or all of it. The loudest block always sounds, whatever the threshold, so only a
+     * silent clip comes back empty.</p>
      *
-     * @param thresholdDb   dB below the clip's peak under which a sample counts as silence (e.g.
-     *                      {@link #SILENCE_DB}); values above 0 are read as 0
+     * @param thresholdDb   dB below the clip's peak under which a block's RMS counts as silence
+     *                      (e.g. {@link #SILENCE_DB}); values above 0 are read as 0
      * @param fadeOutFrames length of the fade-out; 0 or less for none
      * @return the trimmed clip; EMPTY (zero frames) when the whole clip is silent
      */
     public static float[][] trimTrailingSilence(float[][] clip, float thresholdDb, int fadeOutFrames) {
         int n = frames(clip);
         double peak = peak(clip, n);
-        int last = -1;
-        if (peak >= SILENCE_FLOOR) {
-            double threshold = peak * Math.min(1.0, dbToAmplitude(thresholdDb));
-            for (int i = n - 1; i >= 0 && last < 0; i--) {
-                for (float[] channel : clip) {
-                    if (Math.abs(finite(channel[i])) >= threshold) {
-                        last = i;
-                        break;
-                    }
-                }
+        if (!(peak >= SILENCE_FLOOR)) {
+            return new float[clip.length][0];
+        }
+        double[] meanSquare = blockMeanSquares(clip, n, TRIM_BLOCK_FRAMES);
+        double loudest = 0;
+        for (double ms : meanSquare) {
+            loudest = Math.max(loudest, ms);
+        }
+        double threshold = peak * Math.min(1.0, dbToAmplitude(thresholdDb));
+        double gate = Math.min(threshold * threshold, loudest);
+        int end = 0;
+        for (int b = meanSquare.length - 1; b >= 0 && end == 0; b--) {
+            if (meanSquare[b] >= gate) {
+                end = Math.min(n, (b + 1) * TRIM_BLOCK_FRAMES);
             }
         }
-        if (last < 0) {
+        if (end == 0) {
             return new float[clip.length][0];
         }
         int fade = Math.max(0, fadeOutFrames);
-        int keep = (int) Math.min((long) n, (long) last + 1 + fade);
+        int keep = (int) Math.min((long) n, (long) end + fade);
         int fadeLen = Math.min(fade, keep);
         int fadeStart = keep - fadeLen;
         float[][] out = new float[clip.length][keep];
@@ -162,26 +174,22 @@ public final class SoundGenAudio {
             return scaled(clip, 0, 1.0);
         }
         int size = (frameSize <= 0 || frameSize > n) ? n : frameSize;
-        int blocks = (n + size - 1) / size;
-        double[] blockEnergy = new double[blocks];
-        double maxMeanSquare = 0;
-        for (int b = 0; b < blocks; b++) {
-            int from = b * size;
-            int to = Math.min(n, from + size);
-            blockEnergy[b] = energy(clip, from, to);
-            maxMeanSquare = Math.max(maxMeanSquare, blockEnergy[b] / (to - from));
+        double[] meanSquare = blockMeanSquares(clip, n, size);
+        double loudest = 0;
+        for (double ms : meanSquare) {
+            loudest = Math.max(loudest, ms);
         }
-        double gate = maxMeanSquare * ACTIVE_FRAME_RATIO * ACTIVE_FRAME_RATIO;
-        double activeEnergy = 0;
+        double gate = loudest * ACTIVE_FRAME_RATIO * ACTIVE_FRAME_RATIO;
+        double activeSum = 0;
         long activeFrames = 0;
-        for (int b = 0; b < blocks; b++) {
-            int length = Math.min(n, (b + 1) * size) - b * size;
-            if (blockEnergy[b] / length >= gate) {
-                activeEnergy += blockEnergy[b];
+        for (int b = 0; b < meanSquare.length; b++) {
+            if (meanSquare[b] >= gate) {
+                int length = Math.min(n, (b + 1) * size) - b * size;
+                activeSum += meanSquare[b] * length;
                 activeFrames += length;
             }
         }
-        double level = Math.sqrt(activeEnergy / ((double) activeFrames * clip.length));
+        double level = Math.sqrt(activeSum / activeFrames);
         return scaled(clip, n, gainFor(level, peak(clip, n), targetDbfs, peakCeilingDbfs));
     }
 
@@ -220,6 +228,21 @@ public final class SoundGenAudio {
             n = Math.min(n, channel.length);
         }
         return n;
+    }
+
+    /**
+     * Mean square (RMS squared) of each consecutive {@code size}-frame block, all channels pooled.
+     * The last block may be shorter and is averaged over its own length. Needs {@code n > 0},
+     * {@code size > 0} and at least one channel.
+     */
+    private static double[] blockMeanSquares(float[][] clip, int n, int size) {
+        double[] out = new double[(n + size - 1) / size];
+        for (int b = 0; b < out.length; b++) {
+            int from = b * size;
+            int to = Math.min(n, from + size);
+            out[b] = energy(clip, from, to) / ((double) (to - from) * clip.length);
+        }
+        return out;
     }
 
     /** Sum of squares over all channels of frames {@code [from, to)}. */
