@@ -3,7 +3,7 @@ score(chunk, result) -> (metrics, errors). Prompts live in variants/<pass>/<name
 every experiment is one new variant file and the winning prompts port to Java as plain strings.
 
 Teacher forcing: when tuning a pass in isolation its upstream inputs come from the gpt-5.4 reference."""
-from .common import (chunk, segments, ref_for_segment, obj, render_lines, FULL_CAST, VOCAB)
+from .common import (chunk, segments, ref_for_segment, obj, render_lines, FULL_CAST, VOCAB, corrections)
 
 
 # ---------------------------------------------------------------- shared helpers
@@ -211,46 +211,51 @@ def speakers_decode(i, data, v, cast=None):
     return out
 
 
-def speakers_score(i, speakers):
-    segs = segments(i)
-    right = total = 0
-    errors = []
-    quote_right = quote_total = 0
-    for k, s in enumerate(segs):
+QUOTE_TYPES = ("explicit", "anaphoric", "implicit")
+
+
+def scored_lines(i):
+    """Every speech line the reference covers: {L, text, want, type, quote_id}. `type` / `quote_id` exist
+    only for a human-labelled book (PDNC): how the text names the speaker - explicit ('said Jane'),
+    anaphoric ('he said', 'the old man replied') or implicit (no tag)."""
+    out = []
+    for k, s in enumerate(segments(i)):
         if s["kind"] != "SPEECH":
             continue
         ref = ref_for_segment(i, s)
-        if ref is None:
-            continue
-        want = ref["canonical_name"]
+        if ref is not None:
+            out.append({"L": k, "text": s["text"], "want": ref["canonical_name"], "type": ref.get("quote_type"),
+                        "quote_id": ref.get("quote_id")})
+    return out
+
+
+def speakers_score(i, speakers):
+    right = total = adj = 0
+    errors = []
+    quote_right = quote_total = 0
+    by_type = {t: [0, 0] for t in QUOTE_TYPES}
+    corr = corrections().get(str(i), {})
+    for ln in scored_lines(i):
+        k, want = ln["L"], ln["want"]
         total += 1
         ok = speakers[k] == want
         right += ok
+        adj += speakers[k] == corr.get(str(k), want)
         if want == "Narrator":
             quote_total += 1
             quote_right += ok
+        if ln["type"] in by_type:
+            by_type[ln["type"]][0] += ok
+            by_type[ln["type"]][1] += 1
         if not ok:
-            errors.append({"L": k, "text": s["text"][:90], "got": speakers[k], "want": want})
-    corr = _corrections().get(str(i), {})
-    adj = sum(1 for k, s in enumerate(segs) if s["kind"] == "SPEECH" and ref_for_segment(i, s) is not None
-              and speakers[k] == corr.get(str(k), ref_for_segment(i, s)["canonical_name"]))
-    return {"speaker_acc": round(right / total, 4) if total else None,
-            "speaker_acc_adj": round(adj / total, 4) if total else None, "right": right, "total": total,
-            "scare_quotes": f"{quote_right}/{quote_total}"}, errors
-
-
-_CORR = None
-
-
-def _corrections():
-    """Reference mistakes confirmed by the judges (data/ref_corrections.json): scored as speaker_acc_adj."""
-    global _CORR
-    if _CORR is None:
-        import json, os
-        from .common import DATA
-        path = os.path.join(DATA, "ref_corrections.json")
-        _CORR = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
-    return _CORR
+            errors.append({"L": k, "text": ln["text"][:90], "got": speakers[k], "want": want,
+                           **({"type": ln["type"]} if ln["type"] else {})})
+    metrics = {"speaker_acc": round(right / total, 4) if total else None,
+               "speaker_acc_adj": round(adj / total, 4) if total else None, "right": right, "total": total,
+               "scare_quotes": f"{quote_right}/{quote_total}"}
+    if any(n for _, n in by_type.values()):  # per chunk; by_type.py pools the lines of a whole run
+        metrics.update({f"acc_{t}": round(r / n, 4) if n else None for t, (r, n) in by_type.items()})
+    return metrics, errors
 
 
 PASSES = {
