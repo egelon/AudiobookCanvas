@@ -4,7 +4,7 @@ python -I make_packet.py <pass> <variantA> <variantB>  ->  runs/<pass>/packet_<A
 """
 import collections, glob, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab.common import RUNS, ROOT, load_json, chunk, segments, ref_for_segment
+from lab.common import RUNS, ROOT, REF, load_json, chunk, segments, ref_for_segment
 
 PASS, A, B = sys.argv[1:4]
 
@@ -59,7 +59,7 @@ if PASS != "speakers":
         ref = chunk(i)["reference"]
         key = {"cast": "cast_in_chunk", "scenes": "scene_breakdown", "sound": "scene_breakdown",
                "delivery": "ner_block", "profile": None}[PASS]
-        val = ref.get(key) if key else load_json(os.path.join(ROOT, "data", "reference_book1.json"))["book_profile"]
+        val = ref.get(key) if key else REF["book_profile"]
         if PASS == "delivery":
             val = [{k: x[k] for k in ("canonical_name", "line", "emotion", "mood", "performance")} for x in val
                    if x["canonical_name"] != "Narrator"]

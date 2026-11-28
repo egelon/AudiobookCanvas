@@ -2,13 +2,16 @@
 chunk after chunk, carrying roster / open scene / genre like ProcessTextFileViewModel does. Assembles the
 exact production JSON (book_profile, cast, scene_breakdown, ner_block) per chunk.
 
-python -I chain.py <config.json> [--chunks 0,1,2,...] [--seed 1] [--tag name]
+python -I chain.py <config.json> [--chunks 0,1,2,...] [--seed 1] [--tag name] [--until speakers]
+--until speakers stops each chunk after the speaker pass (profile, cast, speakers only): for a book whose
+reference has speakers only (PDNC), half the model calls.
 config = {"profile": "v1", "cast": "v3", "speakers": "v8", "scenes": "v3", "sound": "v1", "delivery": "v1"}
 Writes runs/chain/<tag>/c<chunk>.json (assembled production JSON + per-pass stats) and summary.json.
 """
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab.common import RUNS, ROOT, call, load_json, save_json, chunk, segments, ref_for_segment, FULL_CAST
+from lab.common import (RUNS, ROOT, call, load_json, save_json, chunk, segments, ref_for_segment, FULL_CAST,
+                        corrections)
 from lab.passes import PASSES
 import lab.passes2 as P2
 
@@ -21,6 +24,7 @@ CFG = load_json(sys.argv[1])
 CHUNKS = [int(x) for x in arg("--chunks", "0,1,2,3,4,5,6,7,8,9").split(",")]
 SEED = int(arg("--seed", "1"))
 TAG = arg("--tag", os.path.splitext(os.path.basename(sys.argv[1]))[0] + f"_s{SEED}")
+UNTIL = arg("--until", "delivery")
 OUT = os.path.join(RUNS, "chain", TAG)
 V = {p: load_json(os.path.join(ROOT, "variants", p, CFG[p] + ".json")) for p in
      ("profile", "cast", "speakers", "scenes", "sound", "delivery")}
@@ -143,7 +147,7 @@ def score(i, speakers, roster):
     forms = {n: [n] + r.get("aliases", []) for n, r in roster.items()}
     right = total = 0
     errs = []
-    corr = load_json(os.path.join(ROOT, "data", "ref_corrections.json")).get(str(i), {})
+    corr = corrections().get(str(i), {})
     for k, s in enumerate(segments(i)):
         if s["kind"] != "SPEECH":
             continue
@@ -178,13 +182,15 @@ for i in CHUNKS:
     sdata = run("speakers", i, {"cast": people}, stats)
     speakers = PASSES["speakers"][1](i, sdata, V["speakers"], cast=people)
     pov = profile.get("narration_pov", "third_person")
-    scd = run("scenes", i, {"speakers": speakers, "cast": people, "open_scene": state["open_scene"], "pov": pov}, stats)
-    scenes = PASSES["scenes"][1](i, scd, V["scenes"])["scenes"]
-    snd = run("sound", i, {"scenes": scenes, "genre": profile.get("genre", "")}, stats)
-    for sc, cues in zip(scenes, PASSES["sound"][1](i, snd, V["sound"], n=len(scenes))):
-        sc["sound_cues"] = cues
-    dd = run("delivery", i, {"speakers": speakers}, stats)
-    delivery = PASSES["delivery"][1](i, dd, V["delivery"])
+    scenes, delivery = [], {}
+    if UNTIL != "speakers":
+        scd = run("scenes", i, {"speakers": speakers, "cast": people, "open_scene": state["open_scene"], "pov": pov}, stats)
+        scenes = PASSES["scenes"][1](i, scd, V["scenes"])["scenes"]
+        snd = run("sound", i, {"scenes": scenes, "genre": profile.get("genre", "")}, stats)
+        for sc, cues in zip(scenes, PASSES["sound"][1](i, snd, V["sound"], n=len(scenes))):
+            sc["sound_cues"] = cues
+        dd = run("delivery", i, {"speakers": speakers}, stats)
+        delivery = PASSES["delivery"][1](i, dd, V["delivery"])
     out = assemble(i, profile, cast, speakers, scenes, delivery)
     last = out["scene_breakdown"][-1] if out["scene_breakdown"] else None
     state["open_scene"] = ({k: last[k] for k in ("description", "valence", "arousal", "participants")}

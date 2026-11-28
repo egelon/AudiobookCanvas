@@ -20,6 +20,20 @@ compatible, ~5x the phone's speed); the winning passes are then ported to the ph
   Room DB (`adb exec-out run-as com.nimbusbg.audiobookcanvas cat databases/Audiobook_Projects`).
   It is not the raw response (no `surface_form`/`confidence`/`is_new_entity`; cast attributes are the
   final roster) and gpt-5.4 itself dropped text in some chunks — score only what the reference covers.
+- **Human gold standard for speakers: PDNC** (Project Dialogism Novel Corpus, 28 English novels, CC-BY 4.0,
+  `github.com/Priya22/project-dialogism-novel-corpus`; cite Vishnubhotla, Hammond and Hirst, LREC 2022). Every
+  quotation has a human speaker label and a type: explicit ('said Jane'), anaphoric ('he said'), implicit (no
+  tag). Clone it OUTSIDE this repo; `pdnc_prepare.py <clone> <Novel>|all` writes `data/reference_pdnc_<Novel>.json`
+  and `data/segments_pdnc_<Novel>.json` in the lab's own layout (hard line wraps become spaces in place, whole
+  paragraphs are packed to the app's 2500-token budget, each chunk is cut by the app's `DialogueSplitter`
+  through `SplitDump.java`; needs a JDK 11+, `JAVA_HOME` or `javac` on PATH). `LAB_BOOK=pdnc_<Novel>` then
+  points every lab script at that book, and its runs go to their own folder (`<LAB_RUNS>_pdnc_<Novel>`).
+  PDNC has speakers only: score the speakers pass (`run_pass.py speakers ...`) and the chain's speakers
+  (`chain.py ... --until speakers` skips scenes, sound and delivery). `by_type.py` pools a run's lines by
+  quote type; report those numbers, an overall score hides the hard lines. Scoring is per app speech line;
+  the papers score per quotation, with a gold character list and without speakers under 10 quotations
+  (`by_type.py` prints both). A speech line PDNC did not annotate is not scored. gpt-5.4's book 1 stays the
+  only reference for cast, scenes, sound and delivery.
 - **Input lines are the app's lines split by the debug `DialogueSplitter`** (`data/segments_book1.json`,
   dumped by a throwaway JVM test) so speech/narration kind comes from the same code the phone runs.
 - **Same sampler as the phone** (`lab/common.py SAMPLER` = `llama_spike_jni.cpp`); per-request context
@@ -68,7 +82,8 @@ compatible, ~5x the phone's speed); the winning passes are then ported to the ph
 
 `lab/` shared code + passes · `variants/` prompts · `chains/` end-to-end configs (`chain.py`) ·
 `run_pass.py` batch runner · `make_packet.py` judge packet (`JUDGE.md` = standing judge brief) ·
-`extract_reference.py` reference builder · `make_baselines.py` v0 prompts. Acceptance of chained output
+`extract_reference.py` reference builder · `pdnc_prepare.py` PDNC reference builder (+ `SplitDump.java`) ·
+`by_type.py` speaker accuracy by quote type · `make_baselines.py` v0 prompts. Acceptance of chained output
 against the app's real parser is a throwaway JVM test (`TmpAcceptChainTest`), deleted after use.
 
 **Phone check:** `export_replay.py <dir>` writes each pass's current request (teacher-forced, one seed,
