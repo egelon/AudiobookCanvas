@@ -495,8 +495,9 @@ public class BigModelGateTest
         Acquirer a = new Acquirer(probe, reasons);
         // Six re-check intervals: far longer than one release attempt.
         assertFalse("acquired beside a loaded Kitten", a.finishedWithin(STILL_BLOCKED_MS));
+        // A copy: the acquirer is still waiting, and adds a reason at every re-check.
         assertTrue("re-checks were not reported: " + reasons.seen,
-                Collections.frequency(reasons.seen, BigModelGate.WaitReason.VOICE_ENGINE) >= 2);
+                Collections.frequency(new ArrayList<>(reasons.seen), BigModelGate.WaitReason.VOICE_ENGINE) >= 2);
         // The lease is already held while it waits: nothing else may load meanwhile.
         Loader loader = new Loader();
         assertFalse("a model loaded while the generator waited for Kitten",

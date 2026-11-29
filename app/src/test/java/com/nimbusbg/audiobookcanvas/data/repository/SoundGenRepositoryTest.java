@@ -1400,10 +1400,12 @@ public class SoundGenRepositoryTest
             calls.incrementAndGet();
             requests.addAll(reqs);
             leaseHeldDuringCall = BigModelGate.isGeneratorActive();
+            // Read before the test hears that the call began: it sets delayMs for its NEXT call then.
+            long delay = delayMs;
             entered.countDown();
-            if (delayMs > 0)
+            if (delay > 0)
             {
-                Thread.sleep(delayMs);
+                Thread.sleep(delay);
             }
             if (error != null)
             {
