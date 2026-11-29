@@ -107,8 +107,39 @@ at least 10 quotations 0.825 under v23. The Llama-3 8B paper reports 0.885-0.906
 alias list, 4096-token overlapping chunks and all of PDNC, so the comparison is loose.
 
 Of the 1,525 lines still wrong under v23, 1,266 name another cast member, 252 are 'Unknown' and 7 'Narrator'.
-One cause is in our labels, not the model: when two people share a surname through an alias (Lydia = 'Mrs.
-Wickham'), the other one gets a label that starts with the title ('Mr. Wickham = George Wickham'). The model
-then starts to write 'W...' and the choice list forces the only value that starts so, 'Watson' (Wickham ->
-Miss Watson in every sampled case; the same shape as Lady Catherine -> 'Lady Anne Darcy', Mrs. Walker ->
-'Mrs. Miller'). `lab/labels.py` was built to avoid exactly this on book 1's names.
+One cause is in our choice list, not the model: it held one label per person, and a constrained choice
+completes whatever the model starts to write. George Wickham's label was 'Mr. Wickham'; the model wrote
+'W...' and got the only value that starts so, 'Watson'. Mrs. Walker's label was 'Walker'; the model wrote
+'Mrs' and got 'Mrs. Miller'. 357 of the 1,525 wrong lines have that shape. Fixed in the next section.
+
+## 2026-11-29: Nemotron on PDNC, the speaker choice list (speakers v24, v25)
+
+Same model, novels and protocol as the section above; each variant is its own run (the request changes), one
+seed. PDNC's placeholder speakers ('_group', '_unknowable', 'Unknowable') are now out of the cast and unscored,
+so v23 was re-run on the two novels that had them: 10,073 scored lines.
+
+| speech lines right | v23 (labels only) | v24 (+ every form the chunk uses) | v25 (+ labels counted as whole words) |
+|---|---|---|---|
+| all | 0.849 | 0.902 | **0.906** |
+| explicit | 0.941 | 0.970 | **0.971** |
+| anaphoric | 0.888 | 0.931 | **0.945** |
+| implicit | 0.754 | 0.832 | **0.833** |
+| Alice's Adventures in Wonderland | 0.963 | 0.984 | **0.990** |
+| Daisy Miller | 0.867 | **0.976** | **0.976** |
+| The Sign of the Four | 0.883 | 0.894 | **0.938** |
+| The Sun Also Rises | 0.870 | **0.883** | 0.877 |
+| A Handful of Dust | 0.732 | 0.840 | **0.849** |
+| Pride and Prejudice | 0.892 | **0.957** | 0.951 |
+
+Per PDNC quotation, speakers with at least 10 quotations: 0.828 -> 0.887 -> 0.890 (Llama-3 8B in the paper:
+0.885-0.906, all of PDNC, larger overlapping chunks, the full gold alias list).
+
+- **v24** is the large step (+5.3 points, every novel up): the choice list holds each person's label, canonical
+  name and the aliases the chunk uses; the prompt is unchanged. Cost: the request schema roughly doubles (A
+  Handful of Dust: up to 165 KB, 158 values per line), because the list is repeated for every speech line.
+  Nemotron took it without a failure; Gemini's schema compiler and the phone grammar are untested.
+- **v25** is small (+0.4 points, 39 lines) and inside one-seed churn: lines whose label did not change flip both
+  ways (A Handful of Dust: 87 lost, 103 won). Where the label did change, it won 44 lines and lost 17 in the
+  four novels checked ('Voice' -> 'Thaddeus', 'Wooden-Legged' -> 'Jonathan'; the old count found 'Son' in
+  'person'). Kept as a bug fix, not as a measured gain.
+- From the old rules to v25 on these six novels: 0.821 -> 0.906.

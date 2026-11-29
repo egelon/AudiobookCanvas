@@ -19,12 +19,13 @@ import java.util.regex.Pattern;
 
 /**
  * Request builders and reply decoders of the six chain passes, with the options of the lab's
- * {@code chains/best7.json} fixed in code (port of {@code lab/passes.py} + {@code lab/passes2.py}):
+ * {@code chains/best8.json} fixed in code (port of {@code lab/passes.py} + {@code lab/passes2.py}):
  * <ul>
  * <li>profile v1 &mdash; book profile from the chunk + the carried genre.</li>
  * <li>cast v3 &mdash; the people of THIS chunk, snapped to roster names.</li>
- * <li>speakers v23 &mdash; short labels, name tags override the model, comma-tag continuations, scare quotes
- *     (the tag rules are {@link ChainTags}).</li>
+ * <li>speakers v25 &mdash; short labels shown in the cast, a choice list that also accepts a person's other
+ *     forms, name tags override the model, comma-tag continuations, scare quotes (the tag rules are
+ *     {@link ChainTags}).</li>
  * <li>scenes v6 &mdash; start lines only; POV / carried-open fields only when they can apply; a one-line
  *     scene followed by another is merged.</li>
  * <li>sound v5 &mdash; place bed + optional extra bed + mood + up to 3 oneshots per scene.</li>
@@ -125,7 +126,7 @@ final class ChainPasses
         return ChainRoster.snapToRoster(cast, rosterNames);
     }
 
-    // ---------------------------------------------------------------- speakers (v23)
+    // ---------------------------------------------------------------- speakers (v25)
 
     static String joined(List<ChainSegment> segs)
     {
