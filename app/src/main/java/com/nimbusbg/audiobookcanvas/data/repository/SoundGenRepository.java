@@ -393,11 +393,12 @@ public final class SoundGenRepository
      * @throws InterruptedException if the calling thread is interrupted while it waits. Its interrupt
      *                              flag is set again and the engine thread is interrupted for this
      *                              call: a call still queued never runs, a wait for a cooler phone
-     *                              or for the lease is abandoned, a batch that is paused to cool
-     *                              is stopped there, and a batch at work inside the engine ends as
-     *                              soon as the engine notices (the real engine is native code and
-     *                              mostly runs on until its next pause; what it stored stays, and
-     *                              no second take is started).
+     *                              or for the lease is abandoned, and a batch inside the engine
+     *                              is stopped at its next unit of work (the heat check before each
+     *                              one notices the interrupt; a paused batch at once). The native
+     *                              code of the unit in hand runs on until then, so a batch caught
+     *                              in its last unit comes back whole: what it stored stays, and no
+     *                              second take is started.
      *                              The lease is released in every case
      */
     public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
