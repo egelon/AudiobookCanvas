@@ -19,9 +19,10 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 
 /** Pure statics only — the orchestrator itself is a heavy Application singleton. */
 public class SceneAudioOrchestratorModeTest
@@ -285,14 +286,43 @@ public class SceneAudioOrchestratorModeTest
         assertFalse(SceneAudioOrchestrator.synthesisStalled(60 * 60_000L, fiveMinutes, 2));
     }
 
-    /** The sound generator takes two threads instead of four beside another running scene job. */
+    /**
+     * The sound generator takes two threads instead of four beside a job that is making voices or
+     * mixing. A job that is itself in its sound step only waits for the generator: it does no work.
+     */
     @Test
-    public void anotherJobIsBusyWhenAnotherSceneIsRunning()
+    public void anotherJobIsBusyOnlyWhileItVoicesOrMixes()
     {
-        assertFalse(SceneAudioOrchestrator.anotherJobBusy(Collections.singleton(7), 7));
-        assertFalse(SceneAudioOrchestrator.anotherJobBusy(Collections.<Integer>emptySet(), 7));
-        assertTrue(SceneAudioOrchestrator.anotherJobBusy(new HashSet<>(Arrays.asList(7, 9)), 7));
-        assertTrue(SceneAudioOrchestrator.anotherJobBusy(Collections.singleton(9), 7));
+        SceneStatus mine = new SceneStatus(0.1, Phase.SOUNDS, "Creating sounds 1 of 2", false);
+
+        assertFalse("alone", SceneAudioOrchestrator.anotherJobBusy(running(7, mine), 7));
+        assertFalse(SceneAudioOrchestrator.anotherJobBusy(new HashMap<Integer, SceneStatus>(), 7));
+        assertFalse("the other job waits for the generator too", SceneAudioOrchestrator.anotherJobBusy(
+                running(7, mine, 9, new SceneStatus(0, Phase.SOUNDS, "Waiting to create sounds", true)), 7));
+        assertFalse("the other job is in its sound step", SceneAudioOrchestrator.anotherJobBusy(
+                running(7, mine, 9, new SceneStatus(0.1, Phase.SOUNDS, "Creating sounds 1 of 2", false)), 7));
+        assertTrue("voicing in parallel", SceneAudioOrchestrator.anotherJobBusy(
+                running(7, mine, 9, new SceneStatus(0.3, Phase.VOICES, "Voices 2 of 9", false)), 7));
+        assertTrue("mixing", SceneAudioOrchestrator.anotherJobBusy(
+                running(7, mine, 9, new SceneStatus(0.8, Phase.MIXING, "Mixing", false)), 7));
+        assertFalse("a job that waits does no work, whatever its phase", SceneAudioOrchestrator.anotherJobBusy(
+                running(7, mine, 9, new SceneStatus(0.3, Phase.VOICES, null, true)), 7));
+        assertFalse("this scene's own status never counts", SceneAudioOrchestrator.anotherJobBusy(
+                running(7, new SceneStatus(0.3, Phase.VOICES, null, false)), 7));
+    }
+
+    private static Map<Integer, SceneStatus> running(int sceneId, SceneStatus status)
+    {
+        Map<Integer, SceneStatus> map = new HashMap<>();
+        map.put(sceneId, status);
+        return map;
+    }
+
+    private static Map<Integer, SceneStatus> running(int sceneId, SceneStatus status, int otherId, SceneStatus other)
+    {
+        Map<Integer, SceneStatus> map = running(sceneId, status);
+        map.put(otherId, other);
+        return map;
     }
 
     private static SoundCue cue(String key, String role, int intensity, int prominence)

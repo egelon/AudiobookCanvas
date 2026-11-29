@@ -2,6 +2,7 @@ package com.nimbusbg.audiobookcanvas.util;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy.Mode;
@@ -91,6 +92,19 @@ public class SoundGenPacingTest
         assertFalse(waits(WARM, over, LAST_END, 3));
         // A fixed pause longer than the limit cannot be set (600 s at most), but the limit is the rule.
         assertFalse(waits(new Settings(true, Mode.FIXED, 3600, 38, 3), over, over - 1, 0));
+    }
+
+    /** The cool-down setting belongs to the on-device analysis model: nobody else's sounds wait by it. */
+    @Test
+    public void theStoredSettingCountsOnlyWithTheOnDeviceAnalysisModel()
+    {
+        assertSame(FIXED_30, SoundGenPacing.settingFor(true, FIXED_30));
+        assertSame(SoundGenPacing.FLOOR_ONLY, SoundGenPacing.settingFor(false, FIXED_30));
+        assertFalse(SoundGenPacing.FLOOR_ONLY.enabled);
+        assertFalse("warm, a batch has ended: the setting would wait, the floor does not",
+                waits(SoundGenPacing.settingFor(false, WARM), START, LAST_END, 2));
+        assertTrue(waits(SoundGenPacing.settingFor(true, WARM), START, LAST_END, 2));
+        assertTrue("the floor is nobody's setting", waits(SoundGenPacing.settingFor(false, WARM), START, LAST_END, 3));
     }
 
     @Test

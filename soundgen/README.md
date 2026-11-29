@@ -77,8 +77,9 @@ SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNP
   constructs an `Sa3Engine`: a fresh engine per batch, on its one static engine thread, behind
   `SoundGenSupport.isDeviceSupported` and the `BigModelGate` lease (contracts in the data-layer
   `CLAUDE.md`; map in `docs/architecture/audio-pipeline.md`). It chooses the clip lengths (65.38 s beds,
-  4.45 s one-shots: exact rungs), the threads (4, or 2 beside another scene job) and 8 steps, waits
-  for a hot phone to cool before a batch, and does all post-processing (a bed's steady
+  4.45 s one-shots: exact rungs), the threads (4, or 2 beside a scene job that is voicing or mixing) and
+  8 steps, waits for a severely hot phone to cool before a batch and at any step inside it (from the
+  progress callback, where an interrupted pause stops the engine by throwing), and does all post-processing (a bed's steady
   part, loop, trim, loudness) itself. The engine returns raw float audio and judges nothing.
 
 ## Model folder

@@ -833,24 +833,32 @@ public class SceneAudioOrchestrator
     }
 
     /**
-     * A scene job other than {@code sceneId}'s is running right now (queued ones do not count: they
-     * do no work yet). The sound generator asks as that scene's batch starts, and takes fewer
-     * threads beside another job. Any thread; no I/O.
+     * A scene job other than {@code sceneId}'s is at work right now ({@link #anotherJobBusy}). The
+     * sound generator asks as that scene's batch starts, and takes fewer threads beside one. Any
+     * thread; no I/O.
      */
     private boolean anotherJobRunning(int sceneId)
     {
         synchronized (runningStatus)
         {
-            return anotherJobBusy(runningStatus.keySet(), sceneId);
+            return anotherJobBusy(runningStatus, sceneId);
         }
     }
 
-    /** Pure: the running scenes hold one other than {@code sceneId}. */
-    static boolean anotherJobBusy(Collection<Integer> runningSceneIds, int sceneId)
+    /**
+     * Pure: a running job other than {@code sceneId}'s is making voices or mixing, and is not
+     * waiting. That is the work that heats the phone beside the sound generator. A job in its own
+     * sound step does none: it only waits for the generator (queued behind this very batch, or
+     * for a model to leave memory). A job that has just started (translation, the page check)
+     * still shows the VOICES phase it starts with, and counts: its voices are about to begin.
+     */
+    static boolean anotherJobBusy(Map<Integer, SceneStatus> runningJobs, int sceneId)
     {
-        for (int running : runningSceneIds)
+        for (Map.Entry<Integer, SceneStatus> job : runningJobs.entrySet())
         {
-            if (running != sceneId)
+            SceneStatus status = job.getValue();
+            if (job.getKey() != sceneId && !status.waiting
+                    && (status.phase == Phase.VOICES || status.phase == Phase.MIXING))
             {
                 return true;
             }

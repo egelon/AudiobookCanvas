@@ -50,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntConsumer;
 
 /**
  * {@link SceneSoundSource} over an in-memory Room database: which assets a scene's layers point at
@@ -405,7 +406,7 @@ public class SoundSourceLayersTest
     @Test
     public void coolingIsShownWithItsOwnCaption()
     {
-        heat.hotForChecks = 3;
+        heat.severeReads.set(3);
 
         SceneSoundSource.Plan plan = source.prepare(projectId, scene, true, progress);
 
@@ -426,6 +427,47 @@ public class SoundSourceLayersTest
             }
         }
         assertEquals("shown at each check while the phone was hot", 3, seen);
+    }
+
+    /**
+     * The phone turns severely hot while the batch runs: the row shows the wait, and its bar stays
+     * where the batch had brought it.
+     */
+    @Test
+    public void aBatchPausedForHeatShowsTheWaitAndKeepsTheBar()
+    {
+        engine.beforeFirstSoundsStep = step -> {
+            if (step == 5)
+            {
+                heat.severeReads.set(2);
+            }
+        };
+
+        SceneSoundSource.Plan plan = source.prepare(projectId, scene, true, progress);
+
+        assertEquals(2, plan.outcome.generated);
+        String cooling = context.getString(R.string.scene_caption_wait_cooling);
+        double before = 0;
+        int seen = 0;
+        for (Shown s : shown)
+        {
+            if (cooling.equals(s.caption))
+            {
+                seen++;
+                assertTrue(s.waiting);
+                assertEquals("the bar does not go back while the batch is paused", before, s.within, 0);
+                assertEquals(SoundGenActivity.Phase.WAITING, s.card.phase);
+                assertEquals(BigModelGate.WaitReason.COOLING, s.card.waitReason);
+            }
+            else
+            {
+                before = s.within;
+            }
+        }
+        assertEquals(2, seen);
+        // Both prompts read (5 %); of the diffusion's 85 %, three of the first sound's eight steps are
+        // done (its fourth was starting), and it is one of two sounds.
+        assertEquals(0.05 + 0.85 * (3 / 8.0) / 2, shownBeforeTheFirstWait(cooling), 1e-9);
     }
 
     /** The scene job queue is asked about THIS scene, and its answer sets the engine's threads. */
@@ -712,6 +754,21 @@ public class SoundSourceLayersTest
         throw new AssertionError("no " + role + " layer in " + layers.size() + " layer(s)");
     }
 
+    /** The bar's position at the last callback before the first one that showed {@code caption}. */
+    private double shownBeforeTheFirstWait(String caption)
+    {
+        double before = Double.NaN;
+        for (Shown s : shown)
+        {
+            if (caption.equals(s.caption))
+            {
+                return before;
+            }
+            before = s.within;
+        }
+        throw new AssertionError("never shown: " + caption);
+    }
+
     /** One call of the job's progress callback. */
     private static final class Shown
     {
@@ -754,17 +811,16 @@ public class SoundSourceLayersTest
         }
     }
 
-    /** A phone that reads severe for its first {@code hotForChecks} checks, then cool. A sleep only moves the clock. */
+    /** A phone that reads severe for its next {@code severeReads} reads, then cool. A sleep only moves the clock. */
     private static final class FakeHeat implements SoundGenRepository.Heat
     {
-        volatile int hotForChecks;
-        private final AtomicInteger checks = new AtomicInteger();
+        final AtomicInteger severeReads = new AtomicInteger();
         private final AtomicLong now = new AtomicLong(1_000_000);
 
         @Override
         public int thermalStatus()
         {
-            return checks.incrementAndGet() <= hotForChecks ? 3 : 0;
+            return severeReads.getAndUpdate(n -> Math.max(0, n - 1)) > 0 ? 3 : 0;
         }
 
         @Override
@@ -802,6 +858,8 @@ public class SoundSourceLayersTest
         final List<SoundGenActivity.State> cards = Collections.synchronizedList(new ArrayList<>());
         /** How far each diffusion step moves the (Robolectric, otherwise standing) clock. */
         volatile long stepMillis;
+        /** Called with the step, right before the engine reports each diffusion step of its FIRST sound. */
+        volatile IntConsumer beforeFirstSoundsStep;
         /** Set: the batch waits here before it reports anything, and, like native code, ignores an interrupt. */
         volatile CountDownLatch hold;
         final CountDownLatch entered = new CountDownLatch(1);
@@ -839,6 +897,11 @@ public class SoundSourceLayersTest
             {
                 for (int step = 1; step <= STEPS; step++)
                 {
+                    IntConsumer hook = beforeFirstSoundsStep;
+                    if (hook != null && i == 0)
+                    {
+                        hook.accept(step);
+                    }
                     p.onStage(Sa3Engine.Stage.DIFFUSION, i, n, step, STEPS);
                     cards.add(SoundGenActivity.current());
                     if (stepMillis > 0)

@@ -110,9 +110,11 @@ public final class BigModelGate
         /** The Kitten voice engine is still speaking queued lines; it releases right after them. */
         VOICE_ENGINE,
         /**
-         * The phone is too hot to start a batch. Not a wait of this gate: {@code SoundGenRepository}
-         * waits for it BEFORE it asks for the lease (a generator that only cools down keeps no model
-         * out of memory) and reports it through the same listener, so the UI words every wait alike.
+         * The phone is too hot to start a batch, or to go on with one. Not a wait of this gate:
+         * {@code SoundGenRepository} waits for it BEFORE it asks for the lease (a generator that only
+         * cools down keeps no model out of memory), gives the lease back to cool when the phone got hot
+         * during the wait for it, and pauses a running batch. It reports all three through the same
+         * listener, so the UI words every wait alike.
          */
         COOLING
     }

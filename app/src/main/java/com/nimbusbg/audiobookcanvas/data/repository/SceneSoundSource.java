@@ -100,9 +100,9 @@ final class SceneSoundSource
     /**
      * @param generator      asked only when a job really generates, so a phone that never does never
      *                       builds the generator
-     * @param anotherJobBusy scene id -> a scene job other than that scene's is running. The generator
-     *                       asks on its engine thread as the scene's batch starts (it then takes fewer
-     *                       threads), so it must not block
+     * @param anotherJobBusy scene id -> a scene job other than that scene's is making voices or
+     *                       mixing. The generator asks on its engine thread as the scene's batch
+     *                       starts (it then takes fewer threads), so it must not block
      */
     SceneSoundSource(Context context, AudiobookProjectDatabase database, Supplier<SoundGenRepository> generator,
                      IntPredicate anotherJobBusy)
@@ -117,9 +117,9 @@ final class SceneSoundSource
 
     /**
      * Makes the scene's sounds ready and writes its layers. In generation mode it generates what the
-     * book does not have yet and BLOCKS until that is done (minutes; up to ten more while a hot phone
-     * cools; unbounded while the generator waits for another model to leave memory), reporting
-     * through {@code progress}.
+     * book does not have yet and BLOCKS until that is done (minutes; longer while a hot phone cools,
+     * before the batch or in the middle of it; unbounded while the generator waits for another model
+     * to leave memory), reporting through {@code progress}.
      *
      * @param useGeneration the caller's decision (the user chose generation, the phone can run it and
      *                      the model is installed): checked BEFORE this call, because a call into the
@@ -367,6 +367,8 @@ final class SceneSoundSource
         volatile boolean active = true;
         /** The engine started on a sound of this batch. */
         volatile boolean engineWorked;
+        /** Engine thread only: where the bar stood at the last engine callback (0 before the first). */
+        private double within;
         /** Engine thread only. */
         private long diffusionStartMs = -1;
         private double secondsPerSound;
@@ -385,7 +387,8 @@ final class SceneSoundSource
                 return;
             }
             SoundGenActivity.waiting(sceneId, reason);
-            progress.onSounds(0, context.getString(waitCaption(reason)), true);
+            // A running batch can pause to cool down: the bar then waits where the batch brought it.
+            progress.onSounds(within, context.getString(waitCaption(reason)), true);
         }
 
         @Override
@@ -406,7 +409,8 @@ final class SceneSoundSource
                 SoundGenActivity.generating(sceneId, cueLabel(current), stage, done, total, step, steps,
                         secondsPerSound);
             }
-            progress.onSounds(soundsProgress(stage, done, total, step, steps),
+            within = soundsProgress(stage, done, total, step, steps);
+            progress.onSounds(within,
                     context.getString(R.string.scene_caption_sounds, soundNumber(stage, done, total), total,
                             cueName(current)), false);
         }

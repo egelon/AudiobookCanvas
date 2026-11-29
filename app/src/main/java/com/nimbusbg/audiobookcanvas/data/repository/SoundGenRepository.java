@@ -13,6 +13,7 @@ import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
+import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.util.SoundGenPacing;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
@@ -65,11 +66,13 @@ import java.util.function.BooleanSupplier;
  * to be generated. Nothing heavy stays loaded between batches: the engine is built per batch and
  * opens and closes each model inside it.</p>
  *
- * <p><b>Heat.</b> A call that has something to generate first waits while the phone is hot
- * ({@link SoundGenPacing}: the owner's cool-down setting, and never at thermal status severe or
- * worse; ten minutes at most), BEFORE it asks for the lease: a waiting generator must not keep the
- * other big models out of memory. The batch then runs on fewer threads while another scene job is
- * busy.</p>
+ * <p><b>Heat.</b> No batch starts, and none goes on, while the phone is severely hot
+ * ({@link SoundGenPacing}). A call that has something to generate first waits (the safety floor,
+ * and the on-device analysis model's cool-down setting while that model is selected), BEFORE it
+ * asks for the lease: a waiting generator must not keep the other big models out of memory. It
+ * looks again once it has the lease, and gives it back to cool if the phone got hot meanwhile. The
+ * running batch looks before every unit of work and pauses there. Each wait is ten minutes at
+ * most. The batch runs on fewer threads while another scene job makes voices or mixes.</p>
  *
  * <p><b>Files.</b> {@code filesDir/ambience_gen/<projectId>/<effect key with ':' as '_'>.wav},
  * 16-bit stereo 44.1 kHz, written to {@code .wav.tmp} and renamed BEFORE the row is inserted, so a
@@ -197,8 +200,9 @@ public final class SoundGenRepository
     public interface Listener
     {
         /**
-         * The batch waits: for the phone to cool ({@link BigModelGate.WaitReason#COOLING}), then for
-         * the big-model lease (every other reason). Called again at every re-check.
+         * The batch waits: for the phone to cool ({@link BigModelGate.WaitReason#COOLING}; before the
+         * batch, and again between two {@link #onCue} calls when a running batch pauses), or for the
+         * big-model lease (every other reason). Called again at every re-check.
          */
         void onWaiting(BigModelGate.WaitReason r);
 
@@ -370,7 +374,8 @@ public final class SoundGenRepository
      * Makes sure every want has a generated sound, generating the missing ones in one engine batch
      * (and a second one for the beds that came out with no steady part, each taken once more),
      * and blocks until that is done (minutes when it generates; up to ten more while it waits for a
-     * hot phone to cool; unbounded while it waits for the big-model lease).
+     * hot phone to cool before the batch, and as long again at any step of a batch that the phone
+     * stays severely hot at; unbounded while it waits for the big-model lease).
      *
      * <p>It does not throw for a sound that cannot be made: an engine failure (the model not
      * installed included), a cue without a prompt, unusable output and a failed write all count as
@@ -379,17 +384,20 @@ public final class SoundGenRepository
      *
      * @param wants duplicates are generated once
      * @param genre the book's genre for the prompt, or null; it never keys or invalidates a sound
-     * @param anotherJobBusy another scene job is at work beside this call's: the batch then runs on
-     *                       fewer threads ({@link SoundGenPacing#threads}). Asked once, on the engine
+     * @param anotherJobBusy another scene job is at work beside this call's (making voices or
+     *                       mixing): the batch then runs on fewer threads
+     *                       ({@link SoundGenPacing#threads}). Asked once, on the engine
      *                       thread, when the batch starts (a call can wait for minutes before that);
      *                       it must not block
      * @param l     progress, called on the engine thread; null for none
      * @throws InterruptedException if the calling thread is interrupted while it waits. Its interrupt
      *                              flag is set again and the engine thread is interrupted for this
      *                              call: a call still queued never runs, a wait for a cooler phone
-     *                              or for the lease is abandoned, and a batch already inside the
-     *                              engine ends as soon as the engine notices (the real engine is native code and mostly
-     *                              runs on; what it stored stays, and no second take is started).
+     *                              or for the lease is abandoned, a batch that is paused to cool
+     *                              is stopped there, and a batch at work inside the engine ends as
+     *                              soon as the engine notices (the real engine is native code and
+     *                              mostly runs on until its next pause; what it stored stays, and
+     *                              no second take is started).
      *                              The lease is released in every case
      */
     public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
@@ -443,11 +451,8 @@ public final class SoundGenRepository
         {
             try
             {
-                // Before the lease: a generator that only waits for the phone to cool must not keep
-                // the analysis model or Kitten out of memory meanwhile.
-                waitWhileHot(l);
                 // Outside the inner try: when it throws, the lease is not held and must not be released.
-                BigModelGate.acquireGenerator(probe, l == null ? null : l::onWaiting);
+                acquireWhenCool(l);
             }
             catch (InterruptedException e)
             {
@@ -474,16 +479,70 @@ public final class SoundGenRepository
     }
 
     /**
-     * Engine thread, holding no lease. Blocks while {@link SoundGenPacing#keepWaiting} says the phone
-     * is too hot to start a batch, looking again every {@link #HEAT_RECHECK_MS} and telling
-     * {@code l} at each look. Returns at once when there is nothing to wait for.
+     * Engine thread. Takes the lease for a batch that may start now: it waits while the phone is hot
+     * (holding nothing: a generator that only cools down must not keep the analysis model or Kitten
+     * out of memory), asks for the lease, and looks at the heat again once it has it, because the
+     * wait for the lease has no time limit. Severely hot by then, it gives the lease back, cools and
+     * asks again. All of it shares ONE ten minutes of cooling ({@link SoundGenPacing#MAX_WAIT_MS}):
+     * after that the lease is kept and the batch starts, hot or not.
+     *
+     * <p>Returns with the lease held. When it throws, the lease is NOT held and must not be released:
+     * call it where {@link BigModelGate#acquireGenerator} would be called, before the {@code try}
+     * whose {@code finally} releases.</p>
      *
      * @throws InterruptedException the caller gave up; the thread's interrupt flag is left clear
      */
-    private void waitWhileHot(@Nullable Listener l) throws InterruptedException
+    private void acquireWhenCool(@Nullable Listener l) throws InterruptedException
     {
-        long start = heat.nowMs();
-        double tempAtStart = heat.batteryCelsius();
+        long cooledMs = 0;
+        for (;;)
+        {
+            cooledMs = coolDown(l, cooledMs, true);
+            BigModelGate.acquireGenerator(probe, l == null ? null : l::onWaiting);
+            boolean coolEnough = false;
+            try
+            {
+                int status = heat.thermalStatus();
+                long now = heat.nowMs();
+                coolEnough = !SoundGenPacing.keepWaiting(SoundGenPacing.FLOOR_ONLY, now, 0, now - cooledMs, status,
+                        Double.NaN, Double.NaN);
+                if (!coolEnough)
+                {
+                    Log.i(TAG, "thermal status " + status + " with the lease in hand: giving it back to cool down");
+                }
+            }
+            finally
+            {
+                if (!coolEnough)
+                {
+                    BigModelGate.releaseGenerator();   // also when a reading threw: nothing is held then
+                }
+            }
+            if (coolEnough)
+            {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Engine thread. Blocks while {@link SoundGenPacing#keepWaiting} says the phone is too hot,
+     * looking again every {@link #HEAT_RECHECK_MS} and telling {@code l}
+     * ({@link BigModelGate.WaitReason#COOLING}) at each look. Returns at once, and tells nobody, when
+     * there is nothing to wait for.
+     *
+     * @param alreadyMs      cooling this call has done before: it counts against this wait's ten minutes
+     * @param betweenBatches true before a batch (no lease held): the rule is the on-device analysis
+     *                       model's cool-down setting, when that model is the selected provider, or
+     *                       the safety floor. False inside a batch: the safety floor alone
+     * @return {@code alreadyMs} plus the time spent here
+     * @throws InterruptedException the caller gave up; the thread's interrupt flag is left clear
+     */
+    private long coolDown(@Nullable Listener l, long alreadyMs, boolean betweenBatches) throws InterruptedException
+    {
+        long entered = heat.nowMs();
+        long start = entered - alreadyMs;
+        double tempAtStart = betweenBatches ? heat.batteryCelsius() : Double.NaN;
         int firstStatus = -1;
         for (;;)
         {
@@ -491,39 +550,81 @@ public final class SoundGenRepository
             {
                 throw new InterruptedException();
             }
-            // Read at every look: the owner may change the setting to end a wait.
-            CooldownPolicy.Settings settings = CooldownPolicy.read(context);
+            // Read at every look: a changed setting ends a wait.
+            CooldownPolicy.Settings setting = betweenBatches ? cooldownSetting() : SoundGenPacing.FLOOR_ONLY;
             int status = heat.thermalStatus();
             long now = heat.nowMs();
-            if (!SoundGenPacing.keepWaiting(settings, now, lastBatchEndMs, start, status,
-                    heat.batteryCelsius(), tempAtStart))
+            if (!SoundGenPacing.keepWaiting(setting, now, betweenBatches ? lastBatchEndMs : 0, start, status,
+                    betweenBatches ? heat.batteryCelsius() : Double.NaN, tempAtStart))
             {
                 if (firstStatus >= 0)
                 {
-                    String waited = "waited " + (now - start) / 1000 + " s for the phone to cool: thermal status "
-                            + firstStatus + " -> " + status;
+                    String waited = (betweenBatches ? "waited " : "paused the batch for ") + (now - entered) / 1000
+                            + " s for the phone to cool: thermal status " + firstStatus + " -> " + status;
                     if (status >= SoundGenPacing.SAFETY_THERMAL_STATUS)
                     {
-                        Log.w(TAG, waited + "; still hot, generating anyway");
+                        Log.w(TAG, waited + "; still hot, going on anyway");
                     }
                     else
                     {
                         Log.i(TAG, waited);
                     }
                 }
-                return;
+                return now - start;
             }
             if (firstStatus < 0)
             {
                 firstStatus = status;
-                Log.i(TAG, "cooling down before creating sounds: thermal status " + status + ", cool-down setting "
-                        + (settings.enabled ? settings.mode.toString() : "off"));
+                Log.i(TAG, (betweenBatches ? "cooling down before creating sounds" : "pausing the batch to cool down")
+                        + ": thermal status " + status + ", cool-down setting "
+                        + (setting.enabled ? setting.mode.toString() : "off"));
             }
             if (l != null)
             {
                 l.onWaiting(BigModelGate.WaitReason.COOLING);
             }
             heat.sleep(HEAT_RECHECK_MS);
+        }
+    }
+
+    /**
+     * The cool-down setting that paces batches: Settings shows its rows only while the on-device
+     * analysis model is the selected provider, so only then is it this user's choice. For every other
+     * provider the stored (or never touched) value is ignored and the safety floor alone applies.
+     */
+    private CooldownPolicy.Settings cooldownSetting()
+    {
+        boolean onDeviceAnalysis =
+                LlmProviderPreferences.getProvider(context) == LlmProviderPreferences.Provider.LOCAL;
+        return SoundGenPacing.settingFor(onDeviceAnalysis, CooldownPolicy.read(context));
+    }
+
+    /**
+     * Engine thread, inside the engine's progress callback, lease held: holds the engine at the unit
+     * of work it is about to start while the phone is severely hot (the safety floor alone; ten
+     * minutes at most per pause, then it goes on).
+     *
+     * @throws PauseInterrupted the caller gave up during the pause: the engine is stopped right
+     *                          there instead of being left to run on, hot, for nobody
+     */
+    private void pauseWhileSevere(@Nullable Listener l)
+    {
+        try
+        {
+            coolDown(l, 0, false);
+        }
+        catch (InterruptedException e)
+        {
+            throw new PauseInterrupted();
+        }
+    }
+
+    /** Carries a caller's interrupt out of the engine's progress callback, which cannot throw it. */
+    private static final class PauseInterrupted extends RuntimeException
+    {
+        PauseInterrupted()
+        {
+            super("interrupted while the batch was paused to cool down", null, false, false);
         }
     }
 
@@ -716,6 +817,9 @@ public final class SoundGenRepository
         try
         {
             clips = engine.generate(requests, threads, (stage, requestIndex, requestCount, step, steps) -> {
+                // Before every unit of work (each prompt, each diffusion step, each decode): a batch
+                // can take the phone from cool to critical by itself.
+                pauseWhileSevere(l);
                 if (l != null && requestIndex >= 0 && requestIndex < batch.size())
                 {
                     l.onCue(requestIndex, batch.size(), batch.get(requestIndex), stage, step, steps);
@@ -726,6 +830,11 @@ public final class SoundGenRepository
         {
             Thread.currentThread().interrupt();
             throw e;
+        }
+        catch (PauseInterrupted e)
+        {
+            Thread.currentThread().interrupt();
+            throw new InterruptedException(e.getMessage());
         }
         catch (Throwable t)   // incl. OutOfMemoryError / UnsatisfiedLinkError from the native engine
         {
