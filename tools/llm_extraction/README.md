@@ -30,7 +30,10 @@ compatible, ~5x the phone's speed); the winning passes are then ported to the ph
   points every lab script at that book, and its runs go to their own folder (`<LAB_RUNS>_pdnc_<Novel>`).
   PDNC has speakers only: score the speakers pass (`run_pass.py speakers ...`) and the chain's speakers
   (`chain.py ... --until speakers` skips scenes, sound and delivery). `by_type.py` pools a run's lines by
-  quote type; report those numbers, an overall score hides the hard lines. Scoring is per app speech line;
+  quote type; report those numbers, an overall score hides the hard lines. `by_type.py rules <variant>` needs no
+  model: it scores a speakers variant's decode rules (the code that overwrites the model's answer) against the
+  human labels and prints the best a perfect model could still score after them. A rule that overwrites the
+  model must clear that check; the app's lines keep no paragraph breaks, so rules may use text cues only. Scoring is per app speech line;
   the papers score per quotation, with a gold character list and without speakers under 10 quotations
   (`by_type.py` prints both). A speech line PDNC did not annotate is not scored. gpt-5.4's book 1 stays the
   only reference for cast, scenes, sound and delivery.
@@ -92,7 +95,7 @@ decodes the phone's replies with the same decoders and compares them with the PC
 metric, speaker line agreement) and reports phone time per pass. Export dirs quote the novel: keep them
 under `runs/`.
 
-**The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best6.json`.
+**The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best7.json` (best6 + the v2 speech-tag rules, speakers v23).
 It must stay byte-identical to `chain.py`:
 - `gen_java_prompts.py [chain config]` regenerates `ChainPrompts.java` from the variants; never hand-edit it.
   A variant OPTION change must also be ported in `ChainPasses`.

@@ -75,6 +75,37 @@ public class ExtractionChainTest
     }
 
     @Test
+    public void nameTagTakesTitlesAndTheAndTellsMrFromMrs()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Mr. Bennet"), person("Mrs. Bennet"), person("The Mouse"));
+        List<ChainSegment> s = segs(true, "“Nonsense!”", false, "cried Mrs. Bennet.",
+                true, "“Is it?”", false, "Mr. Bennet replied.",
+                true, "“I shall do nothing of the sort,”", false, "said the Mouse, getting up.");
+        Map<Integer, String> fixed = ChainTags.resolve(s, cast);
+        assertEquals("Mrs. Bennet", fixed.get(0));
+        assertEquals("Mr. Bennet", fixed.get(2));
+        assertEquals("The Mouse", fixed.get(4));
+    }
+
+    @Test
+    public void nameBeforeAVerbIsNotAlwaysATag()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Mrs. Elton"), person("Macdougal"));
+        // narrative, not a tag; and a tag that introduces the NEXT quote
+        List<ChainSegment> s = segs(true, "“Then she is no rule.”", false, "Mrs. Elton began to think she had been wrong.",
+                true, "“Two more, please.”", false, "Macdougal said,", true, "“Coming up.”");
+        assertTrue(ChainTags.resolve(s, cast).isEmpty());
+    }
+
+    @Test
+    public void aBareNameSharedByTwoPeopleIsNotResolved()
+    {
+        List<JsonObject> cast = Arrays.asList(person("John Beaver", "John"), person("John Andrew"));
+        List<ChainSegment> s = segs(true, "“I’m all right,”", false, "said John,");
+        assertTrue(ChainTags.resolve(s, cast).isEmpty());
+    }
+
+    @Test
     public void pureTagContinuesTheSameSpeaker()
     {
         List<ChainSegment> s = segs(true, "“We ride,”", false, "he said,", true, "“at dawn.”");
@@ -82,6 +113,17 @@ public class ExtractionChainTest
         assertEquals(1, c.size());
         assertEquals(2, c.get(0)[0]);
         assertEquals(0, c.get(0)[1]);
+        // either word order
+        assertEquals(1, ChainTags.continuations(segs(true, "“Well,”", false, "said he,", true, "“That is all.”")).size());
+    }
+
+    @Test
+    public void aTagThatEndsItsSentenceIsLeftToTheModel()
+    {
+        // the next quote may open a new paragraph with another speaker: the text cannot tell
+        assertTrue(ChainTags.continuations(segs(true, "“Good night,”", false, "he breathed.", true, "“Good night.”")).isEmpty());
+        // a finished quote, then a tag for the quote that follows
+        assertTrue(ChainTags.continuations(segs(true, "“Stop.”", false, "Bill said,", true, "“Come on.”")).isEmpty());
     }
 
     @Test
