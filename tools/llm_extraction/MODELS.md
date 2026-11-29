@@ -80,3 +80,35 @@ matched (`export_chain_golden.py`, 60 calls over 10 chunks).
 Live run (free `nvidia/nemotron-3.5-super-vl:free`, Java `OpenRouterClient`, `score_java_chain.py`), stopped after 8 of
 10 chunks: speakers **0.944**, scene boundary F1 **0.665**, ~59 s per chunk. The app's `ChunkExtractionParser` took every
 chunk with no failed section. This is in line with the lab's Nemotron best6 (0.953 / 0.623 over 10 chunks, 1 seed).
+
+## 2026-11-29: Nemotron 3.5 Super (free, OpenRouter) on PDNC human labels, old vs new tag rules
+
+First model run on the human gold standard. `nvidia/nemotron-3.5-super-vl:free`, `OR_REASONING=off`, provider
+unpinned, speakers pass teacher-forced (PDNC's own character list: roster so far + people in the chunk), one
+seed, every chunk of six novels: 201 requests, 0 failures, 10,122 scored speech lines. One set of replies
+(speakers v23), re-decoded under the older rule sets with `redecode.py`, so the three columns differ by the
+decode rules only.
+
+| speech lines right | v20 (old rules) | v22 (name tags v2) | v23 (+ continuation v2) |
+|---|---|---|---|
+| all | 0.821 | 0.831 | **0.849** |
+| explicit ('said Jane') | 0.914 | 0.938 | **0.942** |
+| anaphoric ('he said') | 0.864 | 0.866 | **0.886** |
+| implicit (no tag) | 0.723 | 0.727 | **0.755** |
+| Alice's Adventures in Wonderland | 0.921 | 0.959 | **0.963** |
+| Daisy Miller | 0.796 | 0.834 | **0.867** |
+| The Sign of the Four | 0.861 | 0.862 | **0.883** |
+| The Sun Also Rises | 0.838 | 0.839 | **0.868** |
+| A Handful of Dust | 0.713 | 0.722 | **0.738** |
+| Pride and Prejudice | 0.885 | 0.891 | **0.892** |
+
+Per PDNC quotation (a quotation is right only when all its lines are): 0.795 -> 0.803 -> 0.823; for speakers with
+at least 10 quotations 0.825 under v23. The Llama-3 8B paper reports 0.885-0.906 on that measure with the gold
+alias list, 4096-token overlapping chunks and all of PDNC, so the comparison is loose.
+
+Of the 1,525 lines still wrong under v23, 1,266 name another cast member, 252 are 'Unknown' and 7 'Narrator'.
+One cause is in our labels, not the model: when two people share a surname through an alias (Lydia = 'Mrs.
+Wickham'), the other one gets a label that starts with the title ('Mr. Wickham = George Wickham'). The model
+then starts to write 'W...' and the choice list forces the only value that starts so, 'Watson' (Wickham ->
+Miss Watson in every sampled case; the same shape as Lady Catherine -> 'Lady Anne Darcy', Mrs. Walker ->
+'Mrs. Miller'). `lab/labels.py` was built to avoid exactly this on book 1's names.
