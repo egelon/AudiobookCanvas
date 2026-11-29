@@ -17,8 +17,9 @@ import java.util.regex.Pattern;
 /**
  * Short, unique speaker labels for the grammar-constrained speaker choice list (port of
  * {@code lab/labels.py}, mode "names"). An enum is decoded token by token and the model starts writing a
- * person the way the text names them, so each person gets the label the chunk itself uses most: unique,
- * never a prefix of another label, built only from capitalised name words (never pronouns).
+ * person the way the text names them, so each person gets the label the chunk itself uses most (counted as
+ * whole words, as written): unique, never a prefix of another label, built only from capitalised name words
+ * (never pronouns). The choice list also accepts a person's other forms, see {@link ChainPasses#speakers}.
  */
 final class ChainLabels
 {
@@ -50,7 +51,8 @@ final class ChainLabels
             {
                 String t = mt.group();
                 // A possessive ('Arthas's Governess') names SOMEONE ELSE: never a label candidate.
-                if (t.endsWith("'s") || t.endsWith("’s") || SKIP.contains(ChainText.lower(t))
+                String tl = ChainText.lower(t);
+                if (tl.endsWith("'s") || tl.endsWith("’s") || SKIP.contains(tl)
                         || ChainText.len(t) <= 2 || out.contains(t))
                 {
                     continue;
@@ -79,7 +81,9 @@ final class ChainLabels
     /** canonical name -> label. Most-mentioned person first; a token several people share is a last resort. */
     static Map<String, String> make(List<JsonObject> cast, String text)
     {
-        final String low = ChainText.lower(text);
+        // mentions = the candidate as written, as a whole word ('Son' is not in 'person' or 'Watson')
+        final Map<String, Integer> seen = new HashMap<>();
+        final java.util.function.ToIntFunction<String> n = c -> seen.computeIfAbsent(c, k -> wordCount(text, k));
         Map<String, String> chosen = new LinkedHashMap<>();
         final List<String> used = new ArrayList<>();
         final Map<String, Set<String>> owners = new HashMap<>();
@@ -98,7 +102,7 @@ final class ChainLabels
         for (JsonObject m : cast)
         {
             int best = 0;
-            for (String x : cands.get(m)) { best = Math.max(best, ChainText.count(low, ChainText.lower(x))); }
+            for (String x : cands.get(m)) { best = Math.max(best, n.applyAsInt(x)); }
             top.put(m, best);
         }
         order.sort((a, b) -> Integer.compare(top.get(b), top.get(a)));
@@ -109,7 +113,7 @@ final class ChainLabels
             {
                 boolean sa = owners.get(ChainText.lower(a)).size() > 1, sb = owners.get(ChainText.lower(b)).size() > 1;
                 if (sa != sb) { return sa ? 1 : -1; }
-                return Integer.compare(ChainText.count(low, ChainText.lower(b)), ChainText.count(low, ChainText.lower(a)));
+                return Integer.compare(n.applyAsInt(b), n.applyAsInt(a));
             });
             String lab = null;
             for (String x : c)
@@ -125,6 +129,16 @@ final class ChainLabels
             used.add(lab);
         }
         return chosen;
+    }
+
+    /** How often {@code text} has {@code form} as written, as a whole word (not inside a longer word). */
+    static int wordCount(String text, String form)
+    {
+        if (form.isEmpty()) { return 0; }
+        Matcher m = Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(form) + "(?![\\p{L}\\p{N}_])").matcher(text);
+        int n = 0;
+        while (m.find()) { n++; }
+        return n;
     }
 
     private static boolean clash(List<String> used, String lab)

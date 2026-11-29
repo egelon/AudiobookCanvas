@@ -19,11 +19,13 @@ import java.util.regex.Pattern;
 
 /**
  * Request builders and reply decoders of the six chain passes, with the options of the lab's
- * {@code chains/best6.json} fixed in code (port of {@code lab/passes.py} + {@code lab/passes2.py}):
+ * {@code chains/best8.json} fixed in code (port of {@code lab/passes.py} + {@code lab/passes2.py}):
  * <ul>
  * <li>profile v1 &mdash; book profile from the chunk + the carried genre.</li>
  * <li>cast v3 &mdash; the people of THIS chunk, snapped to roster names.</li>
- * <li>speakers v20 &mdash; short labels, name tags override the model, pure-tag continuations, scare quotes.</li>
+ * <li>speakers v25 &mdash; short labels shown in the cast, a choice list that also accepts a person's other
+ *     forms, name tags override the model, comma-tag continuations, scare quotes (the tag rules are
+ *     {@link ChainTags}).</li>
  * <li>scenes v6 &mdash; start lines only; POV / carried-open fields only when they can apply; a one-line
  *     scene followed by another is merged.</li>
  * <li>sound v5 &mdash; place bed + optional extra bed + mood + up to 3 oneshots per scene.</li>
@@ -124,7 +126,7 @@ final class ChainPasses
         return ChainRoster.snapToRoster(cast, rosterNames);
     }
 
-    // ---------------------------------------------------------------- speakers (v20)
+    // ---------------------------------------------------------------- speakers (v25)
 
     static String joined(List<ChainSegment> segs)
     {
@@ -139,9 +141,30 @@ final class ChainPasses
 
     static Req speakers(List<ChainSegment> segs, List<JsonObject> cast)
     {
-        Map<String, String> labels = ChainLabels.make(cast, joined(segs));
+        String text = joined(segs);
+        Map<String, String> labels = ChainLabels.make(cast, text);
+        // Every way this chunk writes a person is a valid answer (label, canonical name, the aliases the
+        // chunk uses): a list of labels only would force "Mrs. Walker" into the one label that starts "Mrs".
         List<String> names = new ArrayList<>();
-        for (JsonObject m : cast) { names.add(labels.get(ChainText.string(m, "canonical_name", ""))); }
+        for (JsonObject m : cast)
+        {
+            String cn = ChainText.string(m, "canonical_name", "");
+            List<String> forms = new ArrayList<>();
+            forms.add(labels.get(cn));
+            forms.add(cn);
+            for (String a : ChainText.strings(m, "aliases"))
+            {
+                if (ChainLabels.wordCount(text, a) > 0) { forms.add(a); }
+            }
+            for (String f : forms)
+            {
+                if (f != null && !f.isEmpty() && !names.contains(f) && !f.equals(ChainText.NARRATOR)
+                        && !f.equals(ChainText.UNKNOWN))
+                {
+                    names.add(f);
+                }
+            }
+        }
         names.add(ChainText.NARRATOR);
         names.add(ChainText.UNKNOWN);
         JsonObject props = new JsonObject();

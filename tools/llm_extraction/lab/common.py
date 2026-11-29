@@ -6,7 +6,11 @@ DATA = os.path.join(ROOT, "data")
 # LAB_BACKEND=openrouter sends every call to OpenRouter (Gemma 3 4B, Parasail bf16) instead of LM Studio;
 # LAB_RUNS then names a separate (gitignored) run folder so the two models' results never mix.
 BACKEND = os.environ.get("LAB_BACKEND", "lmstudio")
-RUNS = os.path.join(ROOT, os.environ.get("LAB_RUNS", "runs"))
+# LAB_BOOK picks the book: data/reference_<book>.json + data/segments_<book>.json. Default = the gpt-5.4
+# reference of book 1; 'pdnc_<Novel>' = a PDNC novel with human speaker labels (pdnc_prepare.py). Any other
+# book gets its own run folder (the LAB_RUNS name + '_<book>'), so books never mix either.
+BOOK = os.environ.get("LAB_BOOK", "book1")
+RUNS = os.path.join(ROOT, os.environ.get("LAB_RUNS", "runs") + ("" if BOOK == "book1" else "_" + BOOK))
 URL = "http://192.168.100.240:1234/api/v0/chat/completions"
 MODEL = "gemma-4-e4b-it-qat"
 # The phone spike's sampler (llama_spike_jni.cpp) — keep identical so results transfer.
@@ -22,10 +26,23 @@ def save_json(path, obj):
     json.dump(obj, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
-REF = load_json(os.path.join(DATA, "reference_book1.json"))
-SEGS = {c["index"]: c["segments"] for c in load_json(os.path.join(DATA, "segments_book1.json"))}
+REF = load_json(os.path.join(DATA, f"reference_{BOOK}.json"))
+SEGS = {c["index"]: c["segments"] for c in load_json(os.path.join(DATA, f"segments_{BOOK}.json"))}
 VOCAB = [k.strip() for k in open(os.path.join(DATA, "vocab.txt"), encoding="utf-8").read().split(",") if k.strip()]
 FULL_CAST = {c["canonical_name"]: c for c in REF["full_cast"] if c["canonical_name"] not in ("Narrator", "Unknown")}
+
+
+_CORR = None
+
+
+def corrections():
+    """{chunk: {line: speaker}}: reference mistakes confirmed by the judges, per book
+    (data/ref_corrections.json for book 1, data/ref_corrections_<book>.json otherwise; none = {})."""
+    global _CORR
+    if _CORR is None:
+        path = os.path.join(DATA, "ref_corrections.json" if BOOK == "book1" else f"ref_corrections_{BOOK}.json")
+        _CORR = load_json(path) if os.path.exists(path) else {}
+    return _CORR
 
 
 def chunk(i):

@@ -96,3 +96,101 @@ def pronoun_tags(segs, speakers, cast, window=8):
         if len(hits) == 1:
             out[k] = hits[0]
     return out
+
+
+# ================================================================ rules v2
+# Same three jobs as above, re-cut against PDNC's human labels (28 novels, LEDGER): the v1 rules were shaped
+# on book 1 alone. Text cues only - the app's chunk lines keep no paragraph breaks.
+_HON = "Mr|Mrs|Ms|Dr|St|Mme|Mlle|Rev|Col|Capt|Gen|Prof|Lt|Sgt|Hon|Messrs"
+_WORD2 = r"(?:(?:" + _HON + r")\.|[A-Z][\w'’-]+)"                       # 'Bennet', or an abbreviated title 'Mr.'
+_NAME2 = r"((?:[Tt]he\s+)?" + _WORD2 + r"(?:\s+" + _WORD2 + r"){0,2})"   # 'Lothar', 'Mr. Bennet', 'the Mock Turtle'
+NAME_FIRST = re.compile(r"^\s*" + _NAME2 + r"\s+(?:" + _V + r")\b")                 # 'Lothar replied.'
+VERB_FIRST = re.compile(r"^\s*(?:" + _V + r")\s+" + _NAME2 + r"(?![\w'’-])")       # 'said the Mouse'
+_ENDS_COMMA = re.compile(r",[\s\"'”’»]*$")       # the quote stops on a comma: its sentence goes on in the tag
+_PUNCT_NEXT = re.compile(r"^\s*[.,;:!?]")        # nothing between the verb and the punctuation
+_SENTENCE_END = re.compile(r"[.!?]\s*$")
+_LETTER = re.compile(r"[^\W\d_]")
+_GENDERED = {"mr", "mrs", "ms", "miss", "mme", "mlle", "madame", "lady", "lord", "sir"}
+
+
+def _form(f):
+    """A name as written, for whole-form comparison: 'Mr. Bennet' = 'mr bennet', 'The Mouse' = 'mouse'."""
+    f = re.sub(r"\s+", " ", f.replace(".", " ").replace("’", "'")).strip().lower()
+    return f[4:] if f.startswith("the ") else f
+
+
+def _who(raw, exact, toks):
+    """The ONE person a tag's name means, else None. A whole-form match ('Mrs. Bennet') beats name words,
+    which cannot tell her from 'Mr. Bennet'; a bare word ('John') must not fit a second person's name words."""
+    form = _form(raw)
+    words = form.split(" ")
+    ex = exact.get(form, [])
+    tk = tokens(raw)
+    hits = [n for n, fs in toks.items() if tk and tk <= fs]
+    if len(ex) == 1 and (len(words) > 1 or all(h == ex[0] for h in hits)):
+        return ex[0]
+    if not ex and len(hits) == 1 and not (set(words) & _GENDERED):
+        return hits[0]
+    return None
+
+
+def resolve2(segs, cast, labels=None):
+    """{segment index: canonical name} for a speech line with a NAME tag right after it.
+    'said Name' always counts (PDNC 99.6%). 'Name said' counts when the quote stops on a comma, or when the
+    punctuation follows the verb at once and the narration ends its sentence: 'Name began to think ...' is
+    narrative, and 'Name said,' / 'Name said:' after a finished quote introduces the NEXT quote."""
+    exact, toks = {}, {}
+    for m in cast:
+        fs = [m["canonical_name"]] + list(m.get("aliases", [])) + ([labels[m["canonical_name"]]] if labels else [])
+        for f in fs:
+            who = exact.setdefault(_form(f), [])
+            if m["canonical_name"] not in who:
+                who.append(m["canonical_name"])
+        toks[m["canonical_name"]] = {t for f in fs for t in tokens(f) if len(t) > 2}
+    out = {}
+    for k, s in enumerate(segs):
+        if s["kind"] != "SPEECH" or k + 1 >= len(segs) or segs[k + 1]["kind"] != "NARRATION":
+            continue
+        nxt = segs[k + 1]["text"]
+        mt = VERB_FIRST.match(nxt)
+        if not mt:
+            mt = NAME_FIRST.match(nxt)
+            if not mt:
+                continue
+            if not _ENDS_COMMA.search(s["text"]) and not (_PUNCT_NEXT.match(nxt[mt.end():])
+                                                           and _SENTENCE_END.search(nxt)):
+                continue
+        who = _who(mt.group(1), exact, toks)
+        if who:
+            out[k] = who
+    return out
+
+
+_SUBJ2 = (r"(?:(?:[Tt]he\s+)?" + _WORD2 + r"(?:\s+" + _WORD2 + r"){0,2}|[Hh]e|[Ss]he|[Tt]hey|[Ww]e|I"
+          r"|(?:[Tt]he|[Hh]is|[Hh]er|[Mm]y) \w+(?: \w+)?)")
+PURE_TAG2 = re.compile(r"^\s*(?:" + _SUBJ2 + r"\s+(?:" + _V + r")|(?:" + _V + r")\s+" + _SUBJ2 + r")(?![\w'’-])"
+                       r"(?P<tail>[\w\s,’'-]{0,25}),\s*$")
+
+
+def continuations2(segs):
+    """[(k, j)]: speech line k carries on the SENTENCE of speech line j = k-2 across a pure tag that ends in a
+    comma ('"Well," he said, "that is all."'): the first quote stops on a comma or the second starts in lower
+    case (PDNC 99.7%). A tag that ends in a full stop is left to the model: the next quote is the same
+    speaker only 61% of the time, and the text cannot say whether a new paragraph started."""
+    out = []
+    for k in range(2, len(segs)):
+        if segs[k]["kind"] == "SPEECH" and segs[k - 1]["kind"] == "NARRATION" and segs[k - 2]["kind"] == "SPEECH":
+            m = PURE_TAG2.match(segs[k - 1]["text"])
+            if not m or re.search(r"\band\b", m.group("tail")):
+                continue
+            first = _LETTER.search(segs[k]["text"])
+            if _ENDS_COMMA.search(segs[k - 2]["text"]) or (first and first.group().islower()):
+                out.append((k, k - 2))
+    return out
+
+
+def rules_for(opts):
+    """(name-tag rule, continuation rule) a variant's options select: override_tags / continue_tags = 2 pick
+    the v2 rules, any other true value the v1 rules."""
+    return (resolve2 if opts.get("override_tags") == 2 or opts.get("prefill_tags") == 2 else resolve,
+            continuations2 if opts.get("continue_tags") == 2 else continuations)

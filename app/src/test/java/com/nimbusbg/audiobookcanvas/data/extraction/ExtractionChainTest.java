@@ -67,11 +67,73 @@ public class ExtractionChainTest
     }
 
     @Test
+    public void choiceListTakesEveryFormTheChunkUsesAndDecodesItBack()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Mrs. Walker"), person("Mrs. Miller"),
+                person("George Wickham", "Mr. Wickham", "Wickham", "Captain Wickham"));
+        List<ChainSegment> s = segs(true, "“Come in,”", false, "said Mrs. Walker to Mrs. Miller, while Wickham bowed.",
+                true, "“Gladly.”");
+        JsonArray choices = ChainPasses.speakers(s, cast).schema.getAsJsonObject("properties").getAsJsonObject("L0")
+                .getAsJsonArray("enum");
+        List<String> names = new ArrayList<>();
+        for (JsonElement e : choices) { names.add(e.getAsString()); }
+        assertTrue(names.contains("Mrs. Walker"));          // the canonical name, however the label is cut
+        assertTrue(names.contains("Wickham"));              // an alias the chunk uses
+        assertFalse(names.contains("Captain Wickham"));     // an alias it does not use stays out
+        JsonObject reply = new JsonObject();
+        reply.addProperty("L0", "Mrs. Walker");
+        reply.addProperty("L2", "Wickham");
+        List<String> out = ChainPasses.speakersDecode(s, reply, cast);
+        assertEquals("Mrs. Walker", out.get(0));
+        assertEquals("George Wickham", out.get(2));
+    }
+
+    @Test
+    public void labelCountsWholeWordsNotLettersInsideAWord()
+    {
+        // 'Son' must not win on 'person' / 'Watson' / 'reason'
+        List<JsonObject> cast = Arrays.asList(person("John Beaver", "Son", "Beaver"));
+        String text = "No person had a reason to doubt Watson. Beaver came in. Beaver sat down.";
+        assertEquals("Beaver", ChainLabels.make(cast, text).get("John Beaver"));
+    }
+
+    @Test
     public void nameTagAfterSpeechResolvesTheSpeaker()
     {
         List<JsonObject> cast = Arrays.asList(person("Anduin Lothar", "Lothar"), person("Uther"));
         List<ChainSegment> s = segs(true, "“Hold the line,”", false, "Lothar replied.");
         assertEquals("Anduin Lothar", ChainTags.resolve(s, cast).get(0));
+    }
+
+    @Test
+    public void nameTagTakesTitlesAndTheAndTellsMrFromMrs()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Mr. Bennet"), person("Mrs. Bennet"), person("The Mouse"));
+        List<ChainSegment> s = segs(true, "“Nonsense!”", false, "cried Mrs. Bennet.",
+                true, "“Is it?”", false, "Mr. Bennet replied.",
+                true, "“I shall do nothing of the sort,”", false, "said the Mouse, getting up.");
+        Map<Integer, String> fixed = ChainTags.resolve(s, cast);
+        assertEquals("Mrs. Bennet", fixed.get(0));
+        assertEquals("Mr. Bennet", fixed.get(2));
+        assertEquals("The Mouse", fixed.get(4));
+    }
+
+    @Test
+    public void nameBeforeAVerbIsNotAlwaysATag()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Mrs. Elton"), person("Macdougal"));
+        // narrative, not a tag; and a tag that introduces the NEXT quote
+        List<ChainSegment> s = segs(true, "“Then she is no rule.”", false, "Mrs. Elton began to think she had been wrong.",
+                true, "“Two more, please.”", false, "Macdougal said,", true, "“Coming up.”");
+        assertTrue(ChainTags.resolve(s, cast).isEmpty());
+    }
+
+    @Test
+    public void aBareNameSharedByTwoPeopleIsNotResolved()
+    {
+        List<JsonObject> cast = Arrays.asList(person("John Beaver", "John"), person("John Andrew"));
+        List<ChainSegment> s = segs(true, "“I’m all right,”", false, "said John,");
+        assertTrue(ChainTags.resolve(s, cast).isEmpty());
     }
 
     @Test
@@ -82,6 +144,17 @@ public class ExtractionChainTest
         assertEquals(1, c.size());
         assertEquals(2, c.get(0)[0]);
         assertEquals(0, c.get(0)[1]);
+        // either word order
+        assertEquals(1, ChainTags.continuations(segs(true, "“Well,”", false, "said he,", true, "“That is all.”")).size());
+    }
+
+    @Test
+    public void aTagThatEndsItsSentenceIsLeftToTheModel()
+    {
+        // the next quote may open a new paragraph with another speaker: the text cannot tell
+        assertTrue(ChainTags.continuations(segs(true, "“Good night,”", false, "he breathed.", true, "“Good night.”")).isEmpty());
+        // a finished quote, then a tag for the quote that follows
+        assertTrue(ChainTags.continuations(segs(true, "“Stop.”", false, "Bill said,", true, "“Come on.”")).isEmpty());
     }
 
     @Test

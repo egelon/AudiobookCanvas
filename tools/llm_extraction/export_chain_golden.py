@@ -4,7 +4,7 @@ roster merge / alias cleaning / label / tag paths are all exercised) and records
 the assembled output and final roster. A throwaway JVM test replays the replies through the Java chain and
 requires byte-identical requests and identical output.
 
-python -I export_chain_golden.py [chains/best6.json]   ->  runs/golden/chain_golden.json (quotes the book:
+python -I export_chain_golden.py [chains/best8.json]   ->  runs/golden/chain_golden.json (quotes the book:
 gitignored, never commit)."""
 import json
 import os
@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import lab.common as common  # noqa: E402
 
-CFG = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "chains", "best6.json")
+CFG = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "chains", "best8.json")
 POOL = []
 for c in common.REF["full_cast"]:
     POOL.append(c["canonical_name"])
