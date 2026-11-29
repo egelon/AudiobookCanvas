@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The multi-pass chunk extraction for the free cloud models (the PC lab's {@code chains/best7.json}, ported
+ * The multi-pass chunk extraction for the free cloud models (the PC lab's {@code chains/best8.json}, ported
  * from {@code tools/llm_extraction/chain.py}). Six small requests per chunk instead of gpt-5.4's one:
  * profile &rarr; cast &rarr; (roster merge) &rarr; speakers &rarr; scenes &rarr; sound &rarr; delivery, each
  * pass fed its predecessors' output. The result is the SAME production JSON object

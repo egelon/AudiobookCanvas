@@ -67,6 +67,37 @@ public class ExtractionChainTest
     }
 
     @Test
+    public void choiceListTakesEveryFormTheChunkUsesAndDecodesItBack()
+    {
+        List<JsonObject> cast = Arrays.asList(person("Mrs. Walker"), person("Mrs. Miller"),
+                person("George Wickham", "Mr. Wickham", "Wickham", "Captain Wickham"));
+        List<ChainSegment> s = segs(true, "“Come in,”", false, "said Mrs. Walker to Mrs. Miller, while Wickham bowed.",
+                true, "“Gladly.”");
+        JsonArray choices = ChainPasses.speakers(s, cast).schema.getAsJsonObject("properties").getAsJsonObject("L0")
+                .getAsJsonArray("enum");
+        List<String> names = new ArrayList<>();
+        for (JsonElement e : choices) { names.add(e.getAsString()); }
+        assertTrue(names.contains("Mrs. Walker"));          // the canonical name, however the label is cut
+        assertTrue(names.contains("Wickham"));              // an alias the chunk uses
+        assertFalse(names.contains("Captain Wickham"));     // an alias it does not use stays out
+        JsonObject reply = new JsonObject();
+        reply.addProperty("L0", "Mrs. Walker");
+        reply.addProperty("L2", "Wickham");
+        List<String> out = ChainPasses.speakersDecode(s, reply, cast);
+        assertEquals("Mrs. Walker", out.get(0));
+        assertEquals("George Wickham", out.get(2));
+    }
+
+    @Test
+    public void labelCountsWholeWordsNotLettersInsideAWord()
+    {
+        // 'Son' must not win on 'person' / 'Watson' / 'reason'
+        List<JsonObject> cast = Arrays.asList(person("John Beaver", "Son", "Beaver"));
+        String text = "No person had a reason to doubt Watson. Beaver came in. Beaver sat down.";
+        assertEquals("Beaver", ChainLabels.make(cast, text).get("John Beaver"));
+    }
+
+    @Test
     public void nameTagAfterSpeechResolvesTheSpeaker()
     {
         List<JsonObject> cast = Arrays.asList(person("Anduin Lothar", "Lothar"), person("Uther"));

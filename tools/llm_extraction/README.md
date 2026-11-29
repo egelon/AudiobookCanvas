@@ -95,7 +95,8 @@ decodes the phone's replies with the same decoders and compares them with the PC
 metric, speaker line agreement) and reports phone time per pass. Export dirs quote the novel: keep them
 under `runs/`.
 
-**The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best7.json` (best6 + the v2 speech-tag rules, speakers v23).
+**The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best8.json` (best6 + the v2 speech-tag rules, the wider speaker choice list and whole-word label
+counts: speakers v25).
 It must stay byte-identical to `chain.py`:
 - `gen_java_prompts.py [chain config]` regenerates `ChainPrompts.java` from the variants; never hand-edit it.
   A variant OPTION change must also be ported in `ChainPasses`.
