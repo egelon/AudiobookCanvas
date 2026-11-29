@@ -29,7 +29,10 @@ public final class SoundGenKeys {
      * it is regenerated.
      *
      * <p>{@code p2}: beds are generated at 65.38 s and only their steady part is looped
-     * ({@link SoundGenAudio#steadyRegion}); {@code p1} looped the whole 38.6 s clip.</p>
+     * ({@link SoundGenAudio#steadyRegion}); {@code p1} looped the whole 38.6 s clip. One change of
+     * that chain kept {@code p2} on purpose: the steady part is now measured from the plateau instead
+     * of the median, and a bed without one gets a second take. The beds the first form rejected were
+     * never stored, and those it stored are steady loops by either form.</p>
      */
     public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p2";
 

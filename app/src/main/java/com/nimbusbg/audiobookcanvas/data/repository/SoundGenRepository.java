@@ -285,7 +285,8 @@ public final class SoundGenRepository
     // ---- generation ----------------------------------------------------------------------
 
     /**
-     * Makes sure every want has a generated sound, generating the missing ones in one engine batch,
+     * Makes sure every want has a generated sound, generating the missing ones in one engine batch
+     * (and a second one for the beds that came out with no steady part, each taken once more),
      * and blocks until that is done (minutes when it generates; unbounded while it waits for the
      * big-model lease).
      *
@@ -302,7 +303,8 @@ public final class SoundGenRepository
      *                              call: a call still queued never runs, a wait for the lease is
      *                              abandoned, and a batch already inside the engine ends as soon as
      *                              the engine notices (the real engine is native code and mostly
-     *                              runs on; what it stored stays). The lease is released in every case
+     *                              runs on; what it stored stays, and no second take is started).
+     *                              The lease is released in every case
      */
     public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
                                        @Nullable Listener l) throws InterruptedException
@@ -504,6 +506,12 @@ public final class SoundGenRepository
         int generated = 0;
         for (int take = 1; take <= BED_TAKES && !batch.isEmpty(); take++)
         {
+            if (take > 1 && Thread.currentThread().isInterrupted())
+            {
+                // The native engine mostly runs on through an interrupt, so the first batch can come
+                // back whole for a caller that gave up: no second take for that caller.
+                throw new InterruptedException("interrupted before take " + take);
+            }
             float[][][] raws = runEngine(projectId, batch, requests, l);
             if (raws == null)
             {

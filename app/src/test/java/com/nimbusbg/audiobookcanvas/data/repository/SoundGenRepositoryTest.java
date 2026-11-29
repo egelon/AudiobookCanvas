@@ -50,6 +50,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.IntToDoubleFunction;
 
@@ -1126,6 +1127,52 @@ public class SoundGenRepositoryTest
 
         assertEquals(2, next.generated);
         assertEquals("nothing of the aborted batch was stored", 0, next.reused);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    /**
+     * The real engine is native and mostly runs on through an interrupt, so a cancelled call can come
+     * back from its first batch with a rejected bed. It must not start the second take: the caller
+     * gave up, and the lease is wanted by whoever is next.
+     */
+    @Test
+    public void anInterruptedCallerGetsNoSecondTake() throws Exception
+    {
+        engine.clipFor = req -> {
+            // Works on until the cancelled call's interrupt has arrived, and leaves the flag set.
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SOON_MS);
+            while (!Thread.currentThread().isInterrupted() && System.nanoTime() < deadline)
+            {
+                LockSupport.parkNanos(1_000_000);
+            }
+            return allSlope(req);
+        };
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        Thread job = new Thread(() -> {
+            try
+            {
+                repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+            }
+            catch (Throwable e)
+            {
+                thrown.set(e);
+            }
+        });
+        job.start();
+        assertTrue(engine.entered.await(SOON_MS, TimeUnit.MILLISECONDS));
+
+        job.interrupt();
+        job.join(SOON_MS);
+
+        assertFalse(job.isAlive());
+        assertTrue(String.valueOf(thrown.get()), thrown.get() instanceof InterruptedException);
+
+        engine.clipFor = FakeEngine::sound;
+        Outcome next = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, next.generated);
+        assertEquals("the cancelled call's one batch, then this call's: no second take in between",
+                2, engine.calls.get());
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
