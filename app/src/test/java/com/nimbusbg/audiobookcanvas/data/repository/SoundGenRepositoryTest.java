@@ -8,6 +8,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.util.Log;
 
 import androidx.room.Room;
 import androidx.test.core.app.ApplicationProvider;
@@ -30,6 +31,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowLog;
 
 import java.io.File;
 import java.io.IOException;
@@ -48,6 +50,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.IntToDoubleFunction;
 
 /**
  * {@link SoundGenRepository} over an in-memory Room database and a fake engine (no native code): what
@@ -532,9 +535,10 @@ public class SoundGenRepositoryTest
         Sa3Engine.Request bed = engine.requests.get(0);
         assertEquals(SoundGenPrompts.build("bed", "desert", 3, "fantasy"), bed.prompt);
         assertTrue(bed.prompt, bed.prompt.startsWith("intense ") && bed.prompt.endsWith(", fantasy"));
-        assertEquals(38.6f, bed.seconds, 0f);
-        assertEquals("a bed fills DiT rung 416 exactly", 416, Sa3Engine.ditRung(Sa3Engine.latents(bed.seconds)));
-        assertEquals(416, Sa3Engine.latents(bed.seconds));
+        assertEquals(65.38f, bed.seconds, 0f);
+        assertEquals(65.38f, SoundGenRepository.BED_SECONDS, 0f);
+        assertEquals("a bed fills DiT rung 704 exactly", 704, Sa3Engine.latents(bed.seconds));
+        assertEquals("704 latents is a rung, not a length padded up to one", 704, Sa3Engine.ditRung(704));
         assertEquals(SoundGenKeys.seed(projectId, "gen:bed:desert:3"), bed.seed);
 
         Sa3Engine.Request shot = engine.requests.get(1);
@@ -549,9 +553,10 @@ public class SoundGenRepositoryTest
     {
         Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
 
-        // Bed: the 2 s crossfade is folded away, whole-clip RMS at -21 dBFS.
+        // Bed: level over its whole 65.38 s, so all 65 whole seconds are kept; the 2 s crossfade is
+        // folded away, whole-clip RMS at -21 dBFS.
         Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
-        assertEquals(Math.round(38.6f * SR) - 88200, bed.frames);
+        assertEquals(65 * SR - 88200, bed.frames);
         assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
 
         // One-shot: the fake's sound lasts 1 s; the silence after it is cut (plus the 50 ms fade),
@@ -559,6 +564,125 @@ public class SoundGenRepositoryTest
         Wav shot = Wav.read(new File(out.assets.get(FOOTSTEPS).getFilePath()));
         assertEquals(SR + 2205, shot.frames);
         assertEquals(-13.0, shot.rmsDbfs(0, SR), 0.2);
+    }
+
+    // ---- beds: only the steady part is looped -------------------------------------------------
+
+    /**
+     * The shape the model gives about half its beds: a fade-in over the first 2 s and a tail that
+     * falls 6 dB every second from 56 s on. Only seconds 2..56 are within 3 dB of the body.
+     */
+    @Test
+    public void bedWithFadeInAndDecayIsCroppedToItsSteadyPart() throws Exception
+    {
+        engine.clipFor = req -> req.seconds < 10 ? FakeEngine.sound(req) : FakeEngine.shaped(req,
+                second -> second == 0 ? -20 : second == 1 ? -8 : second < 56 ? 0 : -6 * (second - 55));
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(2, out.generated);
+        assertEquals(0, out.failed);
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        int steadyFrames = (56 - 2) * SR;
+        assertEquals("the steady part, less the 2 s folded into the loop", steadyFrames - 88200, bed.frames);
+        double middle = bed.rmsDbfs(bed.frames / 2, bed.frames / 2 + SR);
+        assertEquals("the loop ends as loud as its middle", middle, bed.rmsDbfs(bed.frames - SR, bed.frames), 1.5);
+        assertEquals("and starts as loud", middle, bed.rmsDbfs(0, SR), 1.5);
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+        assertEquals("a long steady part is not worth a warning", 0, warnings().size());
+    }
+
+    /** Loud and 10 dB quieter in turn, 8 s each: nothing is level for the 12 s a loop needs. */
+    @Test
+    public void bedSteadyForOnlyEightSecondsFailsAndLeavesNothing() throws Exception
+    {
+        engine.clipFor = req -> req.seconds < 10 ? FakeEngine.sound(req)
+                : FakeEngine.shaped(req, second -> (second / 8) % 2 == 0 ? 0 : -10);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(1, out.failed);
+        assertEquals("the one-shot of the same batch is not affected", 1, out.generated);
+        assertNull(out.assets.get(DESERT_BED));
+        assertNotNull(out.assets.get(FOOTSTEPS));
+        assertEquals(1, db.ambienceAssetDao().getForProject(projectId).size());
+        assertEquals("only the one-shot's file: no bed .wav, no .tmp", 1, filesOf(projectId).length);
+    }
+
+    /** The limit itself: 12 s of steady sound makes a loop (of 10 s), 11 s does not. */
+    @Test
+    public void bedSteadyForTwelveSecondsIsKeptAndElevenFails() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 12) % 2 == 0 ? 0 : -10);
+        Outcome twelve = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, twelve.generated);
+        assertEquals(12 * SR - 88200, Wav.read(new File(twelve.assets.get(DESERT_BED).getFilePath())).frames);
+
+        Want wind = new Want("bed", "wind", 2);
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 11) % 2 == 0 ? 0 : -10);
+        Outcome eleven = repo.ensureGeneratedSync(projectId, Collections.singletonList(wind), null, null);
+
+        assertEquals(1, eleven.failed);
+        assertNull(eleven.assets.get(wind));
+        assertEquals("only the first bed's row", 1, db.ambienceAssetDao().getForProject(projectId).size());
+    }
+
+    /** Between 12 and 20 s the bed is used, and the log says that its loop is short. */
+    @Test
+    public void bedSteadyForFifteenSecondsIsKeptWithAWarning() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 15) % 2 == 0 ? 0 : -10);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(15 * SR - 88200, bed.frames);
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+        assertEquals(1, warnings().size());
+        assertTrue(warnings().get(0), warnings().get(0).contains(DESERT_BED.toString()));
+    }
+
+    /** A level 20 s is long enough to say nothing about. */
+    @Test
+    public void bedSteadyForTwentySecondsIsKeptWithoutAWarning() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 20) % 2 == 0 ? 0 : -10);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(20 * SR - 88200, Wav.read(new File(out.assets.get(DESERT_BED).getFilePath())).frames);
+        assertEquals(0, warnings().size());
+    }
+
+    /**
+     * A sound that stops after 25 s and leaves 40 s of hiss at -80 dBFS: the hiss is the longest level
+     * part of the clip, and normalizing would lift it by 59 dB into a bed. The clip as a whole is loud
+     * enough to pass the raw check, so the part that is kept is judged too.
+     */
+    @Test
+    public void bedWhoseSteadyPartIsTheDeadTailFails() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> second < 25 ? 0 : -55.2);   // 0.1 -> 0.000173
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.failed);
+        assertEquals(0, out.generated);
+        assertEquals(0, db.ambienceAssetDao().getForProject(projectId).size());
+        assertEquals(0, filesOf(projectId).length);
+    }
+
+    /** A one-shot is not a loop: its shape is its sound, and nothing of it is cropped as "unsteady". */
+    @Test
+    public void oneShotIsNotJudgedForSteadiness() throws Exception
+    {
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertEquals("1 s of sound in a 4.45 s clip", 1, out.generated);
+        assertEquals(SR + 2205, Wav.read(new File(out.assets.get(FOOTSTEPS).getFilePath())).frames);
     }
 
     /** R17: the RAW clip is judged, because post-processing would hide a NaN and lift near-silence. */
@@ -864,6 +988,20 @@ public class SoundGenRepositoryTest
         return db.projectWithMetadataDao().getProjectIdByRowId(rowId);
     }
 
+    /** The repository's own WARN lines of this test. */
+    private static List<String> warnings()
+    {
+        List<String> out = new ArrayList<>();
+        for (ShadowLog.LogItem item : ShadowLog.getLogsForTag("SoundGenRepository"))
+        {
+            if (item.type == Log.WARN)
+            {
+                out.add(item.msg);
+            }
+        }
+        return out;
+    }
+
     private File[] filesOf(int project)
     {
         File[] files = SoundGenRepository.projectDir(context, project).listFiles();
@@ -1040,6 +1178,23 @@ public class SoundGenRepositoryTest
         static float[][] sound(Sa3Engine.Request req)
         {
             return noise(req, 0.1f, req.seconds < 10 ? 1f : req.seconds);
+        }
+
+        /**
+         * A full-length clip of uniform noise (amplitude 0.1 at 0 dB) whose level is set second by
+         * second: {@code dbAtSecond} gives each whole second's gain in dB (the last, partial second
+         * included).
+         */
+        static float[][] shaped(Sa3Engine.Request req, IntToDoubleFunction dbAtSecond)
+        {
+            float[][] clip = noise(req, 0.1f, req.seconds);
+            for (int i = 0; i < clip[0].length; i++)
+            {
+                float gain = (float) Math.pow(10, dbAtSecond.applyAsDouble(i / SR) / 20);
+                clip[0][i] *= gain;
+                clip[1][i] *= gain;
+            }
+            return clip;
         }
 
         /** {@code [2][round(seconds * 44100)]}: uniform noise of {@code amplitude} for {@code soundSeconds}. */

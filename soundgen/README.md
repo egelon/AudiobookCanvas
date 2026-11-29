@@ -36,12 +36,12 @@ SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNP
   once per batch.
   - A request that cannot run (length over the largest rung, seconds ≤ 0) fails the whole batch before
     any model is opened.
-  - The returned clips all sit on the Java heap at once (a 38.6 s bed is about 13.6 MB), so the caller
-    bounds the batch size.
+  - The returned clips all sit on the Java heap at once (a 65.38 s bed is about 23 MB, a 38.6 s one
+    13.6 MB), so the caller bounds the batch size.
 - **Rungs.** The DiT has fixed lengths ("rungs") of 8, 48, 96, 192, 416, 704, 1056 and 1292 latents,
   where `L = ceil(seconds · 44100 / 4096)`. A length between rungs runs on the next rung up and pays for
-  all of it. 17.8 s (192), 38.6 s (416) and 4.45 s (48) are exact rungs; 4.46 s is already 49 latents and
-  runs on rung 96, at about twice the work.
+  all of it. 17.8 s (192), 38.6 s (416), 65.38 s (704) and 4.45 s (48) are exact rungs; 4.46 s is already
+  49 latents and runs on rung 96, at about twice the work.
 - **Per-request state in a shared model.** One DiT instance serves requests on different rungs. Its
   buffers are created per rung signature, and every conditioning input (text states, mask, seconds, the
   length-dependent attention mask) is rewritten for each request. The global-conditioning cache is per
@@ -76,9 +76,9 @@ SAME-S rung decoder → float audio. It runs on LiteRT `CompiledModel`, CPU/XNNP
 - **One caller in `:app`.** `data/repository/SoundGenRepository` is the only main-code class that
   constructs an `Sa3Engine`: a fresh engine per batch, on its one static engine thread, behind
   `SoundGenSupport.isDeviceSupported` and the `BigModelGate` lease (contracts in the data-layer
-  `CLAUDE.md`; map in `docs/architecture/audio-pipeline.md`). It chooses the clip lengths (38.6 s beds,
-  4.45 s one-shots: exact rungs), 4 threads and 8 steps, and does all post-processing (loop, trim,
-  loudness) itself. The engine returns raw float audio and judges nothing.
+  `CLAUDE.md`; map in `docs/architecture/audio-pipeline.md`). It chooses the clip lengths (65.38 s beds,
+  4.45 s one-shots: exact rungs), 4 threads and 8 steps, and does all post-processing (a bed's steady
+  part, loop, trim, loudness) itself. The engine returns raw float audio and judges nothing.
 
 ## Model folder
 
@@ -122,22 +122,35 @@ Batches run by `:app`'s scene jobs, read from the engine's own log lines:
 | 1 bed + 2 one-shots | 6.3 s | 1.1 s | 0.3 + 3.5 s | 1.3 s | 2.1 GB |
 | 1 one-shot | 1.5 s | 0.7 s | 0.1 + 0.5 s | 0.2 s | 2.5 GB |
 | 3 beds + 2 one-shots, phone at thermal status 4 | 25.5 s | 2.6 s | 0.5 + 15.9 s | 6.3 s | 1.9 GB |
+| 2 beds of 65.38 s + 2 one-shots (2026-11-30, screen off) | 23.0 s | 1.9 s | 0.4 + 15.7 s | 5.0 s | 1.9 GB |
+| 1 bed of 65.38 s (2026-11-30, screen off) | 11.9 s | 1.6 s | 0.3 + 7.4 s | 2.5 s | 1.9 GB |
 
+- The beds of the first four rows are 38.6 s, the length `:app` asked for until 2026-11-30.
 - A 38.6 s bed costs about 2.4–2.6 s of DiT (about 300 ms a step) and 1.0–1.5 s of decoding; a 4.45 s
-  one-shot about 0.5–0.6 s and 0.1–0.2 s. The weight caches make a model load 0.1–0.3 s. On a phone
-  that is already hot (thermal status 4, straight after a long on-device analysis run) everything takes
-  about twice as long.
+  one-shot about 0.5–0.6 s and 0.1–0.2 s. A 65.38 s bed (rung 704, what `:app` asks for now) costs about
+  7.0–7.3 s of DiT (about 875–910 ms a step) and 2.3–2.4 s of decoding: about 2.4 times a 38.6 s bed, not
+  1.7 times, because a DiT step grows faster than the length. Those two rows were measured with the
+  screen off, where the one-shots of the same batch were about 20% slower than in the rows above. The
+  weight caches make a model load 0.1–0.3 s. On a phone that is already hot (thermal status 4, straight
+  after a long on-device analysis run) everything takes about twice as long.
 - The peak RSS figure is the process high-water mark, so it also counts whatever else the app holds.
 - **A raw clip's level is not flat.** Six 38.6 s beds were measured, each from a different prompt. Every
   one starts 5–19 dB down in its first second. Five of them fall by 13–22 dB over their last 4–9 s (the
   sixth by about 6 dB), as if the model ended the sound inside the requested length. The cause is not
   investigated. The port passes PARITY against Stability's runtime, so this is how the model renders
-  these prompts at this length, not a port defect. A caller that loops a clip must deal with it: `:app`'s
-  2 s tail-into-head crossfade makes the wrap continuous but leaves that dip once per loop (see the
-  audio-pipeline doc's gotchas). It depends on the prompt: seven more beds, measured on 2026-11-29 as
-  `:app` stored them, gave five that are level over the whole loop (rain, river, fire, frogs, a room
-  tone) and two with the fade-in and the falling tail (birdsong, which ends in 5 s of silence, and an
-  eerie texture).
+  these prompts at this length, not a port defect. It depends on the prompt: seven more beds, measured on
+  2026-11-29 as `:app` stored them, gave five that are level over the whole loop (rain, river, fire,
+  frogs, a room tone) and two with the fade-in and the falling tail (birdsong, which ends in 5 s of
+  silence, and an eerie texture). A caller that loops a clip must deal with it: a 2 s tail-into-head
+  crossfade makes the wrap continuous but leaves a dip once per loop, so since 2026-11-30 `:app` asks
+  for 65.38 s and loops only the steady part of the clip (see the audio-pipeline doc's gotchas for
+  what that solves and what it does not).
+- **A longer clip does not simply have a longer level middle.** Eleven raw beds of 65.38 s were measured
+  on 2026-11-30 (per-second level): six stay within about 3 dB from end to end (two room tones, rain,
+  river, fire, frogs); three have a level body with a 3–5 s fade-in and a 7–12 s dying tail (a tension
+  drone, a mystery texture, birdsong); and two are one slow swell: an eerie texture (rises for about 30
+  s, falls over its last 14 s) and a desert wind (13 s fade-in, a 27 s plateau, 25 s of decay, where the
+  38.6 s clip of the same prompt had held its level for 24 s).
 - Raw output is quiet and varies a lot between prompts: whole-clip RMS from 0.002 (about −54 dBFS, a
   fabric rustle and cicadas) to 0.173 (a storm bed). The caller normalizes loudness.
 

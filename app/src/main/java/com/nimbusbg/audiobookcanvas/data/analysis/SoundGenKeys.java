@@ -22,12 +22,16 @@ public final class SoundGenKeys {
     }
 
     /**
-     * Everything that decides what a prompt sounds like: model + weights revision, step count, and
-     * the prompt-table version {@code pN}. Bump {@code pN} whenever {@link SoundGenPrompts} changes
-     * a phrase or a template — {@link #isCurrent} then marks every earlier sound stale, so it is
-     * regenerated.
+     * Everything that decides what a stored sound sounds like: model + weights revision, step count,
+     * and the recipe version {@code pN}. Bump {@code pN} whenever a stored sound would come out
+     * different: {@link SoundGenPrompts} changes a phrase or a template, or the generated length or
+     * the post-processing chain changes. {@link #isCurrent} then marks every earlier sound stale, so
+     * it is regenerated.
+     *
+     * <p>{@code p2}: beds are generated at 65.38 s and only their steady part is looped
+     * ({@link SoundGenAudio#steadyRegion}); {@code p1} looped the whole 38.6 s clip.</p>
      */
-    public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p1";
+    public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p2";
 
     /** The cue roles as used in keys and prompts: the cue's {@code role}, lower-cased. */
     public static final String ROLE_BED = "bed";

@@ -1,9 +1,11 @@
 package com.nimbusbg.audiobookcanvas.data.analysis;
 
+import java.util.Arrays;
+
 /**
- * Post-processing for a freshly generated sound, before it is written to disk: make a bed loop
- * seamlessly, cut the dead air after a one-shot, and bring both to the loudness of the bundled
- * packs.
+ * Post-processing for a freshly generated sound, before it is written to disk: keep the level part
+ * of a bed and make it loop seamlessly, cut the dead air after a one-shot, and bring both to the
+ * loudness of the bundled packs.
  *
  * <p>Clips are float PCM, one array per channel ({@code [2][n]} stereo at 44.1 kHz; any channel
  * count works), full scale = ±1.0. Every method is pure float math: it returns NEW arrays and
@@ -33,6 +35,18 @@ public final class SoundGenAudio {
     /** Bed loop crossfade: 2 s at 44.1 kHz. */
     public static final int LOOP_CROSSFADE_FRAMES = 88200;
 
+    /** Block length a bed's level is judged over ({@link #steadyRegion}): 1 s at 44.1 kHz. */
+    public static final int STEADY_BLOCK_FRAMES = 44100;
+
+    /** A block is steady when its level is within this many dB of the clip's median block. */
+    public static final float STEADY_TOLERANCE_DB = 3f;
+
+    /** A bed whose steady part is shorter than this (12 s) cannot make a loop: a failed sound. */
+    public static final int STEADY_MIN_FRAMES = 12 * 44100;
+
+    /** A steady part shorter than this (20 s) is used, but worth a warning in the log. */
+    public static final int STEADY_WARN_FRAMES = 20 * 44100;
+
     /** One-shot fade-out: 50 ms at 44.1 kHz. */
     public static final int ONESHOT_FADE_FRAMES = 2205;
 
@@ -50,6 +64,78 @@ public final class SoundGenAudio {
 
     /** Block length the trailing-silence trim measures level over: 50 ms at 44.1 kHz. */
     private static final int TRIM_BLOCK_FRAMES = 2205;
+
+    /**
+     * Finds the part of a clip that holds one level: the longest run of consecutive blocks whose
+     * RMS is within {@code toleranceDb} of the MEDIAN block's, above or below.
+     *
+     * <p>It is what makes a generated bed loopable. The model often fades a sound in over its first
+     * seconds and lets it die away over its last ones; looped whole, such a clip nearly vanishes
+     * once per loop. The median block is the clip's body as long as more than half of it sounds
+     * alike, so the fades fall outside the run however deep they are. A clip that is mostly fade
+     * has its median on a slope instead, and the run is then a short piece of that slope.</p>
+     *
+     * <p>Level is measured over all channels together, in whole blocks from the clip's start; frames
+     * after the last whole block are never part of the region. With an even number of blocks the
+     * median is the louder of the two middle ones, so it is always a real block's level. Of two runs
+     * of the same length the earlier one wins.</p>
+     *
+     * @param blockFrames frames per block (e.g. {@link #STEADY_BLOCK_FRAMES})
+     * @param toleranceDb the allowed distance from the median, in dB (its sign is ignored)
+     * @return {@code {startFrame, endFrame}} (end exclusive), both multiples of {@code blockFrames};
+     *         {@code {0, 0}} when there is nothing to be steady at: a clip shorter than one block, a
+     *         block length of 0 or less, or a median block that is silent
+     */
+    public static int[] steadyRegion(float[][] clip, int blockFrames, float toleranceDb) {
+        int blocks = blockFrames <= 0 ? 0 : frames(clip) / blockFrames;
+        if (blocks == 0) {
+            return new int[] {0, 0};
+        }
+        double[] meanSquare = blockMeanSquares(clip, blocks * blockFrames, blockFrames);
+        double[] sorted = meanSquare.clone();
+        Arrays.sort(sorted);
+        double median = sorted[blocks / 2];
+        if (!(median >= SILENCE_FLOOR * SILENCE_FLOOR)) {
+            return new int[] {0, 0};
+        }
+        double ratio = Math.pow(10.0, Math.abs(toleranceDb) / 10.0); // mean squares: power, not amplitude
+        double low = median / ratio;
+        double high = median * ratio;
+        int bestStart = 0;
+        int bestBlocks = 0;
+        int runStart = 0;
+        for (int b = 0; b <= blocks; b++) {
+            if (b < blocks && meanSquare[b] >= low && meanSquare[b] <= high) {
+                continue;
+            }
+            if (b - runStart > bestBlocks) { // strictly longer: a tie keeps the earlier run
+                bestStart = runStart;
+                bestBlocks = b - runStart;
+            }
+            runStart = b + 1;
+        }
+        return new int[] {bestStart * blockFrames, (bestStart + bestBlocks) * blockFrames};
+    }
+
+    /**
+     * Frames {@code [start, end)} of every channel, as a new clip.
+     *
+     * @param start first frame kept; clamped to the clip
+     * @param end   frame after the last one kept; clamped to the clip, and an {@code end} at or
+     *              before {@code start} gives an empty clip
+     */
+    public static float[][] crop(float[][] clip, int start, int end) {
+        int n = frames(clip);
+        int from = Math.max(0, Math.min(start, n));
+        int to = Math.max(from, Math.min(end, n));
+        float[][] out = new float[clip.length][to - from];
+        for (int c = 0; c < clip.length; c++) {
+            for (int i = from; i < to; i++) {
+                out[c][i - from] = finite(clip[c][i]);
+            }
+        }
+        return out;
+    }
 
     /**
      * Turns a clip into one that loops without a seam when played end to start.

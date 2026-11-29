@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -67,8 +68,12 @@ public final class SoundGenRepository
 {
     private static final String TAG = "SoundGenRepository";
 
-    /** Clip lengths that fill a DiT rung exactly: 416 latents for a bed, 48 for a one-shot. */
-    static final float BED_SECONDS = 38.6f;
+    /**
+     * Clip lengths that fill a DiT rung exactly: 704 latents for a bed, 48 for a one-shot. A bed is
+     * generated much longer than a loop needs, because the model often fades a sound in and lets it
+     * die away inside the requested length: only its steady part is looped ({@link #steadyLoop}).
+     */
+    static final float BED_SECONDS = 65.38f;
     static final float ONESHOT_SECONDS = 4.45f;
     /** Engine worker threads, and sampler steps (part of {@link SoundGenKeys#GENERATOR_ID}: "steps8"). */
     private static final int ENGINE_THREADS = 4;
@@ -512,11 +517,20 @@ public final class SoundGenRepository
             Log.e(TAG, "sound generation failed for " + batch.size() + " sound(s) of project " + projectId, t);
             return 0;
         }
+        // The raw clips are the batch's big memory (a bed is 23 MB of floats, and a scene can want
+        // three): each one is let go as soon as its sound is stored.
+        float[][][] raws = new float[batch.size()][][];
+        for (int i = 0; i < raws.length; i++)
+        {
+            raws[i] = clips != null && i < clips.size() ? clips.get(i) : null;
+        }
+        clips = null;
         int generated = 0;
         for (int i = 0; i < batch.size(); i++)
         {
             Want w = batch.get(i);
-            float[][] raw = clips != null && i < clips.size() ? clips.get(i) : null;
+            float[][] raw = raws[i];
+            raws[i] = null;
             AmbienceAsset stored = null;
             try
             {
@@ -557,11 +571,14 @@ public final class SoundGenRepository
             return null;
         }
         float[][] clip = isBed(w)
-                ? SoundGenAudio.normalizeRms(SoundGenAudio.makeLoop(raw, SoundGenAudio.LOOP_CROSSFADE_FRAMES),
-                        SoundGenAudio.BED_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS)
+                ? steadyLoop(w, raw)
                 : SoundGenAudio.normalizeActiveRms(SoundGenAudio.trimTrailingSilence(raw, SoundGenAudio.SILENCE_DB,
                         SoundGenAudio.ONESHOT_FADE_FRAMES),
                         SoundGenAudio.ONESHOT_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS, ACTIVE_RMS_FRAME);
+        if (clip == null)
+        {
+            return null;   // steadyLoop has logged why
+        }
         if (clip[0].length == 0)
         {
             Log.w(TAG, "nothing left after post-processing for " + w);
@@ -607,6 +624,43 @@ public final class SoundGenRepository
             throw e;
         }
         return row;
+    }
+
+    /**
+     * A raw bed as the loop that is stored: its steady part only, the tail of that folded into its
+     * head, at the packs' loudness.
+     *
+     * @return the loop, or null when the clip has no steady part long enough to loop
+     *         ({@link SoundGenAudio#STEADY_MIN_FRAMES}), or when that part is near-silent (a sound
+     *         that stopped early leaves a level, dead tail, which normalizing would lift into a bed)
+     */
+    @Nullable
+    private static float[][] steadyLoop(Want w, float[][] raw)
+    {
+        int[] region = SoundGenAudio.steadyRegion(raw, SoundGenAudio.STEADY_BLOCK_FRAMES,
+                SoundGenAudio.STEADY_TOLERANCE_DB);
+        int frames = region[1] - region[0];
+        String kept = String.format(Locale.US, "%s: steady part %.1f s (%.1f-%.1f s of %.1f s)", w,
+                frames / (float) Sa3Engine.SR, region[0] / (float) Sa3Engine.SR,
+                region[1] / (float) Sa3Engine.SR, raw[0].length / (float) Sa3Engine.SR);
+        if (frames < SoundGenAudio.STEADY_MIN_FRAMES)
+        {
+            Log.w(TAG, "no steady part long enough to loop: " + kept);
+            return null;
+        }
+        float[][] clip = SoundGenAudio.crop(raw, region[0], region[1]);
+        if (!isUsable(clip))
+        {
+            Log.w(TAG, "the steady part is near-silent: " + kept);
+            return null;
+        }
+        Log.i(TAG, kept);
+        if (frames < SoundGenAudio.STEADY_WARN_FRAMES)
+        {
+            Log.w(TAG, "short loop: " + kept);
+        }
+        clip = SoundGenAudio.makeLoop(clip, SoundGenAudio.LOOP_CROSSFADE_FRAMES);
+        return SoundGenAudio.normalizeRms(clip, SoundGenAudio.BED_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS);
     }
 
     /** An out-of-date row of the same key shares its file: that row must keep something to play. */

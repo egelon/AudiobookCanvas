@@ -545,6 +545,216 @@ public class SoundGenAudioTest {
         assertEquals(whole, rmsDb(SoundGenAudio.normalizeActiveRms(clip, -13f, -1f, 10 * SR)), 0.01);
     }
 
+    // ---- steadyRegion ---------------------------------------------------------
+
+    /** Scales frames {@code [from, to)} of every channel by {@code db}. */
+    private static void gainDb(float[][] clip, int from, int to, double db) {
+        rampDb(clip, from, to, db, db);
+    }
+
+    /** Scales frames {@code [from, to)} by a gain that moves in a straight line IN dB. */
+    private static void rampDb(float[][] clip, int from, int to, double fromDb, double toDb) {
+        for (int i = from; i < to; i++) {
+            double db = fromDb + (toDb - fromDb) * (i - from) / (to - from);
+            float gain = (float) Math.pow(10, db / 20);
+            for (float[] ch : clip) {
+                ch[i] *= gain;
+            }
+        }
+    }
+
+    private static int[] steady(float[][] clip) {
+        return SoundGenAudio.steadyRegion(clip, SoundGenAudio.STEADY_BLOCK_FRAMES,
+                SoundGenAudio.STEADY_TOLERANCE_DB);
+    }
+
+    @Test
+    public void steadyConstantsAreTheOwnersDecision() {
+        assertEquals(44100, SoundGenAudio.STEADY_BLOCK_FRAMES);
+        assertEquals(3f, SoundGenAudio.STEADY_TOLERANCE_DB, 0f);
+        assertEquals(12 * 44100, SoundGenAudio.STEADY_MIN_FRAMES);
+        assertEquals(20 * 44100, SoundGenAudio.STEADY_WARN_FRAMES);
+    }
+
+    /**
+     * The shape the model gives about half its beds: 60 s at -20 dBFS that fades in from -40 over
+     * its first 2 s and decays to -50 over its last 9 s (both straight lines in dB).
+     *
+     * <p>Block levels by hand, relative to the body. A 1 s block that ramps over 10 dB up to the
+     * body level sits 4.1 dB under it, so both fade-in blocks (-14.1 and -4.1 dB) are out. The decay
+     * falls 3.33 dB a second, so its first block averages -1.6 dB, which is still steady, and its
+     * second one -4.9 dB, which is not. So the region is 2 s .. 52 s: one block of the decay is kept,
+     * by the +-3 dB rule itself.</p>
+     */
+    @Test
+    public void steadyRegionSkipsFadeInAndDecay() {
+        float[][] clip = noise(60 * SR, 0.1, 11);
+        rampDb(clip, 0, 2 * SR, -20, 0);
+        rampDb(clip, 51 * SR, 60 * SR, 0, -30);
+
+        int[] region = steady(clip);
+
+        assertArrayEquals(new int[] {2 * SR, 52 * SR}, region);
+        // What the region is for, measured without the helper: every second of it is within 3 dB of
+        // the body, and the seconds just outside it are not.
+        double body = rmsDb(clip, 20 * SR, 30 * SR);
+        for (int s = region[0] / SR; s < region[1] / SR; s++) {
+            assertEquals("second " + s, body, rmsDb(clip, s * SR, (s + 1) * SR), 3.0);
+        }
+        assertTrue(rmsDb(clip, SR, 2 * SR) < body - 3);
+        assertTrue(rmsDb(clip, 52 * SR, 53 * SR) < body - 3);
+    }
+
+    @Test
+    public void steadyRegionWholeClipWhenLevel() {
+        assertArrayEquals(new int[] {0, 30 * SR}, steady(noise(30 * SR, 0.1, 12)));
+    }
+
+    /** Level is measured over whole blocks: the 0.38 s left over at the end of a clip is not kept. */
+    @Test
+    public void steadyRegionCountsWholeBlocksOnly() {
+        assertArrayEquals(new int[] {0, 30 * SR}, steady(noise(30 * SR + 16758, 0.1, 13)));
+    }
+
+    @Test
+    public void steadyRegionPicksLongestRun() {
+        float[][] clip = noise(33 * SR, 0.1, 14);   // level 10 s, 6 dB down for 3 s, level 20 s
+        gainDb(clip, 10 * SR, 13 * SR, -6);
+
+        assertArrayEquals(new int[] {13 * SR, 33 * SR}, steady(clip));
+    }
+
+    @Test
+    public void steadyRegionTieGoesToTheEarliestRun() {
+        float[][] clip = noise(23 * SR, 0.1, 15);   // level 10 s, 6 dB down for 3 s, level 10 s
+        gainDb(clip, 10 * SR, 13 * SR, -6);
+
+        assertArrayEquals(new int[] {0, 10 * SR}, steady(clip));
+    }
+
+    /** "Within +-3 dB" cuts both ways: a burst is no more part of a steady bed than a dip. */
+    @Test
+    public void steadyRegionEndsAtALouderBlockToo() {
+        float[][] clip = noise(27 * SR, 0.05, 16);   // level 10 s, 6 dB up for 2 s, level 15 s
+        gainDb(clip, 10 * SR, 12 * SR, 6);
+
+        assertArrayEquals(new int[] {12 * SR, 27 * SR}, steady(clip));
+    }
+
+    /** The tolerance is the caller's: the same 6 dB dip is steady under a 7 dB tolerance. */
+    @Test
+    public void steadyRegionUsesTheGivenToleranceAndBlock() {
+        float[][] clip = noise(33 * SR, 0.1, 17);
+        gainDb(clip, 10 * SR, 13 * SR, -6);
+
+        assertArrayEquals(new int[] {0, 33 * SR}, SoundGenAudio.steadyRegion(clip, SR, 7f));
+        // Half-second blocks see a half-second dip that whole seconds average away (-2.0 dB).
+        float[][] shortDip = noise(20 * SR, 0.1, 18);
+        gainDb(shortDip, 5 * SR, 5 * SR + SR / 2, -6);
+        assertArrayEquals(new int[] {0, 20 * SR}, SoundGenAudio.steadyRegion(shortDip, SR, 3f));
+        assertArrayEquals(new int[] {5 * SR + SR / 2, 20 * SR}, SoundGenAudio.steadyRegion(shortDip, SR / 2, 3f));
+    }
+
+    @Test
+    public void steadyRegionSilentOrTiny() {
+        int[] none = {0, 0};
+        assertArrayEquals("silence", none, steady(zeros(10 * SR)));
+        assertArrayEquals("shorter than one block", none, steady(noise(SR - 1, 0.1, 19)));
+        assertArrayEquals("no frames", none, steady(zeros(0)));
+        assertArrayEquals("no channels", none, steady(new float[0][]));
+        assertArrayEquals("no block length", none, SoundGenAudio.steadyRegion(noise(3 * SR, 0.1, 20), 0, 3f));
+
+        // Mostly silent: the median block is silence, and silence is not a level to be steady at.
+        float[][] mostlySilent = zeros(13 * SR);
+        System.arraycopy(noise(3 * SR, 0.1, 21)[0], 0, mostlySilent[0], 0, 3 * SR);
+        System.arraycopy(noise(3 * SR, 0.1, 22)[0], 0, mostlySilent[1], 0, 3 * SR);
+        assertArrayEquals("mostly silent", none, steady(mostlySilent));
+    }
+
+    @Test
+    public void steadyRegionReadsNonFiniteSamplesAsSilence() {
+        float[][] clip = noise(20 * SR, 0.1, 23);
+        for (int i = 4 * SR; i < 5 * SR; i++) {
+            clip[0][i] = Float.NaN;
+            clip[1][i] = Float.POSITIVE_INFINITY;
+        }
+
+        assertArrayEquals(new int[] {5 * SR, 20 * SR}, steady(clip));
+    }
+
+    // ---- crop --------------------------------------------------------------------
+
+    /** Left counts up and right counts down, so a channel that slipped by a frame would show. */
+    private static float[][] counting(int frames) {
+        float[][] clip = new float[2][frames];
+        for (int i = 0; i < frames; i++) {
+            clip[0][i] = i;
+            clip[1][i] = -i;
+        }
+        return clip;
+    }
+
+    @Test
+    public void cropKeepsBothChannelsInSync() {
+        float[][] out = SoundGenAudio.crop(counting(1000), 100, 300);
+
+        assertEquals(2, out.length);
+        assertEquals(200, out[0].length);
+        assertEquals(200, out[1].length);
+        for (int i = 0; i < 200; i++) {
+            assertEquals(100 + i, out[0][i], 0f);
+            assertEquals(-(100 + i), out[1][i], 0f);
+        }
+    }
+
+    @Test
+    public void cropClampsToTheClipAndAnEmptyRangeIsEmpty() {
+        float[][] whole = SoundGenAudio.crop(counting(50), -10, 5000);
+        assertEquals(50, whole[0].length);
+        assertEquals(49f, whole[0][49], 0f);
+        assertEquals(-49f, whole[1][49], 0f);
+
+        assertEquals(0, SoundGenAudio.crop(counting(50), 30, 30)[0].length);
+        assertEquals(0, SoundGenAudio.crop(counting(50), 40, 10)[1].length);
+        assertEquals(0, SoundGenAudio.crop(counting(50), 60, 70)[0].length);
+        assertEquals(0, SoundGenAudio.crop(new float[0][], 0, 10).length);
+    }
+
+    @Test
+    public void cropOutputIsFinite() {
+        float[][] clip = counting(10);
+        clip[0][3] = Float.NaN;
+        clip[1][4] = Float.NEGATIVE_INFINITY;
+
+        float[][] out = SoundGenAudio.crop(clip, 2, 6);
+
+        assertAllFinite(out);
+        assertArrayEquals(new float[] {2f, 0f, 4f, 5f}, out[0], 0f);
+        assertArrayEquals(new float[] {-2f, -3f, 0f, -5f}, out[1], 0f);
+    }
+
+    /** The chain the repository runs on a bed: the stored loop is level from end to end. */
+    @Test
+    public void croppedSteadyRegionLoopsWithoutTheDip() {
+        float[][] clip = noise(60 * SR, 0.1, 24);
+        rampDb(clip, 0, 2 * SR, -20, 0);
+        rampDb(clip, 51 * SR, 60 * SR, 0, -30);
+
+        int[] region = steady(clip);
+        float[][] loop = SoundGenAudio.normalizeRms(
+                SoundGenAudio.makeLoop(SoundGenAudio.crop(clip, region[0], region[1]),
+                        SoundGenAudio.LOOP_CROSSFADE_FRAMES),
+                SoundGenAudio.BED_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS);
+
+        assertEquals(50 * SR - 88200, loop[0].length);
+        for (int s = 0; s < loop[0].length / SR; s++) {
+            assertEquals("second " + s + " of the loop", -21.0, rmsDb(loop, s * SR, (s + 1) * SR), 1.5);
+        }
+        // Without the crop the same clip's loop falls 20 dB under its body in its last seconds.
+        float[][] uncropped = SoundGenAudio.makeLoop(clip, SoundGenAudio.LOOP_CROSSFADE_FRAMES);
+        assertTrue(rmsDb(uncropped, 56 * SR, 57 * SR) < rmsDb(uncropped, 20 * SR, 21 * SR) - 15);
+    }
+
     // ---- purity ----------------------------------------------------------------
 
     @Test
@@ -556,6 +766,8 @@ public class SoundGenAudioTest {
         float[][] b = SoundGenAudio.trimTrailingSilence(clip, -50f, 2205);
         float[][] c = SoundGenAudio.normalizeRms(clip, -21f, -1f);
         float[][] d = SoundGenAudio.normalizeActiveRms(clip, -13f, -1f, 2205);
+        float[][] e = SoundGenAudio.crop(clip, 0, 2 * SR);
+        SoundGenAudio.steadyRegion(clip, SR / 2, 3f);
 
         for (int ch = 0; ch < 2; ch++) {
             assertArrayEquals(before[ch], clip[ch], 0f);
@@ -563,6 +775,7 @@ public class SoundGenAudioTest {
             assertNotSame(clip[ch], b[ch]);
             assertNotSame(clip[ch], c[ch]);
             assertNotSame(clip[ch], d[ch]);
+            assertNotSame(clip[ch], e[ch]);
         }
     }
 }
