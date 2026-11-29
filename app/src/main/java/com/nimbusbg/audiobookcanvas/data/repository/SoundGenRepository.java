@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -11,6 +12,9 @@ import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
+import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
+import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
+import com.nimbusbg.audiobookcanvas.util.SoundGenPacing;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.soundgen.Sa3Engine;
 
@@ -33,6 +37,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.BooleanSupplier;
 
 /**
  * Turns the sounds a scene wants into a book's own GENERATED {@link AmbienceAsset} rows and WAV files,
@@ -60,6 +65,12 @@ import java.util.concurrent.Future;
  * to be generated. Nothing heavy stays loaded between batches: the engine is built per batch and
  * opens and closes each model inside it.</p>
  *
+ * <p><b>Heat.</b> A call that has something to generate first waits while the phone is hot
+ * ({@link SoundGenPacing}: the owner's cool-down setting, and never at thermal status severe or
+ * worse; ten minutes at most), BEFORE it asks for the lease: a waiting generator must not keep the
+ * other big models out of memory. The batch then runs on fewer threads while another scene job is
+ * busy.</p>
+ *
  * <p><b>Files.</b> {@code filesDir/ambience_gen/<projectId>/<effect key with ':' as '_'>.wav},
  * 16-bit stereo 44.1 kHz, written to {@code .wav.tmp} and renamed BEFORE the row is inserted, so a
  * row never points at a half-written file.</p>
@@ -76,9 +87,10 @@ public final class SoundGenRepository
      */
     static final float BED_SECONDS = 65.38f;
     static final float ONESHOT_SECONDS = 4.45f;
-    /** Engine worker threads, and sampler steps (part of {@link SoundGenKeys#GENERATOR_ID}: "steps8"). */
-    private static final int ENGINE_THREADS = 4;
+    /** Sampler steps (part of {@link SoundGenKeys#GENERATOR_ID}: "steps8"). */
     private static final int STEPS = 8;
+    /** How often a call that waits for the phone to cool looks again. */
+    private static final long HEAT_RECHECK_MS = 2000;
     /** Block length the one-shot loudness is measured over: 50 ms at 44.1 kHz. */
     private static final int ACTIVE_RMS_FRAME = 2205;
     /** A raw clip quieter than this over its whole length is a failed generation, not a quiet sound. */
@@ -98,7 +110,27 @@ public final class SoundGenRepository
     /** Makes the raw clips of one batch: in order, one {@code [2][frames]} stereo clip per request. */
     public interface ClipEngine
     {
-        List<float[][]> generate(List<Sa3Engine.Request> reqs, Sa3Engine.Progress p) throws Exception;
+        /** @param threads the engine's worker threads for this batch ({@link SoundGenPacing#threads}) */
+        List<float[][]> generate(List<Sa3Engine.Request> reqs, int threads, Sa3Engine.Progress p) throws Exception;
+    }
+
+    /**
+     * What the wait for a cooler phone reads, and the clock it runs on. A seam: the production one is
+     * {@link #phoneHeat}, and a test supplies its own readings and a clock that does not take time.
+     */
+    public interface Heat
+    {
+        /** {@code PowerManager.THERMAL_STATUS_*}: 0 none ... 3 severe, 4 critical. */
+        int thermalStatus();
+
+        /** Battery temperature in °C, or NaN when unknown. */
+        double batteryCelsius();
+
+        /** A clock that only moves forward and is never 0 once a batch has ended. */
+        long nowMs();
+
+        /** Waits until the next check. */
+        void sleep(long millis) throws InterruptedException;
     }
 
     /** One sound a scene wants. {@code role} is the cue's role LOWER-CASED ("bed" / "oneshot"). */
@@ -164,7 +196,10 @@ public final class SoundGenRepository
     /** Progress of one call. Both methods are called on the engine thread and must not block. */
     public interface Listener
     {
-        /** The batch waits for the big-model lease; called again at every re-check. */
+        /**
+         * The batch waits: for the phone to cool ({@link BigModelGate.WaitReason#COOLING}), then for
+         * the big-model lease (every other reason). Called again at every re-check.
+         */
         void onWaiting(BigModelGate.WaitReason r);
 
         /**
@@ -187,30 +222,70 @@ public final class SoundGenRepository
     /** The engine thread. Static: one generator per process, whatever the number of instances. */
     private static final ExecutorService ENGINE_EXECUTOR = Executors.newSingleThreadExecutor();
     private static SoundGenRepository instance;
+    /**
+     * When the engine last finished a batch, whatever became of it, on the {@link Heat} clock; 0 until
+     * one has. Process-wide like the engine thread: the cool-down setting rests the phone from the
+     * last batch, whichever scene or book it was for. Written on the engine thread.
+     */
+    private static volatile long lastBatchEndMs;
 
     private final Context context;
     private final AmbienceAssetDao assetDao;
     private final ClipEngine engine;
     private final BigModelGate.Probe probe;
+    private final Heat heat;
 
-    public SoundGenRepository(Context ctx, AudiobookProjectDatabase db, ClipEngine engine, BigModelGate.Probe probe)
+    public SoundGenRepository(Context ctx, AudiobookProjectDatabase db, ClipEngine engine, BigModelGate.Probe probe,
+                              Heat heat)
     {
         this.context = ctx.getApplicationContext();
         this.assetDao = db.ambienceAssetDao();
         this.engine = engine;
         this.probe = probe;
+        this.heat = heat;
     }
 
-    /** The production instance: the app database, the real engine and the real big-model probe. */
+    /** The production instance: the app database, the real engine, the real big-model probe and the phone's heat. */
     public static synchronized SoundGenRepository get(Context ctx)
     {
         if (instance == null)
         {
             Context app = ctx.getApplicationContext();
             instance = new SoundGenRepository(app, AudiobookProjectDatabase.getInstance(app),
-                    sa3Engine(app, new SoundGenModelRepository(app)), BigModelGate.defaultProbe());
+                    sa3Engine(app, new SoundGenModelRepository(app)), BigModelGate.defaultProbe(), phoneHeat(app));
         }
         return instance;
+    }
+
+    /** The phone's own heat ({@link PhoneThermal}) on the time since boot, with a real sleep. */
+    static Heat phoneHeat(Context app)
+    {
+        return new Heat()
+        {
+            @Override
+            public int thermalStatus()
+            {
+                return PhoneThermal.status(app);
+            }
+
+            @Override
+            public double batteryCelsius()
+            {
+                return PhoneThermal.batteryCelsius(app);
+            }
+
+            @Override
+            public long nowMs()
+            {
+                return SystemClock.elapsedRealtime();
+            }
+
+            @Override
+            public void sleep(long millis) throws InterruptedException
+            {
+                Thread.sleep(millis);
+            }
+        };
     }
 
     /**
@@ -220,7 +295,7 @@ public final class SoundGenRepository
      */
     static ClipEngine sa3Engine(Context app, SoundGenModelRepository models)
     {
-        return (reqs, progress) -> {
+        return (reqs, threads, progress) -> {
             File modelDir = models.getModelDir();
             if (modelDir == null)
             {
@@ -230,7 +305,7 @@ public final class SoundGenRepository
             {
                 throw new IOException("this device cannot run the sound generator");
             }
-            try (Sa3Engine sa3 = new Sa3Engine(modelDir, ENGINE_THREADS, line -> Log.d(TAG, line)))
+            try (Sa3Engine sa3 = new Sa3Engine(modelDir, threads, line -> Log.d(TAG, line)))
             {
                 return sa3.generateBatch(reqs, STEPS, progress);
             }
@@ -284,11 +359,18 @@ public final class SoundGenRepository
 
     // ---- generation ----------------------------------------------------------------------
 
+    /** {@link #ensureGeneratedSync(int, Collection, String, BooleanSupplier, Listener)} with no other job busy. */
+    public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
+                                       @Nullable Listener l) throws InterruptedException
+    {
+        return ensureGeneratedSync(projectId, wants, genre, () -> false, l);
+    }
+
     /**
      * Makes sure every want has a generated sound, generating the missing ones in one engine batch
      * (and a second one for the beds that came out with no steady part, each taken once more),
-     * and blocks until that is done (minutes when it generates; unbounded while it waits for the
-     * big-model lease).
+     * and blocks until that is done (minutes when it generates; up to ten more while it waits for a
+     * hot phone to cool; unbounded while it waits for the big-model lease).
      *
      * <p>It does not throw for a sound that cannot be made: an engine failure (the model not
      * installed included), a cue without a prompt, unusable output and a failed write all count as
@@ -297,20 +379,26 @@ public final class SoundGenRepository
      *
      * @param wants duplicates are generated once
      * @param genre the book's genre for the prompt, or null; it never keys or invalidates a sound
+     * @param anotherJobBusy another scene job is at work beside this call's: the batch then runs on
+     *                       fewer threads ({@link SoundGenPacing#threads}). Asked once, on the engine
+     *                       thread, when the batch starts (a call can wait for minutes before that);
+     *                       it must not block
      * @param l     progress, called on the engine thread; null for none
      * @throws InterruptedException if the calling thread is interrupted while it waits. Its interrupt
      *                              flag is set again and the engine thread is interrupted for this
-     *                              call: a call still queued never runs, a wait for the lease is
-     *                              abandoned, and a batch already inside the engine ends as soon as
-     *                              the engine notices (the real engine is native code and mostly
+     *                              call: a call still queued never runs, a wait for a cooler phone
+     *                              or for the lease is abandoned, and a batch already inside the
+     *                              engine ends as soon as the engine notices (the real engine is native code and mostly
      *                              runs on; what it stored stays, and no second take is started).
      *                              The lease is released in every case
      */
     public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
-                                       @Nullable Listener l) throws InterruptedException
+                                       BooleanSupplier anotherJobBusy, @Nullable Listener l)
+            throws InterruptedException
     {
         final Set<Want> unique = new LinkedHashSet<>(wants);
-        Future<Outcome> result = ENGINE_EXECUTOR.submit(() -> ensureOnEngineThread(projectId, unique, genre, l));
+        Future<Outcome> result = ENGINE_EXECUTOR.submit(
+                () -> ensureOnEngineThread(projectId, unique, genre, anotherJobBusy, l));
         try
         {
             return result.get();
@@ -342,17 +430,22 @@ public final class SoundGenRepository
 
     /** Engine thread. */
     private Outcome ensureOnEngineThread(int projectId, Set<Want> wants, @Nullable String genre,
-                                         @Nullable Listener l) throws InterruptedException
+                                         BooleanSupplier anotherJobBusy, @Nullable Listener l)
+            throws InterruptedException
     {
         Lookup before = lookUp(projectId, wants);
         if (before.missing.isEmpty())
         {
-            return new Outcome(before.found, 0, before.found.size(), 0);   // nothing to make: no lease, no engine
+            // Nothing to make: no wait for a cooler phone, no lease, no engine.
+            return new Outcome(before.found, 0, before.found.size(), 0);
         }
         try
         {
             try
             {
+                // Before the lease: a generator that only waits for the phone to cool must not keep
+                // the analysis model or Kitten out of memory meanwhile.
+                waitWhileHot(l);
                 // Outside the inner try: when it throws, the lease is not held and must not be released.
                 BigModelGate.acquireGenerator(probe, l == null ? null : l::onWaiting);
             }
@@ -366,7 +459,7 @@ public final class SoundGenRepository
                 // Read again: the wait can be long, and whatever appeared meanwhile is not made twice.
                 Lookup now = lookUp(projectId, wants);
                 int reused = now.found.size();
-                int generated = generate(projectId, now, genre, l);
+                int generated = generate(projectId, now, genre, anotherJobBusy, l);
                 return new Outcome(now.found, generated, reused, now.missing.size() - generated);
             }
             finally
@@ -377,6 +470,60 @@ public final class SoundGenRepository
         finally
         {
             SoundGenActivity.idle();   // whatever the listener showed for this batch is over
+        }
+    }
+
+    /**
+     * Engine thread, holding no lease. Blocks while {@link SoundGenPacing#keepWaiting} says the phone
+     * is too hot to start a batch, looking again every {@link #HEAT_RECHECK_MS} and telling
+     * {@code l} at each look. Returns at once when there is nothing to wait for.
+     *
+     * @throws InterruptedException the caller gave up; the thread's interrupt flag is left clear
+     */
+    private void waitWhileHot(@Nullable Listener l) throws InterruptedException
+    {
+        long start = heat.nowMs();
+        double tempAtStart = heat.batteryCelsius();
+        int firstStatus = -1;
+        for (;;)
+        {
+            if (Thread.interrupted())
+            {
+                throw new InterruptedException();
+            }
+            // Read at every look: the owner may change the setting to end a wait.
+            CooldownPolicy.Settings settings = CooldownPolicy.read(context);
+            int status = heat.thermalStatus();
+            long now = heat.nowMs();
+            if (!SoundGenPacing.keepWaiting(settings, now, lastBatchEndMs, start, status,
+                    heat.batteryCelsius(), tempAtStart))
+            {
+                if (firstStatus >= 0)
+                {
+                    String waited = "waited " + (now - start) / 1000 + " s for the phone to cool: thermal status "
+                            + firstStatus + " -> " + status;
+                    if (status >= SoundGenPacing.SAFETY_THERMAL_STATUS)
+                    {
+                        Log.w(TAG, waited + "; still hot, generating anyway");
+                    }
+                    else
+                    {
+                        Log.i(TAG, waited);
+                    }
+                }
+                return;
+            }
+            if (firstStatus < 0)
+            {
+                firstStatus = status;
+                Log.i(TAG, "cooling down before creating sounds: thermal status " + status + ", cool-down setting "
+                        + (settings.enabled ? settings.mode.toString() : "off"));
+            }
+            if (l != null)
+            {
+                l.onWaiting(BigModelGate.WaitReason.COOLING);
+            }
+            heat.sleep(HEAT_RECHECK_MS);
         }
     }
 
@@ -478,13 +625,14 @@ public final class SoundGenRepository
 
     /**
      * Generates {@code lookup.missing}, with the lease held: one engine batch for all of them, then one
-     * more for the beds that came out with no steady part (each once more, with the next seed). Adds
+     * more for the beds that came out with no steady part (each once more, with the next seed, on the
+     * same threads: a second take belongs to its batch and waits for nothing). Adds
      * each stored sound to {@code lookup.found}, drops the out-of-date rows it replaces, and returns
      * how many were stored; every other missing want failed (and keeps its out-of-date sound, if it
      * has one).
      */
-    private int generate(int projectId, Lookup lookup, @Nullable String genre, @Nullable Listener l)
-            throws InterruptedException
+    private int generate(int projectId, Lookup lookup, @Nullable String genre, BooleanSupplier anotherJobBusy,
+                         @Nullable Listener l) throws InterruptedException
     {
         List<Want> batch = new ArrayList<>();
         List<Sa3Engine.Request> requests = new ArrayList<>();
@@ -503,6 +651,16 @@ public final class SoundGenRepository
                 Log.w(TAG, "no prompt for " + w + ": " + e.getMessage());   // a prompt is never guessed
             }
         }
+        if (batch.isEmpty())
+        {
+            return 0;
+        }
+        // Now, not when the call was made: it may have waited for minutes since.
+        boolean busy = anotherJobBusy.getAsBoolean();
+        int threads = SoundGenPacing.threads(busy);
+        Log.i(TAG, "creating " + batch.size() + " sound(s) for project " + projectId + " on " + threads
+                + " engine threads (" + (busy ? "another scene job is busy" : "no other scene job")
+                + "), thermal status " + heat.thermalStatus());
         int generated = 0;
         for (int take = 1; take <= BED_TAKES && !batch.isEmpty(); take++)
         {
@@ -512,7 +670,7 @@ public final class SoundGenRepository
                 // back whole for a caller that gave up: no second take for that caller.
                 throw new InterruptedException("interrupted before take " + take);
             }
-            float[][][] raws = runEngine(projectId, batch, requests, l);
+            float[][][] raws = runEngine(projectId, batch, requests, threads, l);
             if (raws == null)
             {
                 break;   // the engine failed: whatever is not stored yet counts as failed
@@ -552,12 +710,12 @@ public final class SoundGenRepository
      */
     @Nullable
     private float[][][] runEngine(int projectId, List<Want> batch, List<Sa3Engine.Request> requests,
-                                  @Nullable Listener l) throws InterruptedException
+                                  int threads, @Nullable Listener l) throws InterruptedException
     {
         List<float[][]> clips;
         try
         {
-            clips = engine.generate(requests, (stage, requestIndex, requestCount, step, steps) -> {
+            clips = engine.generate(requests, threads, (stage, requestIndex, requestCount, step, steps) -> {
                 if (l != null && requestIndex >= 0 && requestIndex < batch.size())
                 {
                     l.onCue(requestIndex, batch.size(), batch.get(requestIndex), stage, step, steps);
@@ -573,6 +731,10 @@ public final class SoundGenRepository
         {
             Log.e(TAG, "sound generation failed for " + batch.size() + " sound(s) of project " + projectId, t);
             return null;
+        }
+        finally
+        {
+            lastBatchEndMs = heat.nowMs();   // a failed batch heated the phone too
         }
         float[][][] raws = new float[batch.size()][][];
         for (int i = 0; i < raws.length; i++)
@@ -747,6 +909,12 @@ public final class SoundGenRepository
     private static boolean isBed(Want w)
     {
         return SoundGenKeys.ROLE_BED.equals(w.role);
+    }
+
+    /** Tests only: as in a new process, no batch has ended yet. */
+    static void resetPacingForTest()
+    {
+        lastBatchEndMs = 0;
     }
 
     /** A raw clip is usable when it is stereo, not empty, all finite and not near-silent as a whole. */

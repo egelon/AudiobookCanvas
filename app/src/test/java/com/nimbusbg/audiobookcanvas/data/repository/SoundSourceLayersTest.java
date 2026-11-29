@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -47,6 +48,7 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -70,6 +72,10 @@ public class SoundSourceLayersTest
     private Scene scene;
     private FakeEngine engine;
     private FakeProbe probe;
+    private FakeHeat heat;
+    /** What the scene job queue answers when the generator asks whether another job is busy. */
+    private volatile boolean anotherJobBusy;
+    private final List<Integer> busyAskedFor = Collections.synchronizedList(new ArrayList<>());
     private SoundGenRepository generator;
     private SceneSoundSource source;
     private final List<Shown> shown = Collections.synchronizedList(new ArrayList<>());
@@ -81,6 +87,7 @@ public class SoundSourceLayersTest
     {
         BigModelGate.resetForTest();
         BigModelGate.setRecheckMillisForTest(20);
+        SoundGenRepository.resetPacingForTest();
         context = ApplicationProvider.getApplicationContext();
         db = Room.inMemoryDatabaseBuilder(context, AudiobookProjectDatabase.class)
                 .allowMainThreadQueries()
@@ -91,8 +98,12 @@ public class SoundSourceLayersTest
         scene = newScene(CUES);
         engine = new FakeEngine();
         probe = new FakeProbe();
-        generator = new SoundGenRepository(context, db, engine, probe);
-        source = new SceneSoundSource(context, db, () -> generator);
+        heat = new FakeHeat();
+        generator = new SoundGenRepository(context, db, engine, probe, heat);
+        source = new SceneSoundSource(context, db, () -> generator, sceneId -> {
+            busyAskedFor.add(sceneId);
+            return anotherJobBusy;
+        });
     }
 
     @After
@@ -253,7 +264,7 @@ public class SoundSourceLayersTest
                 captions.add(s.caption);
             }
         }
-        assertEquals("the count never restarts with the engine's stages", java.util.Arrays.asList(
+        assertEquals("the count never restarts with the engine's stages", Arrays.asList(
                 "Creating sounds 1 of 2 · desert bed",
                 "Creating sounds 1 of 2 · footsteps one-shot",
                 "Creating sounds 2 of 2 · footsteps one-shot",
@@ -302,7 +313,7 @@ public class SoundSourceLayersTest
         AmbienceAsset packBed = bundledRow("desert", "BED");
         SceneSoundSource broken = new SceneSoundSource(context, db, () -> {
             throw new OutOfMemoryError("no room for the generator");
-        });
+        }, sceneId -> false);
 
         SceneSoundSource.Plan plan = broken.prepare(projectId, scene, true, progress);
 
@@ -388,6 +399,47 @@ public class SoundSourceLayersTest
             }
         }
         assertTrue("the wait for the analysis model was shown", seen);
+    }
+
+    /** A hot phone: the scene waits, and says so in the words of the cool-down. */
+    @Test
+    public void coolingIsShownWithItsOwnCaption()
+    {
+        heat.hotForChecks = 3;
+
+        SceneSoundSource.Plan plan = source.prepare(projectId, scene, true, progress);
+
+        assertEquals(2, plan.outcome.generated);
+        String cooling = context.getString(R.string.scene_caption_wait_cooling);
+        assertEquals("Waiting for the phone to cool down", cooling);
+        int seen = 0;
+        for (Shown s : shown)
+        {
+            if (cooling.equals(s.caption))
+            {
+                seen++;
+                assertTrue(s.waiting);
+                assertEquals(0.0, s.within, 0);
+                assertEquals("the generator card says the same", SoundGenActivity.Phase.WAITING, s.card.phase);
+                assertEquals(BigModelGate.WaitReason.COOLING, s.card.waitReason);
+                assertEquals(scene.getId(), s.card.sceneId);
+            }
+        }
+        assertEquals("shown at each check while the phone was hot", 3, seen);
+    }
+
+    /** The scene job queue is asked about THIS scene, and its answer sets the engine's threads. */
+    @Test
+    public void theGeneratorGetsTwoThreadsWhileAnotherSceneJobIsBusy()
+    {
+        source.prepare(projectId, scene, true, progress);
+        Scene next = newScene("[{\"key\":\"rain\",\"role\":\"bed\",\"intensity\":2,\"prominence\":5}]");
+        anotherJobBusy = true;
+
+        source.prepare(projectId, next, true, progress);
+
+        assertEquals("four alone, two beside another job", Arrays.asList(4, 2), engine.threads);
+        assertEquals(Arrays.asList(scene.getId(), next.getId()), busyAskedFor);
     }
 
     // ---- the generator card (SoundGenActivity) -------------------------------------------------
@@ -702,6 +754,38 @@ public class SoundSourceLayersTest
         }
     }
 
+    /** A phone that reads severe for its first {@code hotForChecks} checks, then cool. A sleep only moves the clock. */
+    private static final class FakeHeat implements SoundGenRepository.Heat
+    {
+        volatile int hotForChecks;
+        private final AtomicInteger checks = new AtomicInteger();
+        private final AtomicLong now = new AtomicLong(1_000_000);
+
+        @Override
+        public int thermalStatus()
+        {
+            return checks.incrementAndGet() <= hotForChecks ? 3 : 0;
+        }
+
+        @Override
+        public double batteryCelsius()
+        {
+            return Double.NaN;
+        }
+
+        @Override
+        public long nowMs()
+        {
+            return now.get();
+        }
+
+        @Override
+        public void sleep(long millis)
+        {
+            now.addAndGet(millis);
+        }
+    }
+
     /** Stereo noise per request, reporting its progress stage by stage as the real engine does. */
     private static final class FakeEngine implements SoundGenRepository.ClipEngine
     {
@@ -709,6 +793,8 @@ public class SoundSourceLayersTest
         static final int STEPS = 8;
 
         final AtomicInteger calls = new AtomicInteger();
+        /** The thread count each call was given, in order. */
+        final List<Integer> threads = Collections.synchronizedList(new ArrayList<>());
         volatile Exception failure;
         /** One-shots come back silent, which the repository counts as failed. */
         volatile boolean silentOneShots;
@@ -721,9 +807,11 @@ public class SoundSourceLayersTest
         final CountDownLatch entered = new CountDownLatch(1);
 
         @Override
-        public List<float[][]> generate(List<Sa3Engine.Request> reqs, Sa3Engine.Progress p) throws Exception
+        public List<float[][]> generate(List<Sa3Engine.Request> reqs, int threads, Sa3Engine.Progress p)
+                throws Exception
         {
             calls.incrementAndGet();
+            this.threads.add(threads);
             if (failure != null)
             {
                 throw failure;

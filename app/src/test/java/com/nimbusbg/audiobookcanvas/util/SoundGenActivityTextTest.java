@@ -1,7 +1,6 @@
 package com.nimbusbg.audiobookcanvas.util;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 
 import android.content.Context;
@@ -17,6 +16,9 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * The words of the sound generator's card and notification line ({@link SoundGenActivityText}), for
@@ -200,17 +202,38 @@ public class SoundGenActivityTextTest
                 SoundGenActivityText.notificationLine(ctx, s, 1));
     }
 
+    /** The owner's wording for a hot phone, on the card and in the notification. */
+    @Test
+    public void waiting_forThePhoneToCool()
+    {
+        SoundGenActivity.State s = waiting(BigModelGate.WaitReason.COOLING);
+
+        assertEquals("Sound generator · waiting", SoundGenActivityText.headline(ctx, s));
+        assertEquals("Cooling down before creating sounds · scene 12", SoundGenActivityText.detail(ctx, s));
+        assertEquals("Cooling down before creating sounds · scene 3", SoundGenActivityText.detail(ctx, s, 3));
+        assertEquals("Cooling down before creating sounds (5 scenes queued)",
+                SoundGenActivityText.notificationLine(ctx, s, 5));
+        assertEquals("Cooling down before creating sounds (1 scene queued)",
+                SoundGenActivityText.notificationLine(ctx, s, 1));
+        assertEquals(-1f, SoundGenActivityText.fraction(s), 0f);
+    }
+
+    /** A reason added without words of its own would read as another reason's. */
     @Test
     public void everyWaitReason_hasItsOwnWords()
     {
-        String analysis = SoundGenActivityText.detail(ctx, waiting(BigModelGate.WaitReason.ANALYSIS_MODEL));
-        String voice = SoundGenActivityText.detail(ctx, waiting(BigModelGate.WaitReason.VOICE_ENGINE));
-        String other = SoundGenActivityText.detail(ctx, waiting(BigModelGate.WaitReason.OTHER_MODEL_LOADING));
+        Set<String> details = new HashSet<>();
+        Set<String> lines = new HashSet<>();
+        for (BigModelGate.WaitReason reason : BigModelGate.WaitReason.values())
+        {
+            details.add(SoundGenActivityText.detail(ctx, waiting(reason)));
+            lines.add(SoundGenActivityText.notificationLine(ctx, waiting(reason), 2));
+        }
 
-        assertEquals("a reason was added without words", 3, BigModelGate.WaitReason.values().length);
-        assertNotEquals(analysis, voice);
-        assertNotEquals(analysis, other);
-        assertNotEquals(voice, other);
+        assertEquals("the analysis model, another model's load, the voice engine, the heat",
+                4, BigModelGate.WaitReason.values().length);
+        assertEquals(details.toString(), 4, details.size());
+        assertEquals(lines.toString(), 4, lines.size());
     }
 
     // ---- loading and failed --------------------------------------------------------------------

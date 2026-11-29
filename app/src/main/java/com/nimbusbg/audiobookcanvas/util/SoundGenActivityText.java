@@ -176,6 +176,8 @@ public final class SoundGenActivityText
         }
         switch (reason)
         {
+            case COOLING:
+                return ctx.getString(R.string.soundgen_wait_cooling);
             case ANALYSIS_MODEL:
                 return ctx.getString(R.string.scene_caption_wait_analysis);
             case VOICE_ENGINE:
@@ -188,6 +190,10 @@ public final class SoundGenActivityText
     /** The notification's waiting line for a reason; no reason reads as another model's load. */
     private static int waitingLine(@Nullable BigModelGate.WaitReason reason)
     {
+        if (reason == BigModelGate.WaitReason.COOLING)
+        {
+            return R.plurals.notification_sounds_waiting_cooling;
+        }
         if (reason == BigModelGate.WaitReason.ANALYSIS_MODEL)
         {
             return R.plurals.notification_sounds_waiting;

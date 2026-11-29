@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 /**
@@ -94,24 +95,31 @@ final class SceneSoundSource
     private final Context context;
     private final AudiobookProjectDatabase database;
     private final Supplier<SoundGenRepository> generator;
+    private final IntPredicate anotherJobBusy;
 
     /**
-     * @param generator asked only when a job really generates, so a phone that never does never builds
-     *                  the generator
+     * @param generator      asked only when a job really generates, so a phone that never does never
+     *                       builds the generator
+     * @param anotherJobBusy scene id -> a scene job other than that scene's is running. The generator
+     *                       asks on its engine thread as the scene's batch starts (it then takes fewer
+     *                       threads), so it must not block
      */
-    SceneSoundSource(Context context, AudiobookProjectDatabase database, Supplier<SoundGenRepository> generator)
+    SceneSoundSource(Context context, AudiobookProjectDatabase database, Supplier<SoundGenRepository> generator,
+                     IntPredicate anotherJobBusy)
     {
         this.context = context.getApplicationContext();
         this.database = database;
         this.generator = generator;
+        this.anotherJobBusy = anotherJobBusy;
     }
 
     // ---- the job's step ------------------------------------------------------------------------
 
     /**
      * Makes the scene's sounds ready and writes its layers. In generation mode it generates what the
-     * book does not have yet and BLOCKS until that is done (minutes; unbounded while the generator
-     * waits for another model to leave memory), reporting through {@code progress}.
+     * book does not have yet and BLOCKS until that is done (minutes; up to ten more while a hot phone
+     * cools; unbounded while the generator waits for another model to leave memory), reporting
+     * through {@code progress}.
      *
      * @param useGeneration the caller's decision (the user chose generation, the phone can run it and
      *                      the model is installed): checked BEFORE this call, because a call into the
@@ -130,13 +138,15 @@ final class SceneSoundSource
             // behind another scene's batch). The layers are written empty below.
             if (!wants.isEmpty())
             {
-                BatchListener listener = new BatchListener(scene.getId(), progress);
+                final int sceneId = scene.getId();
+                BatchListener listener = new BatchListener(sceneId, progress);
                 // Until the generator answers (it may be busy with another scene's batch, and says
                 // nothing to a call that is queued) the scene is waiting, not stuck.
                 progress.onSounds(0, context.getString(R.string.scene_caption_wait_sounds), true);
                 try
                 {
-                    outcome = generator.get().ensureGeneratedSync(projectId, wants, genreOf(projectId), listener);
+                    outcome = generator.get().ensureGeneratedSync(projectId, wants, genreOf(projectId),
+                            () -> anotherJobBusy.test(sceneId), listener);
                 }
                 catch (InterruptedException e)
                 {
@@ -305,6 +315,23 @@ final class SceneSoundSource
         return Math.max(1, Math.min(total, number));
     }
 
+    /**
+     * What the scene's row says while its sounds wait. A hot phone and the analysis model have their
+     * own words; a voice engine still speaking or another batch is over soon and gets the plain ones.
+     */
+    static int waitCaption(BigModelGate.WaitReason reason)
+    {
+        switch (reason)
+        {
+            case COOLING:
+                return R.string.scene_caption_wait_cooling;
+            case ANALYSIS_MODEL:
+                return R.string.scene_caption_wait_analysis;
+            default:
+                return R.string.scene_caption_wait_sounds;
+        }
+    }
+
     /** {@code 'desert' bed (intense)}: a sound as the generator card names it. */
     static String cueLabel(Want want)
     {
@@ -358,10 +385,7 @@ final class SceneSoundSource
                 return;
             }
             SoundGenActivity.waiting(sceneId, reason);
-            // The analysis model has its own words; a voice engine still speaking or another batch
-            // is over soon and gets the plain ones.
-            progress.onSounds(0, context.getString(reason == BigModelGate.WaitReason.ANALYSIS_MODEL
-                    ? R.string.scene_caption_wait_analysis : R.string.scene_caption_wait_sounds), true);
+            progress.onSounds(0, context.getString(waitCaption(reason)), true);
         }
 
         @Override

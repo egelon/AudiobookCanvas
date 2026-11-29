@@ -29,8 +29,8 @@ public final class SoundGenActivity
     {
         public final Phase phase;
         /**
-         * WAITING: what the generator waits for (the analysis model, another model's load or another
-         * batch, or the voice engine still speaking). Null in every other phase.
+         * WAITING: what the generator waits for (the phone to cool, the analysis model, another
+         * model's load or another batch, or the voice engine still speaking). Null in every other phase.
          */
         @Nullable
         public final BigModelGate.WaitReason waitReason;
@@ -110,7 +110,10 @@ public final class SoundGenActivity
         LIVE.postValue(s);
     }
 
-    /** The batch for {@code sceneId} waits for the big-model lease. Posted again at every re-check. */
+    /**
+     * The batch for {@code sceneId} waits: for the phone to cool, or for the big-model lease. Posted
+     * again at every re-check.
+     */
     public static void waiting(int sceneId, BigModelGate.WaitReason reason)
     {
         post(new State(Phase.WAITING, reason, sceneId, null, null, 0, 0, 0, 0, 0, null));

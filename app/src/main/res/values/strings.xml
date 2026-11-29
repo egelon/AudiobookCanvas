@@ -205,6 +205,8 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="scene_caption_mixing">Mixing</string>
     <string name="scene_caption_wait_analysis">Waiting for the book analysis to finish (on-device model in use)</string>
     <string name="scene_caption_wait_sounds">Waiting to create sounds</string>
+    <!-- A hot phone: sound generation waits before its next batch (util/SoundGenPacing) -->
+    <string name="scene_caption_wait_cooling">Waiting for the phone to cool down</string>
     <!-- READY scenes while automatic audio waits for the book's genre (ProcessTextFileViewModel.getSoundsDeferredUntilChunk): chunks processed, chunks needed -->
     <string name="scene_caption_wait_genre">Sounds start after the genre is settled (chunk %1$d of %2$d)</string>
     <string name="soundgen_failed_using_packs">The sounds could not be created. This scene uses the pre-made packs.</string>
@@ -232,6 +234,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="soundgen_card_detail_scene">Scene %1$d</string>
     <string name="soundgen_wait_voice_engine">Waiting for the voice engine to finish</string>
     <string name="soundgen_wait_other_model">Waiting for another model to load</string>
+    <string name="soundgen_wait_cooling">Cooling down before creating sounds</string>
     <string name="notification_sounds_generating">Creating sounds for scene %1$d (%2$d of %3$d)</string>
     <string name="notification_sounds_loading">Loading the sound model for scene %1$d</string>
     <plurals name="notification_sounds_waiting">
@@ -241,6 +244,10 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <plurals name="notification_sounds_waiting_voice">
         <item quantity="one">Sounds wait for the voice engine to finish (%1$d scene queued)</item>
         <item quantity="other">Sounds wait for the voice engine to finish (%1$d scenes queued)</item>
+    </plurals>
+    <plurals name="notification_sounds_waiting_cooling">
+        <item quantity="one">Cooling down before creating sounds (%1$d scene queued)</item>
+        <item quantity="other">Cooling down before creating sounds (%1$d scenes queued)</item>
     </plurals>
     <plurals name="notification_sounds_waiting_other">
         <item quantity="one">Sounds wait for another model to load (%1$d scene queued)</item>

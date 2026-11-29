@@ -19,6 +19,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 
@@ -282,6 +283,16 @@ public class SceneAudioOrchestratorModeTest
         assertTrue(SceneAudioOrchestrator.synthesisStalled(fiveMinutes + 1, fiveMinutes, 0));
         assertFalse("another job is generating", SceneAudioOrchestrator.synthesisStalled(60 * 60_000L, fiveMinutes, 1));
         assertFalse(SceneAudioOrchestrator.synthesisStalled(60 * 60_000L, fiveMinutes, 2));
+    }
+
+    /** The sound generator takes two threads instead of four beside another running scene job. */
+    @Test
+    public void anotherJobIsBusyWhenAnotherSceneIsRunning()
+    {
+        assertFalse(SceneAudioOrchestrator.anotherJobBusy(Collections.singleton(7), 7));
+        assertFalse(SceneAudioOrchestrator.anotherJobBusy(Collections.<Integer>emptySet(), 7));
+        assertTrue(SceneAudioOrchestrator.anotherJobBusy(new HashSet<>(Arrays.asList(7, 9)), 7));
+        assertTrue(SceneAudioOrchestrator.anotherJobBusy(Collections.singleton(9), 7));
     }
 
     private static SoundCue cue(String key, String role, int intensity, int prominence)

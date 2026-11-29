@@ -18,6 +18,10 @@ import androidx.preference.PreferenceManager;
  * </ul>
  * WARM / TEMPERATURE never wait longer than {@link #MAX_WAIT_MS} per pause. The decision is pure
  * ({@link #keepWaiting}); the engine supplies the readings. JVM-tested.
+ *
+ * <p>On-device sound generation rests by the same setting between its batches, whichever analysis
+ * provider is selected ({@link SoundGenPacing}, which adds a safety floor the switch cannot turn
+ * off).</p>
  */
 public final class CooldownPolicy
 {

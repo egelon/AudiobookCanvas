@@ -280,7 +280,7 @@ public class SceneAudioOrchestrator
         this.translationRepository = new TranslationRepository(application);
         this.soundGenModelRepository = new SoundGenModelRepository(application);
         this.sceneSoundSource = new SceneSoundSource(application, database,
-                () -> SoundGenRepository.get(application));
+                () -> SoundGenRepository.get(application), this::anotherJobRunning);
     }
 
     public static SceneAudioOrchestrator getInstance(Application application)
@@ -830,6 +830,32 @@ public class SceneAudioOrchestrator
             // that left memory for the generator): their stall clock starts again here.
             touchSynthesis();
         }
+    }
+
+    /**
+     * A scene job other than {@code sceneId}'s is running right now (queued ones do not count: they
+     * do no work yet). The sound generator asks as that scene's batch starts, and takes fewer
+     * threads beside another job. Any thread; no I/O.
+     */
+    private boolean anotherJobRunning(int sceneId)
+    {
+        synchronized (runningStatus)
+        {
+            return anotherJobBusy(runningStatus.keySet(), sceneId);
+        }
+    }
+
+    /** Pure: the running scenes hold one other than {@code sceneId}. */
+    static boolean anotherJobBusy(Collection<Integer> runningSceneIds, int sceneId)
+    {
+        for (int running : runningSceneIds)
+        {
+            if (running != sceneId)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------

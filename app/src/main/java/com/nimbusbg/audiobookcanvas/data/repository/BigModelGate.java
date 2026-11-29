@@ -100,7 +100,7 @@ public final class BigModelGate
         void releaseKittenBlocking();
     }
 
-    /** Why the generator is waiting. */
+    /** Why the generator is waiting before a batch. */
     public enum WaitReason
     {
         /** The on-device analysis model is loaded; generation starts after it is released. */
@@ -108,7 +108,13 @@ public final class BigModelGate
         /** Another big model is being loaded right now, or another generation batch holds the lease. */
         OTHER_MODEL_LOADING,
         /** The Kitten voice engine is still speaking queued lines; it releases right after them. */
-        VOICE_ENGINE
+        VOICE_ENGINE,
+        /**
+         * The phone is too hot to start a batch. Not a wait of this gate: {@code SoundGenRepository}
+         * waits for it BEFORE it asks for the lease (a generator that only cools down keeps no model
+         * out of memory) and reports it through the same listener, so the UI words every wait alike.
+         */
+        COOLING
     }
 
     public interface WaitListener

@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 import android.content.Context;
 import android.util.Log;
 
+import androidx.preference.PreferenceManager;
 import androidx.room.Room;
 import androidx.test.core.app.ApplicationProvider;
 
@@ -24,6 +25,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Outcome;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
+import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.soundgen.Sa3Engine;
 
 import org.junit.After;
@@ -48,7 +50,9 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
@@ -80,6 +84,7 @@ public class SoundGenRepositoryTest
     private int projectId;
     private FakeEngine engine;
     private FakeProbe probe;
+    private FakeHeat heat;
     private SoundGenRepository repo;
 
     @Before
@@ -87,6 +92,7 @@ public class SoundGenRepositoryTest
     {
         BigModelGate.resetForTest();
         BigModelGate.setRecheckMillisForTest(20);
+        SoundGenRepository.resetPacingForTest();
         context = ApplicationProvider.getApplicationContext();
         db = Room.inMemoryDatabaseBuilder(context, AudiobookProjectDatabase.class)
                 .allowMainThreadQueries()
@@ -94,7 +100,8 @@ public class SoundGenRepositoryTest
         projectId = newProject();
         engine = new FakeEngine();
         probe = new FakeProbe();
-        repo = new SoundGenRepository(context, db, engine, probe);
+        heat = new FakeHeat();
+        repo = new SoundGenRepository(context, db, engine, probe, heat);
     }
 
     @After
@@ -408,7 +415,7 @@ public class SoundGenRepositoryTest
                 try
                 {
                     start.await();
-                    outcomes.add(new SoundGenRepository(context, db, engine, probe)
+                    outcomes.add(new SoundGenRepository(context, db, engine, probe, heat)
                             .ensureGeneratedSync(projectId, wants, null, null));
                 }
                 catch (Throwable e)
@@ -1184,7 +1191,7 @@ public class SoundGenRepositoryTest
                 SoundGenRepository.sa3Engine(context, new SoundGenModelRepository(context));
         try
         {
-            real.generate(Collections.singletonList(new Sa3Engine.Request("rain", 4.45f, 1L)), null);
+            real.generate(Collections.singletonList(new Sa3Engine.Request("rain", 4.45f, 1L)), 4, null);
             throw new AssertionError("expected an IOException");
         }
         catch (IOException e)
@@ -1192,7 +1199,7 @@ public class SoundGenRepositoryTest
             assertTrue(e.getMessage(), e.getMessage().contains("not installed"));
         }
 
-        Outcome out = new SoundGenRepository(context, db, real, probe)
+        Outcome out = new SoundGenRepository(context, db, real, probe, heat)
                 .ensureGeneratedSync(projectId, BOTH, null, null);
 
         assertEquals(2, out.failed);
@@ -1215,7 +1222,261 @@ public class SoundGenRepositoryTest
         SoundGenRepository.deleteProjectFiles(context, projectId);   // nothing there: no error
     }
 
+    // ---- heat pacing: a batch waits for the phone to cool, before it takes the lease -----------
+
+    /** The brief's case: the safety floor alone (the cool-down setting is off). */
+    @Test
+    public void waitsWhileHotThenGenerates() throws Exception
+    {
+        cooldownSetting(false, null, null);
+        heat.statuses = new int[]{3, 3, 3, 1};
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        probe.onAsk = () -> events.add("lease asked");
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, recording(events));
+
+        assertEquals("three waits without the lease, and only then the lease and the engine",
+                Arrays.asList("wait COOLING", "wait COOLING", "wait COOLING", "lease asked", "engine"), events);
+        assertEquals("checked again every two seconds", Arrays.asList(2000L, 2000L, 2000L), heat.sleeps);
+        assertEquals(2, out.generated);
+        assertEquals(1, engine.calls.get());
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    @Test
+    public void pureReuseNeverWaitsForHeat() throws Exception
+    {
+        repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        heat.statuses = new int[]{4};
+        heat.statusReads.set(0);
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+        Outcome reuse = repo.ensureGeneratedSync(projectId, BOTH, null, recording(events));
+
+        assertEquals(2, reuse.reused);
+        assertEquals("the phone's heat is not even read", 0, heat.statusReads.get());
+        assertTrue(heat.sleeps.toString(), heat.sleeps.isEmpty());
+        assertTrue(events.toString(), events.isEmpty());
+    }
+
+    @Test
+    public void threadsTwoWhenAnotherJobBusy() throws Exception
+    {
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, () -> true, null);
+        assertTrue("the thread count is in the log: " + infos(), anyInfoContains("2 engine threads"));
+
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, () -> false, null);
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(new Want("bed", "rain", 1)), null, null);
+
+        assertEquals("two beside another job, four alone, four when nobody says",
+                Arrays.asList(2, 4, 4), engine.threads);
+    }
+
+    /** A call can wait for minutes before its batch starts: who else is busy is asked then. */
+    @Test
+    public void threadCountIsDecidedWhenTheBatchStarts() throws Exception
+    {
+        cooldownSetting(false, null, null);
+        heat.statuses = new int[]{3, 1};
+        AtomicBoolean busy = new AtomicBoolean(false);
+        heat.onSleep = () -> busy.set(true);   // another scene job starts while this one cools
+
+        repo.ensureGeneratedSync(projectId, BOTH, null, busy::get, null);
+
+        assertEquals(Collections.singletonList(2), engine.threads);
+    }
+
+    /** A bed's second take runs under the first one's lease: nothing is waited for or decided again. */
+    @Test
+    public void aSecondTakeKeepsItsThreadsAndDoesNotWaitForHeatAgain() throws Exception
+    {
+        cooldownSetting(false, null, null);
+        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
+        engine.clipFor = req -> req.seed == firstSeed ? allSlope(req) : FakeEngine.sound(req);
+        heat.statuses = new int[]{0, 4};   // cool when the batch is let in, critical from then on
+        AtomicBoolean busy = new AtomicBoolean(true);   // and the other job ends during the first take
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null,
+                () -> busy.getAndSet(false), recording(events));
+
+        assertEquals(1, out.generated);
+        assertEquals("both takes", 2, engine.calls.get());
+        assertEquals(Arrays.asList(2, 2), engine.threads);
+        assertEquals("no wait before the second take", Collections.singletonList("engine"), events);
+        assertTrue(heat.sleeps.toString(), heat.sleeps.isEmpty());
+    }
+
+    /** The owner's fixed pause: measured from the END of the batch before, whatever became of it. */
+    @Test
+    public void fixedPauseCountsFromTheEndOfTheLastBatch_alsoAFailedOne() throws Exception
+    {
+        cooldownSetting(true, CooldownPolicy.MODE_FIXED, "30");
+        engine.clipFor = req -> {
+            heat.now.addAndGet(7_000);   // the batch takes seven seconds
+            return FakeEngine.sound(req);
+        };
+
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertTrue("the first batch of the process has nothing to rest from", heat.sleeps.isEmpty());
+
+        engine.clipFor = FakeEngine::sound;
+        engine.failure = new IOException("boom");
+        heat.now.addAndGet(10_000);   // ten of the thirty seconds pass before the next scene asks
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+
+        Outcome failed = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null,
+                recording(events));
+
+        assertEquals("the other twenty seconds, two at a time", 10, heat.sleeps.size());
+        assertEquals(Collections.nCopies(10, "wait COOLING"), events);
+        assertEquals(1, failed.failed);
+
+        engine.failure = null;
+        heat.sleeps.clear();
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals("a failed batch heated the phone too: the whole thirty seconds", 15, heat.sleeps.size());
+        assertEquals(1, out.generated);
+    }
+
+    /** A call that took the lease and then found its sounds already made ran no batch. */
+    @Test
+    public void aCallThatFoundNothingLeftToGenerateStartsNoPause() throws Exception
+    {
+        cooldownSetting(true, CooldownPolicy.MODE_FIXED, "30");
+        probe.onAsk = () -> storeAsAnotherJobWould(DESERT_BED);
+        repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+        assertEquals(0, engine.calls.get());
+        probe.onAsk = null;
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(FOOTSTEPS), null, null);
+
+        assertTrue("no batch ran before this one: " + heat.sleeps, heat.sleeps.isEmpty());
+        assertEquals(1, out.generated);
+    }
+
+    @Test
+    public void aPhoneThatStaysHotIsWaitedForTenMinutesAndThenGeneratedForAnyway() throws Exception
+    {
+        cooldownSetting(false, null, null);
+        heat.statuses = new int[]{4};
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals("ten minutes, two seconds at a time", 300, heat.sleeps.size());
+        assertEquals(2, out.generated);
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    @Test
+    public void interruptedWhileCoolingThrowsHoldsNothingAndTheNextCallWorks() throws Exception
+    {
+        cooldownSetting(false, null, null);
+        heat.statuses = new int[]{3};
+        heat.blockInSleep = true;
+        CountDownLatch cooling = new CountDownLatch(1);
+        SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
+        {
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+                if (r == BigModelGate.WaitReason.COOLING)
+                {
+                    cooling.countDown();
+                }
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+            }
+        };
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        AtomicReference<Boolean> flagRestored = new AtomicReference<>();
+        Thread job = new Thread(() -> {
+            try
+            {
+                repo.ensureGeneratedSync(projectId, BOTH, null, listener);
+            }
+            catch (Throwable e)
+            {
+                thrown.set(e);
+                flagRestored.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        job.start();
+        assertTrue(cooling.await(SOON_MS, TimeUnit.MILLISECONDS));
+
+        job.interrupt();
+        job.join(SOON_MS);
+
+        assertFalse(job.isAlive());
+        assertTrue(String.valueOf(thrown.get()), thrown.get() instanceof InterruptedException);
+        assertEquals("the caller's interrupt flag is restored", Boolean.TRUE, flagRestored.get());
+
+        heat.statuses = new int[]{0};
+        heat.statusReads.set(0);
+        heat.blockInSleep = false;
+        Outcome next = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals("the engine thread is free again", 2, next.generated);
+        assertEquals("the interrupted call never reached the lease or the engine: only this one did",
+                1, probe.asked.get());
+        assertEquals(1, engine.calls.get());
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
+
+    /** Settings -> "Let the phone cool down between steps", as stored (a null removes the value). */
+    private void cooldownSetting(boolean enabled, String mode, String seconds)
+    {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(CooldownPolicy.KEY_ENABLED, enabled)
+                .putString(CooldownPolicy.KEY_MODE, mode)
+                .putString(CooldownPolicy.KEY_SECONDS, seconds)
+                .commit();
+    }
+
+    /** A listener that writes down each wait, and the engine's first callback of the call. */
+    private static SoundGenRepository.Listener recording(List<String> events)
+    {
+        return new SoundGenRepository.Listener()
+        {
+            private boolean engineSeen;
+
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+                events.add("wait " + r + (BigModelGate.isGeneratorActive() ? " holding the lease" : ""));
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+                if (!engineSeen)
+                {
+                    engineSeen = true;
+                    events.add("engine");
+                }
+            }
+        };
+    }
+
+    private static boolean anyInfoContains(String words)
+    {
+        for (String info : infos())
+        {
+            if (info.contains(words))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private int newProject()
     {
@@ -1380,6 +1641,58 @@ public class SoundGenRepositoryTest
         }
     }
 
+    /**
+     * The phone's heat and the clock, as a test sets them. A sleep takes no real time: it moves the
+     * clock on, so a wait that should not have begun still ends.
+     */
+    private static final class FakeHeat implements SoundGenRepository.Heat
+    {
+        /** The thermal status of each read, in order; the last one stays. */
+        volatile int[] statuses = {0};
+        final AtomicInteger statusReads = new AtomicInteger();
+        /** Not 0: to the cool-down rule that is "no batch has ended yet". */
+        final AtomicLong now = new AtomicLong(1_000_000);
+        final List<Long> sleeps = Collections.synchronizedList(new ArrayList<>());
+        volatile Runnable onSleep;
+        /** A sleep blocks for real, until its thread is interrupted. */
+        volatile boolean blockInSleep;
+
+        @Override
+        public int thermalStatus()
+        {
+            int[] s = statuses;
+            return s[Math.min(statusReads.getAndIncrement(), s.length - 1)];
+        }
+
+        @Override
+        public double batteryCelsius()
+        {
+            return Double.NaN;
+        }
+
+        @Override
+        public long nowMs()
+        {
+            return now.get();
+        }
+
+        @Override
+        public void sleep(long millis) throws InterruptedException
+        {
+            sleeps.add(millis);
+            Runnable r = onSleep;
+            if (r != null)
+            {
+                r.run();
+            }
+            if (blockInSleep)
+            {
+                new CountDownLatch(1).await();
+            }
+            now.addAndGet(millis);
+        }
+    }
+
     /** Deterministic stereo noise per request; counts its calls and reports progress like the engine. */
     private static final class FakeEngine implements SoundGenRepository.ClipEngine
     {
@@ -1387,6 +1700,8 @@ public class SoundGenRepositoryTest
 
         final AtomicInteger calls = new AtomicInteger();
         final List<Sa3Engine.Request> requests = Collections.synchronizedList(new ArrayList<>());
+        /** The thread count each call was given, in order. */
+        final List<Integer> threads = Collections.synchronizedList(new ArrayList<>());
         volatile Exception failure;
         volatile Error error;
         volatile long delayMs;
@@ -1395,9 +1710,11 @@ public class SoundGenRepositoryTest
         volatile Function<Sa3Engine.Request, float[][]> clipFor = FakeEngine::sound;
 
         @Override
-        public List<float[][]> generate(List<Sa3Engine.Request> reqs, Sa3Engine.Progress p) throws Exception
+        public List<float[][]> generate(List<Sa3Engine.Request> reqs, int threads, Sa3Engine.Progress p)
+                throws Exception
         {
             calls.incrementAndGet();
+            this.threads.add(threads);
             requests.addAll(reqs);
             leaseHeldDuringCall = BigModelGate.isGeneratorActive();
             // Read before the test hears that the call began: it sets delayMs for its NEXT call then.
