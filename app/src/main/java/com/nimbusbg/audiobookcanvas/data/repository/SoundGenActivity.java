@@ -8,8 +8,8 @@ import com.nimbusbg.soundgen.Sa3Engine;
 
 /**
  * What the on-device sound generator is doing right now, for the generator card and the processing
- * notification: waiting for the big-model lease (and why), loading, or which sound of which scene it
- * is making.
+ * notification: waiting (for the phone to cool or for the big-model lease, and which), loading, or
+ * which sound of which scene it is making.
  *
  * <p>Process-wide static LiveData, like {@link ModelActivity}: the work outlives any screen, and there
  * is one generator. Any thread may post. Who posts what: the scene job that asked for the sounds
