@@ -382,3 +382,34 @@ These are listed above as *(builder: …)*. In addition:
   regenerated or re-levelled with `tools/soundscape` if needed.
 - *(builder: the exact maps, plus JVM tests that pin a prominence-5 one-shot to an audible volume and
   keep bed budget normalization.)*
+
+## Amendments — 2026-11-29 (owner's decisions after the on-device run)
+
+The Task 13 phone run measured three things that changed the design. The owner decided:
+
+1. **Beds are generated longer and cropped to their steady part.**
+   - The problem: on 7 of 13 generated beds the model faded the sound out over its last 5–9 s, and some
+     fade in over the first 1–2 s. The looped ambience then nearly vanished for seconds every 36.6 s
+     loop, which is the "broken bed loop" anti-goal.
+   - Beds are now generated at an exact DiT rung of **704 latents (≈ 65.4 s)** instead of 416.
+   - After generation, the level is measured per 1-second block. Only the longest **steady** run is
+     kept: blocks within ±3 dB of the clip's median block level. The clip is cropped to it, made into a
+     loop with the existing 2 s equal-power crossfade, then normalised as before.
+   - A steady run shorter than 12 s counts as a failed sound (dropped, retried next time). Runs between
+     12 and 20 s are used but logged.
+   - Generation cost per bed is about 1.7× (owner accepted).
+   - The generator id moves to `p2`, so every sound generated before this change is regenerated once.
+     The version rule now applies, because real sounds were generated during the phone run.
+2. **Heat pacing.** Automatic generation with cloud analysis took the phone to thermal status 4
+   (critical) within 30 s. "No pacing in v1" is withdrawn:
+   - Before each generation batch the generator waits while the phone is hot. It uses the owner's
+     existing on-device-model cool-down setting (`CooldownPolicy`): fixed pause, wait while warm, or
+     battery temperature.
+   - A safety floor always applies, even with that setting off: never start a batch at thermal
+     status ≥ 3 (severe); wait (at most 10 min) until it drops.
+   - The wait is shown like the other waits (Waiting pill, card, notification), with its own reason:
+     "Cooling down".
+   - The generator uses **2 threads instead of 4 when another scene job is busy** (voicing in
+     parallel), and 4 otherwise.
+3. **Genre rule unchanged.** The genre can still change after chunk 3: a test book went from Science
+   Fiction to Fantasy at chunk 5. Sounds made earlier keep their flavour. Accepted.

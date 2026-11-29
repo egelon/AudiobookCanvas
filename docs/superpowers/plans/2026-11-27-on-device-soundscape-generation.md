@@ -723,3 +723,137 @@ it first: this plan argues from it.
 - [ ] **Step 4:** `./gradlew :app:testDebugUnitTest :soundgen:testDebugUnitTest` → PASS. Update the docs
   listed above.
 - [ ] **Step 5: Commit.** `git commit -m "docs: on-device sound generation across architecture + DOX contracts"`
+
+---
+
+## Amendment tasks (2026-11-29, from the owner's decisions — spec "Amendments" section)
+
+### Task 14: Longer beds cropped to their steady part
+
+**Files:**
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/data/analysis/SoundGenAudio.java` (new pure
+  helpers).
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/data/analysis/SoundGenKeys.java`
+  (`GENERATOR_ID` → `…/p2`).
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/data/repository/SoundGenRepository.java` (bed
+  length, post-processing chain, failure rule).
+- Test: `SoundGenAudioTest`, `SoundGenKeysTest`, `SoundGenRepositoryTest` (extend).
+- Docs:
+  - `data/CLAUDE.md` SoundGenRepository bullet;
+  - `docs/architecture/audio-pipeline.md`;
+  - `soundgen/README.md` and `sa3spike/README.md`, wherever they state the bed length or the "bed dip"
+    note.
+
+**Interfaces:**
+- `SoundGenAudio` constants:
+  - `STEADY_BLOCK_FRAMES = 44100` (1 s)
+  - `STEADY_TOLERANCE_DB = 3f`
+  - `STEADY_MIN_FRAMES = 12 * 44100`
+  - `STEADY_WARN_FRAMES = 20 * 44100`
+- `static int[] steadyRegion(float[][] clip, int blockFrames, float toleranceDb)`
+  - Returns `{startFrame, endFrame}`: the longest run of consecutive whole blocks whose RMS (channels
+    pooled) is within ±toleranceDb of the MEDIAN block RMS. Ties go to the earliest run.
+  - A silent clip, or a clip shorter than one block, returns `{0, 0}`.
+- `static float[][] crop(float[][] clip, int start, int end)`
+- `SoundGenRepository`:
+  - `BED_SECONDS = 65.38f`, so `latents == 704`, an exact DiT rung (assert it in a test).
+  - Bed chain: `steadyRegion` → if shorter than `STEADY_MIN_FRAMES`, FAILED (counted, no file/row) →
+    `crop` → `makeLoop(LOOP_CROSSFADE_FRAMES)` → `normalizeRms(BED_TARGET_DBFS, PEAK_CEILING_DBFS)`.
+  - Log (`Log.i`) the kept region, and warn when it is shorter than `STEADY_WARN_FRAMES`.
+  - One-shots unchanged.
+- `SoundGenKeys.GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p2"`.
+
+- [ ] **Step 1: Failing tests.**
+  - `SoundGenAudioTest`:
+    - `steadyRegionSkipsFadeInAndDecay`: 60 s of noise at −20 dBFS whose first 2 s ramp up from −40 dB
+      and whose last 9 s decay linearly to −50 dB → the region starts within 1 block after 2 s and ends
+      within 1 block before 51 s.
+    - `steadyRegionWholeClipWhenLevel`: a level 30 s clip → `{0, 30·44100}`.
+    - `steadyRegionPicksLongestRun`: level 10 s, a 6 dB dip for 3 s, then level 20 s → the 20 s run.
+    - `steadyRegionSilentOrTiny` → `{0,0}`.
+    - `crop` keeps both channels in sync.
+  - `SoundGenKeysTest`: `GENERATOR_ID` ends with `/p2`.
+  - `SoundGenRepositoryTest`:
+    - a fake bed with a 9 s decay → stored loop length = steady length − 88200, and the last second's
+      RMS is within 1.5 dB of the middle's;
+    - a fake bed steady for only 8 s → counted failed, no row;
+    - requests carry 65.38 s for beds (rung 704) and 4.45 s for one-shots.
+- [ ] **Step 2:** Run
+  `./gradlew :app:testDebugUnitTest --tests 'com.nimbusbg.audiobookcanvas.data.analysis.SoundGen*' --tests 'com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepositoryTest' --console=plain`.
+  Expected: FAIL.
+- [ ] **Step 3: Implement**; run the same, then the full `:app:testDebugUnitTest`. Expected: PASS.
+- [ ] **Step 4: Device check.** The phone is connected, and the owner may use it: check for touches
+  before every input.
+  - With the side-loaded model, force Generate on Dune scene 327 in generation mode.
+  - Pull `files/ambience_gen/8/gen_bed_*.wav`: the per-second level of each new bed stays within ±3 dB
+    from end to end.
+  - The baked page's ambience floor in narration pauses has no ~8 s periodic dip (compare with the
+    Task 13 measurement).
+  - Restore any setting you change.
+- [ ] **Step 5: Commit** `feat(soundgen): generate 65 s beds and loop only their steady part (generator p2)`.
+
+### Task 15: Heat pacing for sound generation
+
+**Files:**
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/data/repository/SoundGenRepository.java` (wait
+  before a batch; thread count).
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/data/repository/BigModelGate.java`
+  (`WaitReason.COOLING` only — no gate logic change).
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/data/repository/SceneSoundSource.java` and
+  `SceneAudioOrchestrator.java` (pass "another job busy"; captions).
+- Modify `app/src/main/java/com/nimbusbg/audiobookcanvas/util/SoundGenActivityText.java` plus strings
+  (Cooling caption, card, notification).
+- Create `app/src/main/java/com/nimbusbg/audiobookcanvas/util/SoundGenPacing.java` (pure).
+- Test: `app/src/test/java/com/nimbusbg/audiobookcanvas/util/SoundGenPacingTest.java`; extend
+  `SoundGenRepositoryTest` and `SoundGenActivityTextTest`.
+
+**Interfaces:**
+- `SoundGenPacing` (pure, JVM-tested):
+  - `static final int SAFETY_THERMAL_STATUS = 3` (severe)
+  - `static final long MAX_WAIT_MS = 10 * 60 * 1000L`
+  - `static boolean keepWaiting(CooldownPolicy.Settings s, long nowMs, long lastBatchEndMs, long waitStartMs, int thermalStatus, double tempC, double tempAtStartC)`
+    returns
+    `nowMs - waitStartMs < MAX_WAIT_MS && (thermalStatus >= SAFETY_THERMAL_STATUS || CooldownPolicy.keepWaiting(s, nowMs, lastBatchEndMs, waitStartMs, thermalStatus, tempC, tempAtStartC))`.
+  - `static int threads(boolean anotherJobBusy)` → 2 if busy, else 4.
+- `BigModelGate.WaitReason.COOLING` (a UI reason only).
+- `SoundGenRepository` heat wait:
+  - Applies before acquiring the gate, and only for a batch that has something to generate.
+  - Loop while `SoundGenPacing.keepWaiting(...)` holds, re-checking every 2 s (interruptible). Inputs:
+    `CooldownPolicy.read(ctx)`, `PhoneThermal.status(ctx)`, `PhoneThermal.batteryCelsius(ctx)`, and a
+    process-wide `lastBatchEndMs` that is set when a generating batch ends.
+  - Call `listener.onWaiting(COOLING)` on each check.
+  - The thermal and temperature readers are injected (a constructor seam) so JVM tests control them.
+- Thread count: the batch's engine thread count comes from the caller, via an
+  `ensureGeneratedSync(..., boolean anotherJobBusy, ...)` overload or a field on the call, through
+  `SoundGenPacing.threads`.
+- `SceneSoundSource` / orchestrator:
+  - "Another job busy" means another scene job is currently running (the orchestrator's running set
+    holds another id).
+  - COOLING maps to the Waiting pill plus caption `scene_caption_wait_cooling` "Waiting for the phone to
+    cool down", and to the card/notification text "Cooling down before creating sounds".
+
+- [ ] **Step 1: Failing tests.**
+  - `SoundGenPacingTest`:
+    - severe status (3) waits even with the cooldown setting disabled;
+    - status 2 with the cooldown setting disabled → no wait;
+    - FIXED mode waits until `lastBatchEndMs + seconds`;
+    - it never waits past `MAX_WAIT_MS`;
+    - `threads(true)==2`, `threads(false)==4`.
+  - `SoundGenRepositoryTest`:
+    - `waitsWhileHotThenGenerates`: injected thermal 3 for the first checks, then 1 →
+      `onWaiting(COOLING)` is seen, the engine is called after it, and the gate is acquired only after
+      the wait;
+    - `pureReuseNeverWaitsForHeat`;
+    - `threadsTwoWhenAnotherJobBusy` (the fake engine records the thread count).
+  - `SoundGenActivityTextTest`: COOLING headline, detail and notification strings.
+- [ ] **Step 2:** Run the focused tests (fully-qualified patterns). Expected: FAIL.
+- [ ] **Step 3: Implement**; run the focused tests, then the full `:app:testDebugUnitTest` and
+  `:app:assembleDebug`. Expected: PASS.
+- [ ] **Step 4: Device check:** automatic generation on a ≥3-chunk English test book with cloud analysis
+  (the owner's provider), on battery if possible. Pass criteria:
+  - the thermal status during generation never exceeds 3;
+  - the Cooling waits appear when the phone is hot;
+  - a thread count of 2 is logged when two jobs overlap.
+
+  Delete the test project and restore settings.
+- [ ] **Step 5: Commit** `feat(soundgen): pace generation by heat; 2 threads beside another scene job`.
