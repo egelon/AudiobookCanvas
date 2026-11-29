@@ -134,7 +134,10 @@ Batches run by `:app`'s scene jobs, read from the engine's own log lines:
   investigated. The port passes PARITY against Stability's runtime, so this is how the model renders
   these prompts at this length, not a port defect. A caller that loops a clip must deal with it: `:app`'s
   2 s tail-into-head crossfade makes the wrap continuous but leaves that dip once per loop (see the
-  audio-pipeline doc's gotchas).
+  audio-pipeline doc's gotchas). It depends on the prompt: seven more beds, measured on 2026-11-29 as
+  `:app` stored them, gave five that are level over the whole loop (rain, river, fire, frogs, a room
+  tone) and two with the fade-in and the falling tail (birdsong, which ends in 5 s of silence, and an
+  eerie texture).
 - Raw output is quiet and varies a lot between prompts: whole-clip RMS from 0.002 (about −54 dBFS, a
   fabric rustle and cicadas) to 0.173 (a storm bed). The caller normalizes loudness.
 

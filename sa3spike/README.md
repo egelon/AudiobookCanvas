@@ -78,7 +78,7 @@ length between rungs pads up to the next one, so 17.8 s (192) and 38.6 s (416) a
   spectrally distinct and on-prompt. Quality was judged from spectra only, not yet by ear. Loop seams for
   beds were not tested here; they were measured in the product on 2026-11-28 (see
   [`soundgen/README.md`](../soundgen/README.md), "Measured in the product": the wrap is continuous
-  after `:app`'s crossfade, but a bed's level dips once per loop).
+  after `:app`'s crossfade, but the level of about half the beds dips once per loop).
 - **Fast.**
   - 17.8 s of audio in 2.3 s with 4 threads (7.7× realtime): T5 0.6 s, DiT 8 steps × 128 ms, decoder 0.45 s.
   - 38.6 s in 4.2 s (9.3×).
