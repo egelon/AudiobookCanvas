@@ -38,8 +38,14 @@ public final class SoundGenAudio {
     /** Block length a bed's level is judged over ({@link #steadyRegion}): 1 s at 44.1 kHz. */
     public static final int STEADY_BLOCK_FRAMES = 44100;
 
-    /** A block is steady when its level is within this many dB of the clip's median block. */
+    /** A block is steady when its level is within this many dB of the clip's reference block. */
     public static final float STEADY_TOLERANCE_DB = 3f;
+
+    /**
+     * The reference block of {@link #steadyRegion}: the block at this percentile of the clip's block
+     * levels, i.e. the level of the clip's loud, sounding part (its plateau).
+     */
+    public static final int STEADY_REFERENCE_PERCENT = 80;
 
     /** A bed whose steady part is shorter than this (12 s) cannot make a loop: a failed sound. */
     public static final int STEADY_MIN_FRAMES = 12 * 44100;
@@ -66,25 +72,31 @@ public final class SoundGenAudio {
     private static final int TRIM_BLOCK_FRAMES = 2205;
 
     /**
-     * Finds the part of a clip that holds one level: the longest run of consecutive blocks whose
-     * RMS is within {@code toleranceDb} of the MEDIAN block's, above or below.
+     * Finds the part of a clip that holds the level of its plateau: the longest run of consecutive
+     * blocks whose RMS is within {@code toleranceDb} of the REFERENCE block's, above or below.
      *
      * <p>It is what makes a generated bed loopable. The model often fades a sound in over its first
      * seconds and lets it die away over its last ones; looped whole, such a clip nearly vanishes
-     * once per loop. The median block is the clip's body as long as more than half of it sounds
-     * alike, so the fades fall outside the run however deep they are. A clip that is mostly fade
-     * has its median on a slope instead, and the run is then a short piece of that slope.</p>
+     * once per loop.</p>
+     *
+     * <p><b>The reference</b> is the block at the {@link #STEADY_REFERENCE_PERCENT}th percentile of
+     * the block levels (nearest rank: the quietest block that at least 80 % of the blocks do not
+     * exceed; always a real block's level). A fade is always quieter than the sound it leads to, so
+     * the upper part of the levels is the plateau however long the fades are. The median is not: a
+     * clip that fades in for 13 s, holds for 27 s and dies away over 25 s (measured) is mostly fade,
+     * its median lies on the slope, and the plateau is then several dB away from it. Up to a fifth
+     * of the blocks may be louder than the plateau (bursts) without moving the reference.</p>
      *
      * <p>Level is measured over all channels together, in whole blocks from the clip's start; frames
-     * after the last whole block are never part of the region. With an even number of blocks the
-     * median is the louder of the two middle ones, so it is always a real block's level. Of two runs
-     * of the same length the earlier one wins.</p>
+     * after the last whole block are never part of the region. Of two runs of the same length the
+     * earlier one wins.</p>
      *
      * @param blockFrames frames per block (e.g. {@link #STEADY_BLOCK_FRAMES})
-     * @param toleranceDb the allowed distance from the median, in dB (its sign is ignored)
+     * @param toleranceDb the allowed distance from the reference, in dB (its sign is ignored)
      * @return {@code {startFrame, endFrame}} (end exclusive), both multiples of {@code blockFrames};
      *         {@code {0, 0}} when there is nothing to be steady at: a clip shorter than one block, a
-     *         block length of 0 or less, or a median block that is silent
+     *         block length of 0 or less, or a reference block that is silent (more than four fifths
+     *         of the clip is)
      */
     public static int[] steadyRegion(float[][] clip, int blockFrames, float toleranceDb) {
         int blocks = blockFrames <= 0 ? 0 : frames(clip) / blockFrames;
@@ -94,13 +106,14 @@ public final class SoundGenAudio {
         double[] meanSquare = blockMeanSquares(clip, blocks * blockFrames, blockFrames);
         double[] sorted = meanSquare.clone();
         Arrays.sort(sorted);
-        double median = sorted[blocks / 2];
-        if (!(median >= SILENCE_FLOOR * SILENCE_FLOOR)) {
+        // Nearest rank: ceil(percent/100 * blocks) blocks are at or under the reference.
+        double reference = sorted[(blocks * STEADY_REFERENCE_PERCENT + 99) / 100 - 1];
+        if (!(reference >= SILENCE_FLOOR * SILENCE_FLOOR)) {
             return new int[] {0, 0};
         }
         double ratio = Math.pow(10.0, Math.abs(toleranceDb) / 10.0); // mean squares: power, not amplitude
-        double low = median / ratio;
-        double high = median * ratio;
+        double low = reference / ratio;
+        double high = reference * ratio;
         int bestStart = 0;
         int bestBlocks = 0;
         int runStart = 0;

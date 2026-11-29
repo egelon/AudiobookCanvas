@@ -150,7 +150,8 @@ Batches run by `:app`'s scene jobs, read from the engine's own log lines:
   river, fire, frogs); three have a level body with a 3–5 s fade-in and a 7–12 s dying tail (a tension
   drone, a mystery texture, birdsong); and two are one slow swell: an eerie texture (rises for about 30
   s, falls over its last 14 s) and a desert wind (13 s fade-in, a 27 s plateau, 25 s of decay, where the
-  38.6 s clip of the same prompt had held its level for 24 s).
+  38.6 s clip of the same prompt had held its level for 24 s). In those two the median second lies on a
+  slope, which is why `:app` measures a bed's level from its loud part (the 80th-percentile second).
 - Raw output is quiet and varies a lot between prompts: whole-clip RMS from 0.002 (about −54 dBFS, a
   fabric rustle and cicadas) to 0.173 (a storm bed). The caller normalizes loudness.
 

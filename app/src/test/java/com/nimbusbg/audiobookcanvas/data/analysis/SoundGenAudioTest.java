@@ -572,6 +572,7 @@ public class SoundGenAudioTest {
     public void steadyConstantsAreTheOwnersDecision() {
         assertEquals(44100, SoundGenAudio.STEADY_BLOCK_FRAMES);
         assertEquals(3f, SoundGenAudio.STEADY_TOLERANCE_DB, 0f);
+        assertEquals(80, SoundGenAudio.STEADY_REFERENCE_PERCENT);
         assertEquals(12 * 44100, SoundGenAudio.STEADY_MIN_FRAMES);
         assertEquals(20 * 44100, SoundGenAudio.STEADY_WARN_FRAMES);
     }
@@ -664,11 +665,84 @@ public class SoundGenAudioTest {
         assertArrayEquals("no channels", none, steady(new float[0][]));
         assertArrayEquals("no block length", none, SoundGenAudio.steadyRegion(noise(3 * SR, 0.1, 20), 0, 3f));
 
-        // Mostly silent: the median block is silence, and silence is not a level to be steady at.
-        float[][] mostlySilent = zeros(13 * SR);
-        System.arraycopy(noise(3 * SR, 0.1, 21)[0], 0, mostlySilent[0], 0, 3 * SR);
-        System.arraycopy(noise(3 * SR, 0.1, 22)[0], 0, mostlySilent[1], 0, 3 * SR);
-        assertArrayEquals("mostly silent", none, steady(mostlySilent));
+        // 2 s of sound in 13 s: the reference block (the 11th quietest of 13) is silence, and
+        // silence is not a level to be steady at.
+        float[][] nearlyAllSilent = zeros(13 * SR);
+        System.arraycopy(noise(2 * SR, 0.1, 21)[0], 0, nearlyAllSilent[0], 0, 2 * SR);
+        System.arraycopy(noise(2 * SR, 0.1, 22)[0], 0, nearlyAllSilent[1], 0, 2 * SR);
+        assertArrayEquals("more than four fifths silent", none, steady(nearlyAllSilent));
+    }
+
+    /** A sound that stops early is still the clip's loud part: it is the reference, not the silence. */
+    @Test
+    public void steadyRegionOfASoundThatStopsEarlyIsTheSound() {
+        float[][] clip = zeros(13 * SR);   // 3 s of sound, then 10 s of silence
+        System.arraycopy(noise(3 * SR, 0.1, 25)[0], 0, clip[0], 0, 3 * SR);
+        System.arraycopy(noise(3 * SR, 0.1, 26)[0], 0, clip[1], 0, 3 * SR);
+
+        assertArrayEquals(new int[] {0, 3 * SR}, steady(clip));
+    }
+
+    /**
+     * The reference is the block at the 80th percentile, nearest rank: of 10 blocks, the 8th
+     * quietest. With 3 loud blocks of 10 that is a loud one; with 2 it is a quiet one.
+     */
+    @Test
+    public void steadyRegionReferenceIsTheEightiethPercentileBlock() {
+        float[][] threeLoud = noise(10 * SR, 0.01, 27);
+        gainDb(threeLoud, 0, 3 * SR, 10);
+        assertArrayEquals("the loud 3 s are the plateau", new int[] {0, 3 * SR}, steady(threeLoud));
+
+        float[][] twoLoud = noise(10 * SR, 0.01, 28);
+        gainDb(twoLoud, 0, 2 * SR, 10);
+        assertArrayEquals("2 s of 10 are a burst, not the plateau", new int[] {2 * SR, 10 * SR}, steady(twoLoud));
+    }
+
+    /**
+     * Per-second level, in dBFS, of a real 65 s bed (Dune's desert wind as the phone generated it on
+     * 2026-11-30): 13 s of fade-in, a plateau of about 27 s, 25 s of decay. More than half of it is
+     * fade, so its MEDIAN second (-30.3) lies on the slope and the plateau is 4-7 dB above it.
+     */
+    public static final double[] DESERT_65S_DBFS = {
+            -69.9, -55.5, -48.1, -44.5, -41.6, -39.3, -37.2, -35.1, -34.3, -33.4, -31.9, -30.2, -28.8,
+            -27.2, -26.6, -26.1, -25.5, -26.2, -26.5, -25.6, -25.1, -24.9, -24.6, -24.6, -24.5, -23.6,
+            -24.4, -24.6, -25.2, -24.0, -24.9, -25.3, -25.0, -25.1, -25.8, -25.8, -26.9, -26.3, -26.8,
+            -27.1, -28.0, -28.1,
+            -29.5, -30.3, -30.9, -32.3, -33.1, -33.4, -34.1, -34.5, -35.9, -36.8, -37.7, -37.9, -39.4,
+            -39.9, -40.6, -42.0, -44.0, -45.4, -46.8, -48.8, -50.7, -52.9, -56.1};
+
+    /** Noise whose level is set second by second to {@code dbfs}. */
+    private static float[][] staircase(double[] dbfs, long seed) {
+        float[][] clip = noise(dbfs.length * SR, 1.0, seed);
+        for (int s = 0; s < dbfs.length; s++) {
+            gainDb(clip, s * SR, (s + 1) * SR, dbfs[s]);
+        }
+        return clip;
+    }
+
+    /**
+     * By hand: the 80th-percentile second of the 65 is the 14th loudest, -25.3 dBFS, so a steady
+     * second is one from -28.3 to -22.3. That is seconds 13..41 (-27.2 ... -28.1): the plateau and
+     * the first two seconds of the decay. Second 12 (-28.8) and second 42 (-29.5) are outside.
+     */
+    @Test
+    public void steadyRegionKeepsThePlateauOfAClipThatIsMostlyFade() {
+        float[][] clip = staircase(DESERT_65S_DBFS, 29);
+
+        int[] region = steady(clip);
+
+        assertArrayEquals(new int[] {13 * SR, 42 * SR}, region);
+        assertTrue("long enough to loop without a warning",
+                region[1] - region[0] >= SoundGenAudio.STEADY_WARN_FRAMES);
+        // And the loop made of it is level, which is the point: every second within 3 dB of -21.
+        float[][] loop = SoundGenAudio.normalizeRms(
+                SoundGenAudio.makeLoop(SoundGenAudio.crop(clip, region[0], region[1]),
+                        SoundGenAudio.LOOP_CROSSFADE_FRAMES),
+                SoundGenAudio.BED_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS);
+        assertEquals(27 * SR, loop[0].length);
+        for (int s = 0; s < 27; s++) {
+            assertEquals("second " + s + " of the loop", -21.0, rmsDb(loop, s * SR, (s + 1) * SR), 3.0);
+        }
     }
 
     @Test
