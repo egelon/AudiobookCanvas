@@ -393,9 +393,13 @@ The Task 13 phone run measured three things that changed the design. The owner d
      loop, which is the "broken bed loop" anti-goal.
    - Beds are now generated at an exact DiT rung of **704 latents (≈ 65.4 s)** instead of 416.
    - After generation, the level is measured per 1-second block. Only the longest **steady** run is
-     kept: blocks within ±3 dB of the clip's median block level. The clip is cropped to it, made into a
-     loop with the existing 2 s equal-power crossfade, then normalised as before.
-   - A steady run shorter than 12 s counts as a failed sound (dropped, retried next time). Runs between
+     kept: blocks within ±3 dB of the clip's plateau, i.e. its 80th-percentile block level.
+     - The plateau replaced the median after the first phone check: a fade-dominated desert bed put
+       the median on its slope.
+     - The clip is cropped to the run, made into a loop with the existing 2 s equal-power crossfade,
+       then normalised as before.
+   - A steady run shorter than 12 s, or one that is dead air, is generated once more with the next
+     seed in the same batch. Only if that take also fails does it count as a failed sound. Runs between
      12 and 20 s are used but logged.
    - Generation cost per bed is about 1.7× (owner accepted).
    - The generator id moves to `p2`, so every sound generated before this change is regenerated once.
