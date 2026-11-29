@@ -26,7 +26,7 @@ def _candidates(m, unicode=False):
     for f in forms:
         for t in re.findall(_UNI_TOK if unicode else _ASCII_TOK, f):
             # A possessive ('Arthas's Governess') names SOMEONE ELSE: never a label candidate.
-            if t.endswith("'s") or t.endswith("’s") or t.lower() in _SKIP or len(t) <= 2 or t in out:
+            if t.lower().endswith(("'s", "’s")) or t.lower() in _SKIP or len(t) <= 2 or t in out:
                 continue
             if unicode == "names" and t.lower() in _PRONOUNS:  # 'She reminded him...' given as an alias
                 continue
@@ -43,9 +43,24 @@ def _candidates(m, unicode=False):
     return out
 
 
-def make_labels(cast, text, unicode=False):
-    """canonical name -> label. Most-mentioned candidate first; unique; no label a prefix of another."""
+def _counter(text, count):
+    """How often the chunk uses a candidate. Default: lower-case substring count (book 1's tuning), which
+    also finds 'Son' in 'person' and 'Watson'. "word" counts the candidate as written, as a whole word."""
+    if count == "word":
+        seen = {}
+
+        def n(c):
+            if c not in seen:
+                seen[c] = len(re.findall(r"(?<!\w)" + re.escape(c) + r"(?!\w)", text))
+            return seen[c]
+        return n
     low = text.lower()
+    return lambda c: low.count(c.lower())
+
+
+def make_labels(cast, text, unicode=False, count=None):
+    """canonical name -> label. Most-mentioned candidate first; unique; no label a prefix of another."""
+    n = _counter(text, count)
     chosen = {}
     used = []
 
@@ -55,10 +70,10 @@ def make_labels(cast, text, unicode=False):
     for m in cast:
         for c in _candidates(m, unicode):
             owners.setdefault(c.lower(), set()).add(m["canonical_name"])
-    order = sorted(cast, key=lambda m: -max([low.count(c.lower()) for c in _candidates(m, unicode)] or [0]))
+    order = sorted(cast, key=lambda m: -max([n(c) for c in _candidates(m, unicode)] or [0]))
     for m in order:
         # A token shared by several people (a family name) is the last resort; then most mentioned first.
-        cands = sorted(_candidates(m, unicode), key=lambda c: (len(owners[c.lower()]) > 1, -low.count(c.lower())))
+        cands = sorted(_candidates(m, unicode), key=lambda c: (len(owners[c.lower()]) > 1, -n(c)))
         lab = next((c for c in cands if not clash(c)), None)
         if lab is None:
             lab = next((c for c in [m["canonical_name"]] if not clash(c)), m["canonical_name"] + " (2)")

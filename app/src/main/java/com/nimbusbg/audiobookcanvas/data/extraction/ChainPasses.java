@@ -140,9 +140,30 @@ final class ChainPasses
 
     static Req speakers(List<ChainSegment> segs, List<JsonObject> cast)
     {
-        Map<String, String> labels = ChainLabels.make(cast, joined(segs));
+        String text = joined(segs);
+        Map<String, String> labels = ChainLabels.make(cast, text);
+        // Every way this chunk writes a person is a valid answer (label, canonical name, the aliases the
+        // chunk uses): a list of labels only would force "Mrs. Walker" into the one label that starts "Mrs".
         List<String> names = new ArrayList<>();
-        for (JsonObject m : cast) { names.add(labels.get(ChainText.string(m, "canonical_name", ""))); }
+        for (JsonObject m : cast)
+        {
+            String cn = ChainText.string(m, "canonical_name", "");
+            List<String> forms = new ArrayList<>();
+            forms.add(labels.get(cn));
+            forms.add(cn);
+            for (String a : ChainText.strings(m, "aliases"))
+            {
+                if (ChainLabels.wordCount(text, a) > 0) { forms.add(a); }
+            }
+            for (String f : forms)
+            {
+                if (f != null && !f.isEmpty() && !names.contains(f) && !f.equals(ChainText.NARRATOR)
+                        && !f.equals(ChainText.UNKNOWN))
+                {
+                    names.add(f);
+                }
+            }
+        }
         names.add(ChainText.NARRATOR);
         names.add(ChainText.UNKNOWN);
         JsonObject props = new JsonObject();
