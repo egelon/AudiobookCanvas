@@ -107,8 +107,8 @@ def speakers_build(i, v, upstream=None):
     speech = [k for k, s in enumerate(segs) if s["kind"] == "SPEECH"]
     fixed = {}
     if o.get("prefill_tags"):
-        from .tags import resolve
-        fixed = resolve(segs, cast, labels)  # explicit name tags: shown as anchors, not asked
+        from .tags import rules_for
+        fixed = rules_for(o)[0](segs, cast, labels)  # explicit name tags: shown as anchors, not asked
         speech = [k for k in speech if k not in fixed]
     if o.get("reason"):
         item = obj({"cue": {"type": "string"}, "speaker": choice})
@@ -178,8 +178,9 @@ def speakers_decode(i, data, v, cast=None):
             for f in [m["canonical_name"]] + list(m.get("aliases", [])):
                 back.setdefault(f, m["canonical_name"])
     fixed = {}
+    from .tags import rules_for
+    resolve, continuations = rules_for(v.get("opts", {}))
     if v.get("opts", {}).get("prefill_tags") or v.get("opts", {}).get("override_tags"):
-        from .tags import resolve
         fixed = resolve(segs, cast or reference_cast(i))
     override = bool(v.get("opts", {}).get("override_tags"))  # model answered every line; tagged ones replaced
     out = []
@@ -200,7 +201,6 @@ def speakers_decode(i, data, v, cast=None):
             if k not in fixed:
                 out[k] = n
     if o.get("continue_tags"):
-        from .tags import continuations
         for k, j in continuations(segs):  # in order, so chains of continuations propagate
             if out[j] != "Narrator" and k not in fixed:  # a line with its own name tag keeps it
                 out[k] = out[j]

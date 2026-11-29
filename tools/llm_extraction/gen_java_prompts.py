@@ -1,7 +1,7 @@
 """Writes the app's chain prompts (app/.../data/extraction/ChainPrompts.java) from the variants named in a
 chain config, so the Java port can never drift from the prompts the lab scored.
 
-python -I gen_java_prompts.py [chains/best6.json]"""
+python -I gen_java_prompts.py [chains/best7.json]"""
 import json
 import os
 import sys
@@ -31,7 +31,7 @@ def lit(s):
 
 
 def main():
-    cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "chains", "best6.json")
+    cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "chains", "best7.json")
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     parts = []
     for p in PASSES:
