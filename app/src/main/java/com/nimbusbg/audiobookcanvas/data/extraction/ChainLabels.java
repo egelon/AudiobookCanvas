@@ -50,7 +50,8 @@ final class ChainLabels
             {
                 String t = mt.group();
                 // A possessive ('Arthas's Governess') names SOMEONE ELSE: never a label candidate.
-                if (t.endsWith("'s") || t.endsWith("’s") || SKIP.contains(ChainText.lower(t))
+                String tl = ChainText.lower(t);
+                if (tl.endsWith("'s") || tl.endsWith("’s") || SKIP.contains(tl)
                         || ChainText.len(t) <= 2 || out.contains(t))
                 {
                     continue;
@@ -125,6 +126,16 @@ final class ChainLabels
             used.add(lab);
         }
         return chosen;
+    }
+
+    /** How often {@code text} has {@code form} as written, as a whole word (not inside a longer word). */
+    static int wordCount(String text, String form)
+    {
+        if (form.isEmpty()) { return 0; }
+        Matcher m = Pattern.compile("(?<![\\p{L}\\p{N}_])" + Pattern.quote(form) + "(?![\\p{L}\\p{N}_])").matcher(text);
+        int n = 0;
+        while (m.find()) { n++; }
+        return n;
     }
 
     private static boolean clash(List<String> used, String lab)

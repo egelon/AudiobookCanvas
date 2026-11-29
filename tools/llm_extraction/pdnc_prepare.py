@@ -16,7 +16,8 @@ What it does, in the app's order:
 - each chunk is cut into SPEECH / NARRATION by the app's own DialogueSplitter (SplitDump.java, needs a
   JDK 11+: JAVA_HOME or javac on PATH);
 - the reference holds one entry per PDNC sub-quotation (span, speaker, quote type). A speech line the
-  splitter found that PDNC did not annotate has no entry and is not scored.
+  splitter found that PDNC did not annotate has no entry and is not scored; neither is a quotation PDNC gives
+  to a placeholder ('_group', '_unknowable', '_narr', 'Unknowable'), and those are not in the cast.
 """
 import ast, csv, json, math, os, re, subprocess, sys, tempfile
 
@@ -100,12 +101,20 @@ def gender(g):
     return {"M": "male", "F": "female"}.get((g or "").strip(), "unknown")
 
 
+def pseudo(name):
+    """PDNC's placeholders, not people: '_group', '_unknowable', '_narr', 'Unknowable'."""
+    n = (name or "").strip().lower()
+    return n.startswith("_") or n == "unknowable"
+
+
 def load_cast(d):
     cast = []
     for r in csv.DictReader(open(os.path.join(d, "character_info.csv"), encoding="utf-8")):
         main = r["Main Name"].strip()
+        if pseudo(main):
+            continue
         try:
-            al = sorted({a.strip() for a in ast.literal_eval(r["Aliases"]) if a and a.strip()})
+            al = sorted({a.strip() for a in ast.literal_eval(r["Aliases"]) if a and a.strip() and not pseudo(a)})
         except Exception:
             al = []
         cast.append({"canonical_name": main, "aliases": [a for a in al if a != main], "gender": gender(r["Gender"]),
@@ -163,8 +172,11 @@ def prepare(pdnc, folder, budget):
         os.unlink(f.name)
 
     # one reference entry per sub-quotation
-    entries, unresolved, untyped = [], 0, 0
+    entries, unresolved, untyped, placeholders = [], 0, 0, 0
     for r in csv.DictReader(open(os.path.join(d, "quotation_info.csv"), encoding="utf-8")):
+        if pseudo(r["speaker"]):  # a group, or a speaker the annotators could not tell: no reference, not scored
+            placeholders += 1
+            continue
         who = resolve(r["speaker"])
         if who is None:
             unresolved += 1
@@ -258,7 +270,8 @@ def prepare(pdnc, folder, budget):
     print(f"{folder}: {len(chunks)} chunks, {len(cast)} characters; speech lines {stats['speech']}, with a PDNC "
           f"speaker {stats['speech_scored']} ({stats['mixed_speaker_lines']} cover two speakers); PDNC sub-quotations "
           f"{stats['sub_quotes']}, on a speech line {stats['sub_quotes_on_speech']}; quotes dropped for an unknown "
-          f"speaker name {unresolved}; without a type {untyped}")
+          f"speaker name {unresolved}, for a placeholder speaker (group / unknowable) {placeholders}; without a "
+          f"type {untyped}")
 
 
 if __name__ == "__main__":

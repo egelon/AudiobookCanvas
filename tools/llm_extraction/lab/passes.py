@@ -92,12 +92,18 @@ def speakers_build(i, v, upstream=None):
     labels = None
     if o.get("short_labels"):
         from .labels import make_labels
-        labels = make_labels(cast, " ".join(s["text"] for s in segs), o.get("label_unicode", False))
+        labels = make_labels(cast, " ".join(s["text"] for s in segs), o.get("label_unicode", False),
+                             o.get("label_count"))
         if o.get("all_forms"):
-            # Every way the model may start writing a person (label, canonical, aliases) is a valid value.
+            # Every way the model may start writing a person (label, canonical, aliases) is a valid value:
+            # a choice list with labels only forces 'Mrs. Walker' into the one label that starts 'Mrs'.
+            # "seen" keeps only the aliases this chunk uses (as whole words), so the list stays short.
+            from .labels import _counter
+            seen = _counter(" ".join(s["text"] for s in segs), "word") if o["all_forms"] == "seen" else None
             forms = []
             for m in cast:
-                for f in [labels[m["canonical_name"]], m["canonical_name"]] + list(m.get("aliases", [])):
+                for f in [labels[m["canonical_name"]], m["canonical_name"]] + [
+                        a for a in m.get("aliases", []) if seen is None or seen(a)]:
                     if f and f not in forms and f not in ("Narrator", "Unknown"):
                         forms.append(f)
             names = forms
@@ -173,7 +179,8 @@ def speakers_decode(i, data, v, cast=None):
         from .labels import make_labels
         cast = cast or reference_cast(i)
         back = {lab: can for can, lab in make_labels(cast, " ".join(s["text"] for s in segs),
-                                                             v["opts"].get("label_unicode", False)).items()}
+                                                             v["opts"].get("label_unicode", False),
+                                                             v["opts"].get("label_count")).items()}
         for m in cast:
             for f in [m["canonical_name"]] + list(m.get("aliases", [])):
                 back.setdefault(f, m["canonical_name"])
