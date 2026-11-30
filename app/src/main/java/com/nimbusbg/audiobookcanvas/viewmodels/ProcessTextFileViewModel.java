@@ -55,6 +55,7 @@ import androidx.core.content.ContextCompat;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
+import com.nimbusbg.audiobookcanvas.util.ProcessingServiceStop;
 import com.nimbusbg.audiobookcanvas.util.RunGeneration;
 import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
@@ -961,26 +962,31 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         }
         // enqueueReadyScenes is synchronous, so every scene is already counted by the
         // orchestrator here — only now is it safe to ask "tell me when idle".
-        if (GenerationPreferences.isAutoGenerateAudio(getApplication()))
+        stopServiceAfterQueuedAudio();
+    }
+
+    /**
+     * The run is over without a Stop (finished, or halted on a failed chunk): stop the
+     * service and its wake lock now, or, with auto-generate audio ON, once the scene audio
+     * the run queued has finished ({@link ProcessingServiceStop#afterQueuedAudio}). Call it
+     * only after the run's last {@code enqueueReadyScenes}.
+     *
+     * <p>The deferred stop captures only the Application, never this ViewModel (which may be
+     * cleared overnight), and {@link #onCleared} leaves the service alone while it is
+     * pending. A newer run invalidates it ({@link RunGeneration}).</p>
+     */
+    private void stopServiceAfterQueuedAudio()
+    {
+        final Application app = getApplication();
+        final boolean autoGenerateAudio = GenerationPreferences.isAutoGenerateAudio(app);
+        if (autoGenerateAudio)
         {
-            // Keep the service/wake lock alive until queued audio finishes. The runnable
-            // captures only the Application, never this ViewModel (which may be cleared
-            // overnight), and onCleared leaves the service alone while it is pending.
-            final Application app = getApplication();
+            // Before the stop is registered: onCleared must not pre-empt it in between.
             deferredStopPending = true;
-            final int generation = RunGeneration.current();
-            SceneAudioOrchestrator.getInstance(app).runWhenIdle(() -> {
-                // A newer run (any project) owns the service now — don't kill its wake lock.
-                if (RunGeneration.isCurrent(generation))
-                {
-                    stopProcessingService(app);
-                }
-            });
         }
-        else
-        {
-            stopProcessingService();
-        }
+        ProcessingServiceStop.afterQueuedAudio(autoGenerateAudio,
+                whenIdle -> SceneAudioOrchestrator.getInstance(app).runWhenIdle(whenIdle),
+                () -> stopProcessingService(app));
     }
 
     /**
@@ -1092,7 +1098,11 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             // Halted: the run is over until the user retries. Free the on-device analysis model like a
             // finished run does (it reloads on a retry); sound generation waits for it to be gone.
             CloudLlmRepository.releaseOnDeviceModel();
-            stopProcessingService();
+            // The scene audio queued by the chunks that did finish goes on, and with on-device
+            // analysis all of it STARTS here, at the release above. So the service and its wake
+            // lock stay until that audio is done, exactly as after a finished run. Every enqueue
+            // of this run is behind us: each one ran before its chunk's successor was asked for.
+            stopServiceAfterQueuedAudio();
         }
     }
 
