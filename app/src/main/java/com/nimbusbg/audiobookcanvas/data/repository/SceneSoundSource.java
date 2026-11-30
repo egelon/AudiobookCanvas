@@ -119,7 +119,8 @@ final class SceneSoundSource
      * Makes the scene's sounds ready and writes its layers. In generation mode it generates what the
      * book does not have yet and BLOCKS until that is done (minutes; longer while a hot phone cools,
      * before the batch or in the middle of it; unbounded while the generator waits for another model
-     * to leave memory), reporting through {@code progress}.
+     * to leave memory, or is busy with another scene), reporting through {@code progress}. A scene
+     * whose sounds the book already has waits for none of that and reports nothing.
      *
      * @param useGeneration the caller's decision (the user chose generation, the phone can run it and
      *                      the model is installed): checked BEFORE this call, because a call into the
@@ -134,15 +135,14 @@ final class SceneSoundSource
         {
             List<Want> wants = new ArrayList<>(
                     new LinkedHashSet<>(wantedCues(SoundscapeSelector.parseCues(scene.getSoundCuesJson())).values()));
-            // No usable cue: nothing to generate and nothing to wait for (the call would still queue
-            // behind another scene's batch). The layers are written empty below.
+            // No usable cue: nothing to ask the generator for. The layers are written empty below.
             if (!wants.isEmpty())
             {
                 final int sceneId = scene.getId();
+                // A scene that has something to generate is shown waiting from the moment its call
+                // queues (BatchListener.onQueued). One whose sounds the book already has gets them
+                // at once and shows nothing: it does not queue.
                 BatchListener listener = new BatchListener(sceneId, progress);
-                // Until the generator answers (it may be busy with another scene's batch, and says
-                // nothing to a call that is queued) the scene is waiting, not stuck.
-                progress.onSounds(0, context.getString(R.string.scene_caption_wait_sounds), true);
                 try
                 {
                     outcome = generator.get().ensureGeneratedSync(projectId, wants, genreOf(projectId),
@@ -357,7 +357,8 @@ final class SceneSoundSource
 
     /**
      * One batch's progress, turned into the scene's status and the generator card's
-     * ({@link SoundGenActivity}). Called on the generator's engine thread, one call at a time.
+     * ({@link SoundGenActivity}). Called on the generator's engine thread, one call at a time
+     * ({@link #onQueued} alone on the job's thread, before the engine thread has heard of the call).
      */
     private final class BatchListener implements SoundGenRepository.Listener
     {
@@ -377,6 +378,17 @@ final class SceneSoundSource
         {
             this.sceneId = sceneId;
             this.progress = progress;
+        }
+
+        /**
+         * The job's own thread, before the call blocks. Until the generator answers (it may be busy
+         * with another scene's batch, and says nothing to a call that is queued) the scene is
+         * waiting, not stuck. The row only: the generator card may be another scene's just now.
+         */
+        @Override
+        public void onQueued()
+        {
+            progress.onSounds(0, context.getString(R.string.scene_caption_wait_sounds), true);
         }
 
         @Override

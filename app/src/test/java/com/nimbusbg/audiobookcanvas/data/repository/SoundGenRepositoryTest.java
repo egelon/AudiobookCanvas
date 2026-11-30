@@ -88,6 +88,7 @@ public class SoundGenRepositoryTest
 
     private static final Want DESERT_BED = new Want("bed", "desert", 3);
     private static final Want FOOTSTEPS = new Want("oneshot", "footsteps", 2);
+    private static final Want RAIN_BED = new Want("bed", "rain", 1);
     private static final List<Want> BOTH = Arrays.asList(DESERT_BED, FOOTSTEPS);
 
     private Context context;
@@ -264,24 +265,49 @@ public class SoundGenRepositoryTest
         assertEquals("the old file's content is replaced by the new WAV", 2, Wav.read(bedFile).channels);
     }
 
-    /** A leftover out-of-date row beside its stored replacement (same key, same file) is cleared away. */
+    /**
+     * A leftover out-of-date row beside its stored replacement (same key, same file) is cleared away
+     * by a call that has something to generate, on the engine thread.
+     */
     @Test
     public void staleRowBesideItsReplacementIsDroppedAndTheSharedFileKept() throws Exception
     {
         Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
         AmbienceAsset current = first.assets.get(DESERT_BED);
-        AmbienceAsset leftover = new AmbienceAsset(projectId, current.getEffectKey(), "BED", 3,
-                current.getFilePath(), 0, 0, "GENERATED", "SA3-Generated", "old|genre=");
-        leftover.setId((int) db.ambienceAssetDao().insert(leftover));
+        AmbienceAsset leftover = leftoverRowBeside(current);
+
+        Outcome second = repo.ensureGeneratedSync(projectId, Arrays.asList(DESERT_BED, FOOTSTEPS, RAIN_BED), null,
+                null);
+
+        assertEquals(2, second.reused);
+        assertEquals(1, second.generated);
+        assertEquals(2, engine.calls.get());
+        assertEquals(current.getId(), second.assets.get(DESERT_BED).getId());
+        assertFalse(hasRow(leftover.getId()));
+        assertEquals("the file belongs to the current row too", 2, Wav.read(new File(current.getFilePath())).channels);
+    }
+
+    /**
+     * A call that only reuses reads and does nothing else: the same leftover row stays (the next call
+     * that generates for its key clears it away), and the current row is the one handed back.
+     */
+    @Test
+    public void pureReuseDeletesNothing() throws Exception
+    {
+        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+        AmbienceAsset current = first.assets.get(DESERT_BED);
+        AmbienceAsset leftover = leftoverRowBeside(current);
 
         Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
 
         assertEquals(2, second.reused);
         assertEquals(0, second.generated);
+        assertEquals(0, second.failed);
         assertEquals(1, engine.calls.get());
         assertEquals(current.getId(), second.assets.get(DESERT_BED).getId());
-        assertFalse(hasRow(leftover.getId()));
-        assertEquals("the file belongs to the current row too", 2, Wav.read(new File(current.getFilePath())).channels);
+        assertTrue("a call that only reuses deletes nothing", hasRow(leftover.getId()));
+        assertEquals(3, db.ambienceAssetDao().getForProject(projectId).size());
+        assertEquals(2, Wav.read(new File(current.getFilePath())).channels);
     }
 
     @Test
@@ -534,6 +560,124 @@ public class SoundGenRepositoryTest
         assertEquals(0, none.generated + none.reused + none.failed);
         assertTrue(none.assets.isEmpty());
         assertEquals("no lease is asked for when nothing is generated", 0, probe.asked.get());
+    }
+
+    /**
+     * A call that needs nothing generated never queues. Another scene's batch has the engine thread
+     * (for minutes, and longer while it cools down or waits for the lease): the call still answers
+     * at once, on its own thread, and tells its listener nothing.
+     */
+    @Test
+    public void pureReuseAnswersAtOnceWhileAnotherBatchHoldsTheEngineThread() throws Exception
+    {
+        storeAsAnotherJobWould(DESERT_BED);
+        storeAsAnotherJobWould(FOOTSTEPS);
+        CountDownLatch hold = new CountDownLatch(1);
+        engine.beforeStage = (stage, i, step) -> awaitThroughInterrupts(hold);
+        AtomicReference<Throwable> otherError = new AtomicReference<>();
+        Thread other = new Thread(() -> {
+            try
+            {
+                repo.ensureGeneratedSync(projectId, Collections.singletonList(RAIN_BED), null, null);
+            }
+            catch (Throwable e)
+            {
+                otherError.set(e);
+            }
+        });
+        other.start();
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        AtomicReference<Outcome> reuse = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        try
+        {
+            assertTrue("the other scene's batch is inside the engine",
+                    engine.entered.await(SOON_MS, TimeUnit.MILLISECONDS));
+            assertTrue(BigModelGate.isGeneratorActive());
+            probe.asked.set(0);
+            heat.statusReads.set(0);
+            Thread job = new Thread(() -> {
+                try
+                {
+                    reuse.set(repo.ensureGeneratedSync(projectId, BOTH, null, hearingEverything(events)));
+                }
+                catch (Throwable e)
+                {
+                    error.set(e);
+                }
+            });
+            job.start();
+            job.join(3_000);
+            boolean answered = !job.isAlive();
+            job.interrupt();   // a call that did queue must not stay behind
+            job.join(SOON_MS);
+
+            assertTrue("the call queued behind the other scene's batch", answered);
+            assertNull(error.get());
+            assertEquals(2, reuse.get().reused);
+            assertEquals(0, reuse.get().generated);
+            assertEquals(0, reuse.get().failed);
+            assertNotNull(reuse.get().assets.get(DESERT_BED));
+            assertNotNull(reuse.get().assets.get(FOOTSTEPS));
+            assertTrue("no status of any kind: " + events, events.isEmpty());
+            assertEquals("no lease is asked for", 0, probe.asked.get());
+            assertEquals("the phone's heat is not read", 0, heat.statusReads.get());
+            assertTrue("the other batch still holds the lease", BigModelGate.isGeneratorActive());
+        }
+        finally
+        {
+            hold.countDown();
+            other.join(SOON_MS);
+        }
+        assertFalse(other.isAlive());
+        assertNull(otherError.get());
+        assertEquals("only the other scene's batch ran", 1, engine.calls.get());
+    }
+
+    /**
+     * A call that has something to generate may stand behind another batch, which tells it nothing:
+     * so it hears, once and on its own thread, that it queues, before anything else.
+     */
+    @Test
+    public void aCallThatHasToGenerateHearsThatItQueuesBeforeItBlocks() throws Exception
+    {
+        List<String> events = Collections.synchronizedList(new ArrayList<>());
+        AtomicReference<Thread> queuedOn = new AtomicReference<>();
+        SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
+        {
+            @Override
+            public void onQueued()
+            {
+                queuedOn.set(Thread.currentThread());
+                events.add("queued, engine calls so far: " + engine.calls.get());
+            }
+
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+                events.add("wait " + r);
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+                events.add("engine");
+            }
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, listener);
+
+        assertEquals(2, out.generated);
+        assertEquals("queued, engine calls so far: 0", events.get(0));
+        assertEquals("told once", 1, Collections.frequency(events, "queued, engine calls so far: 0"));
+        assertEquals("on the caller's own thread", Thread.currentThread(), queuedOn.get());
+        assertTrue(events.toString(), events.contains("engine"));
+
+        events.clear();
+        Outcome reuse = repo.ensureGeneratedSync(projectId, BOTH, null, listener);
+
+        assertEquals(2, reuse.reused);
+        assertTrue("a call that only reuses does not queue: " + events, events.isEmpty());
     }
 
     @Test
@@ -1774,6 +1918,64 @@ public class SoundGenRepositoryTest
         PreferenceManager.getDefaultSharedPreferences(context).edit()
                 .putString(LlmProviderPreferences.KEY_PROVIDER, value)
                 .commit();
+    }
+
+    /**
+     * An out-of-date row of the same key and file as {@code current}: what a crash between "new row
+     * in" and "old row out" leaves behind.
+     */
+    private AmbienceAsset leftoverRowBeside(AmbienceAsset current)
+    {
+        AmbienceAsset leftover = new AmbienceAsset(projectId, current.getEffectKey(), "BED", 3,
+                current.getFilePath(), 0, 0, "GENERATED", "SA3-Generated", "old|genre=");
+        leftover.setId((int) db.ambienceAssetDao().insert(leftover));
+        return leftover;
+    }
+
+    /** Waits like native code does: an interrupt does not end it. */
+    private static void awaitThroughInterrupts(CountDownLatch latch)
+    {
+        boolean interrupted = false;
+        while (latch.getCount() > 0)
+        {
+            try
+            {
+                latch.await();
+            }
+            catch (InterruptedException e)
+            {
+                interrupted = true;
+            }
+        }
+        if (interrupted)
+        {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** A listener that writes down everything it is told. */
+    private static SoundGenRepository.Listener hearingEverything(List<String> events)
+    {
+        return new SoundGenRepository.Listener()
+        {
+            @Override
+            public void onQueued()
+            {
+                events.add("queued");
+            }
+
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+                events.add("wait " + r);
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+                events.add("cue " + stage);
+            }
+        };
     }
 
     /** A listener that writes down each wait, and the engine's first callback of the call. */

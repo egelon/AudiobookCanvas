@@ -56,8 +56,10 @@ import java.util.function.BooleanSupplier;
  * batch that fails leaves it alone. Deleting an asset row deletes every scene layer that points at
  * it (CASCADE), which is why nothing is deleted on suspicion.</p>
  *
- * <p><b>Threads.</b> Everything runs on ONE static single-thread executor (the engine thread), shared
- * by every instance; {@link #ensureGeneratedSync} blocks its caller on the result. So two scene jobs
+ * <p><b>Threads.</b> A call that needs nothing generated answers on its caller's thread, reading
+ * only: it never queues, so it never stands behind another scene's batch. Everything else runs on
+ * ONE static single-thread executor (the engine thread), shared by every instance;
+ * {@link #ensureGeneratedSync} blocks its caller on the result. So two scene jobs
  * never generate at once, and the second finds what the first made. Never call
  * {@link #ensureGeneratedSync} from the main thread, from Kitten's engine thread or from
  * {@code CloudLlmRepository}'s thread (the lease waits for work only those threads can do).</p>
@@ -198,9 +200,22 @@ public final class SoundGenRepository
         }
     }
 
-    /** Progress of one call. Both methods are called on the engine thread and must not block. */
+    /**
+     * Progress of one call. {@link #onWaiting} and {@link #onCue} are called on the engine thread,
+     * {@link #onQueued} on the caller's; none of them may block.
+     */
     public interface Listener
     {
+        /**
+         * The call has something to generate and is about to queue for the engine thread, where it
+         * may stand behind another call's batch (and that batch's cooling and lease waits) and hear
+         * nothing for minutes. Called once, on the CALLING thread, before it blocks. Never called
+         * for a call that only reuses: that one does not queue.
+         */
+        default void onQueued()
+        {
+        }
+
         /**
          * The batch waits: for the phone to cool ({@link BigModelGate.WaitReason#COOLING}; before the
          * batch, and again between two {@link #onCue} calls when a running batch pauses), or for the
@@ -377,7 +392,13 @@ public final class SoundGenRepository
      * (and a second one for the beds that came out with no steady part, each taken once more),
      * and blocks until that is done (minutes when it generates; up to ten more while it waits for a
      * hot phone to cool before the batch, and up to ten more, in all, paused inside a batch that the
-     * phone stays severely hot in; unbounded while it waits for the big-model lease).
+     * phone stays severely hot in; unbounded while it waits for the big-model lease, or behind
+     * another call that does any of this).
+     *
+     * <p>A call whose wants all have a current sound does none of that: it returns them at once, on
+     * the calling thread, without the engine thread, the lease or a look at the heat, deleting
+     * nothing and telling {@code l} nothing. Only a call that has something to generate queues, and
+     * {@code l} hears {@link Listener#onQueued} first.</p>
      *
      * <p>It does not throw for a sound that cannot be made: an engine failure (the model not
      * installed included), a cue without a prompt, unusable output and a failed write all count as
@@ -391,7 +412,8 @@ public final class SoundGenRepository
      *                       ({@link SoundGenPacing#threads}). Asked once, on the engine
      *                       thread, when the batch starts (a call can wait for minutes before that);
      *                       it must not block
-     * @param l     progress, called on the engine thread; null for none
+     * @param l     progress, called on the engine thread ({@link Listener#onQueued} on the calling
+     *              one); null for none
      * @throws InterruptedException if the calling thread is interrupted while it waits. Its interrupt
      *                              flag is set again and the engine thread is interrupted for this
      *                              call: a call still queued never runs, a wait for a cooler phone
@@ -408,6 +430,18 @@ public final class SoundGenRepository
             throws InterruptedException
     {
         final Set<Want> unique = new LinkedHashSet<>(wants);
+        // Nothing to make: answered here, on the caller's thread. The engine thread may be another
+        // scene's for a long time (its batch, its cooling, its wait for the lease), and a call
+        // that only reuses has no business behind it.
+        Map<Want, AmbienceAsset> stored = allStored(projectId, unique);
+        if (stored != null)
+        {
+            return new Outcome(stored, 0, stored.size(), 0);
+        }
+        if (l != null)
+        {
+            l.onQueued();
+        }
         Future<Outcome> result = ENGINE_EXECUTOR.submit(
                 () -> ensureOnEngineThread(projectId, unique, genre, anotherJobBusy, l));
         try
@@ -439,7 +473,10 @@ public final class SoundGenRepository
         }
     }
 
-    /** Engine thread. */
+    /**
+     * Engine thread: a call that had something missing when it was asked ({@link #allStored}). It
+     * looks again, because the call may have stood behind the batch that made its sounds.
+     */
     private Outcome ensureOnEngineThread(int projectId, Set<Want> wants, @Nullable String genre,
                                          BooleanSupplier anotherJobBusy, @Nullable Listener l)
             throws InterruptedException
@@ -653,6 +690,50 @@ public final class SoundGenRepository
     private static boolean isOwn(AmbienceAsset row)
     {
         return LICENSE.equals(row.getLicense()) && row.getEffectKey().startsWith(OWN_KEY_PREFIX);
+    }
+
+    /**
+     * The caller's thread; reads only. Every want's current sound when ALL of them have one (a row
+     * of this generator and of the current {@code GENERATOR_ID} whose file exists: the row
+     * {@link #lookUp} would pick), else null. It deletes nothing, takes no lease and reads no heat:
+     * the rows {@link #lookUp} clears away (a broken one, a replaced one) stay until a call that has
+     * something to generate comes by on the engine thread.
+     *
+     * <p>Safe beside a running batch: a sound's file is in place before its row is inserted, and a
+     * current row with its file is never deleted by a batch.</p>
+     */
+    @Nullable
+    private Map<Want, AmbienceAsset> allStored(int projectId, Set<Want> wants)
+    {
+        Map<Want, AmbienceAsset> found = new LinkedHashMap<>();
+        if (wants.isEmpty())
+        {
+            return found;
+        }
+        Map<String, Want> wantedKeys = new HashMap<>();
+        for (Want w : wants)
+        {
+            wantedKeys.put(SoundGenKeys.effectKey(w.role, w.semanticKey, w.tier), w);
+        }
+        Map<String, AmbienceAsset> current = new HashMap<>();
+        for (AmbienceAsset row : assetDao.getForProject(projectId))
+        {
+            if (isOwn(row) && wantedKeys.containsKey(row.getEffectKey()) && !current.containsKey(row.getEffectKey())
+                    && SoundGenKeys.isCurrent(row) && new File(row.getFilePath()).isFile())
+            {
+                current.put(row.getEffectKey(), row);
+            }
+        }
+        for (Want w : wants)
+        {
+            AmbienceAsset row = current.get(SoundGenKeys.effectKey(w.role, w.semanticKey, w.tier));
+            if (row == null)
+            {
+                return null;
+            }
+            found.put(w, row);
+        }
+        return found;
     }
 
     /**
@@ -1033,6 +1114,19 @@ public final class SoundGenRepository
     private static boolean isBed(Want w)
     {
         return SoundGenKeys.ROLE_BED.equals(w.role);
+    }
+
+    /** Tests only: returns when everything queued so far on the engine thread has run. */
+    static void drainForTest() throws InterruptedException
+    {
+        try
+        {
+            ENGINE_EXECUTOR.submit(() -> { }).get();
+        }
+        catch (ExecutionException e)
+        {
+            throw new IllegalStateException(e.getCause());
+        }
     }
 
     /** Tests only: as in a new process, no batch has ended yet. */

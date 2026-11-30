@@ -294,6 +294,58 @@ public class SoundSourceLayersTest
         assertTrue(again.useGeneration);
         assertFalse("nothing was generated: the bar keeps its old split", again.generatedSounds);
         assertEquals(2, db.sceneLayerDao().getLayersForScene(scene.getId()).size());
+        assertTrue("nothing to wait for and nothing to make: the row is not touched", shown.isEmpty());
+    }
+
+    /**
+     * Another scene's batch has the generator (here it is held inside the engine; on a phone it can
+     * also cool down for ten minutes or wait for a model to leave memory). A scene whose sounds the
+     * book already has does not stand behind it: it gets its layers at once, never shows the Waiting
+     * pill, and leaves the generator card to the scene that is generating.
+     */
+    @Test
+    public void aSceneThatOnlyReusesNeverWaitsBehindAnotherScenesBatch() throws Exception
+    {
+        generatedRow(DESERT_BED);
+        generatedRow(FOOTSTEPS);
+        Scene other = newScene("[{\"key\":\"rain\",\"role\":\"bed\",\"intensity\":2,\"prominence\":5}]");
+        heat.severeReads.set(1);   // the other scene's card says "cooling" until its engine reports
+        engine.hold = new CountDownLatch(1);
+        Thread otherJob = new Thread(() -> source.prepare(projectId, other, true, (within, caption, waiting) -> { }));
+        otherJob.start();
+        AtomicReference<SceneSoundSource.Plan> plan = new AtomicReference<>();
+        try
+        {
+            assertTrue("the other scene's batch is inside the engine", engine.entered.await(10, TimeUnit.SECONDS));
+            SoundGenActivity.State card = SoundGenActivity.current();
+            assertEquals(SoundGenActivity.Phase.WAITING, card.phase);
+            assertEquals(other.getId(), card.sceneId);
+
+            Thread job = new Thread(() -> plan.set(source.prepare(projectId, scene, true, progress)));
+            job.start();
+            job.join(3_000);
+            boolean answered = !job.isAlive();
+            job.interrupt();   // a job that did queue must not stay behind
+            job.join(10_000);
+
+            assertTrue("the scene queued behind the other scene's batch", answered);
+            assertNotNull(plan.get());
+            assertTrue(plan.get().useGeneration);
+            assertEquals(2, plan.get().outcome.reused);
+            assertFalse(plan.get().generatedSounds);
+            assertEquals(2, db.sceneLayerDao().getLayersForScene(scene.getId()).size());
+            assertTrue("no Waiting pill, no caption: " + shown.size() + " shown", shown.isEmpty());
+            assertEquals("the generator card still belongs to the scene that generates",
+                    other.getId(), SoundGenActivity.current().sceneId);
+            assertEquals(SoundGenActivity.Phase.WAITING, SoundGenActivity.current().phase);
+        }
+        finally
+        {
+            engine.hold.countDown();
+            otherJob.join(10_000);
+        }
+        assertFalse(otherJob.isAlive());
+        assertEquals("only the other scene's batch ran", 1, engine.calls.get());
     }
 
     /** R29: nothing could be generated at all, so this scene gets its sounds from the packs. */
@@ -596,8 +648,7 @@ public class SoundSourceLayersTest
         int shownWhenTheJobLeft = shown.size();
 
         engine.hold.countDown();   // the engine works on and reports every stage
-        // Queued behind that batch on the one engine thread: back when the batch is over.
-        generator.ensureGeneratedSync(projectId, Collections.<Want>emptyList(), null, null);
+        SoundGenRepository.drainForTest();   // back when the batch is over
 
         assertEquals(2 + 2 * FakeEngine.STEPS + 2, engine.cards.size());
         for (SoundGenActivity.State card : engine.cards)
