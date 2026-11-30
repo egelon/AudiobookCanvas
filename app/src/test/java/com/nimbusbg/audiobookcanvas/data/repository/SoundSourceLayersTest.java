@@ -27,7 +27,9 @@ import com.nimbusbg.soundgen.Sa3Engine;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.Timeout;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
@@ -61,6 +63,13 @@ import java.util.function.IntConsumer;
 @Config(sdk = 33)
 public class SoundSourceLayersTest
 {
+    /**
+     * Every test here goes through the one engine thread and the big-model lease, and blocks on
+     * them: a regression there must fail the test, not hang the build.
+     */
+    @Rule
+    public final Timeout perTest = Timeout.seconds(60);
+
     private static final String CUES = "["
             + "{\"key\":\"desert\",\"role\":\"bed\",\"intensity\":7,\"prominence\":5},"
             + "{\"key\":\"footsteps\",\"role\":\"oneshot\",\"intensity\":4,\"prominence\":4}]";

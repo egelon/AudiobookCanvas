@@ -31,7 +31,9 @@ import com.nimbusbg.soundgen.Sa3Engine;
 
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.Timeout;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
@@ -69,6 +71,13 @@ import java.util.function.LongToIntFunction;
 @Config(sdk = 33)
 public class SoundGenRepositoryTest
 {
+    /**
+     * Every test here goes through the one engine thread and the big-model lease, and blocks on
+     * them: a regression there must fail the test, not hang the build.
+     */
+    @Rule
+    public final Timeout perTest = Timeout.seconds(60);
+
     private static final int SR = 44100;
     private static final long SOON_MS = 10_000;
 
