@@ -71,8 +71,10 @@ import java.util.function.BooleanSupplier;
  * and the on-device analysis model's cool-down setting while that model is selected), BEFORE it
  * asks for the lease: a waiting generator must not keep the other big models out of memory. It
  * looks again once it has the lease, and gives it back to cool if the phone got hot meanwhile. The
- * running batch looks before every unit of work and pauses there. Each wait is ten minutes at
- * most. The batch runs on fewer threads while another scene job makes voices or mixes.</p>
+ * running batch looks before every unit of work and pauses there. A call cools for ten minutes at
+ * most before its batch, and its batch pauses for ten minutes at most in all (both takes together);
+ * after that it goes on, hot or not. The batch runs on fewer threads while another scene job makes
+ * voices or mixes.</p>
  *
  * <p><b>Files.</b> {@code filesDir/ambience_gen/<projectId>/<effect key with ':' as '_'>.wav},
  * 16-bit stereo 44.1 kHz, written to {@code .wav.tmp} and renamed BEFORE the row is inserted, so a
@@ -374,8 +376,8 @@ public final class SoundGenRepository
      * Makes sure every want has a generated sound, generating the missing ones in one engine batch
      * (and a second one for the beds that came out with no steady part, each taken once more),
      * and blocks until that is done (minutes when it generates; up to ten more while it waits for a
-     * hot phone to cool before the batch, and as long again at any step of a batch that the phone
-     * stays severely hot at; unbounded while it waits for the big-model lease).
+     * hot phone to cool before the batch, and up to ten more, in all, paused inside a batch that the
+     * phone stays severely hot in; unbounded while it waits for the big-model lease).
      *
      * <p>It does not throw for a sound that cannot be made: an engine failure (the model not
      * installed included), a cue without a prompt, unusable output and a failed write all count as
@@ -532,11 +534,13 @@ public final class SoundGenRepository
      * ({@link BigModelGate.WaitReason#COOLING}) at each look. Returns at once, and tells nobody, when
      * there is nothing to wait for.
      *
-     * @param alreadyMs      cooling this call has done before: it counts against this wait's ten minutes
+     * @param alreadyMs      cooling this call has done before under the same ten minutes (before its
+     *                       batch, or paused inside it: the two are counted apart): it counts
+     *                       against this wait
      * @param betweenBatches true before a batch (no lease held): the rule is the on-device analysis
      *                       model's cool-down setting, when that model is the selected provider, or
      *                       the safety floor. False inside a batch: the safety floor alone
-     * @return {@code alreadyMs} plus the time spent here
+     * @return {@code alreadyMs} plus the time waited here ({@code alreadyMs} itself when it did not wait)
      * @throws InterruptedException the caller gave up; the thread's interrupt flag is left clear
      */
     private long coolDown(@Nullable Listener l, long alreadyMs, boolean betweenBatches) throws InterruptedException
@@ -571,7 +575,8 @@ public final class SoundGenRepository
                         Log.i(TAG, waited);
                     }
                 }
-                return now - start;
+                // A look that did not wait costs nothing of the ten minutes.
+                return firstStatus >= 0 ? now - start : alreadyMs;
             }
             if (firstStatus < 0)
             {
@@ -602,17 +607,21 @@ public final class SoundGenRepository
 
     /**
      * Engine thread, inside the engine's progress callback, lease held: holds the engine at the unit
-     * of work it is about to start while the phone is severely hot (the safety floor alone; ten
-     * minutes at most per pause, then it goes on).
+     * of work it is about to start while the phone is severely hot (the safety floor alone). All the
+     * pauses of one call share ONE ten minutes ({@link SoundGenPacing#MAX_WAIT_MS}), over every unit
+     * and both takes: a pause per unit would hold a batch of four sounds for hours on a phone that
+     * stays severe. Once they are spent the batch goes on without pausing, hot or not.
      *
+     * @param pausedMs one element: how long this call's batch has been paused so far (both takes);
+     *                 this pause is added to it
      * @throws PauseInterrupted the caller gave up during the pause: the engine is stopped right
      *                          there instead of being left to run on, hot, for nobody
      */
-    private void pauseWhileSevere(@Nullable Listener l)
+    private void pauseWhileSevere(@Nullable Listener l, long[] pausedMs)
     {
         try
         {
-            coolDown(l, 0, false);
+            pausedMs[0] = coolDown(l, pausedMs[0], false);
         }
         catch (InterruptedException e)
         {
@@ -728,7 +737,8 @@ public final class SoundGenRepository
     /**
      * Generates {@code lookup.missing}, with the lease held: one engine batch for all of them, then one
      * more for the beds that came out with no steady part (each once more, with the next seed, on the
-     * same threads: a second take belongs to its batch and waits for nothing). Adds
+     * same threads: a second take belongs to its batch, waits for nothing before it starts, and pauses
+     * for heat only within what the first take left of the call's ten minutes). Adds
      * each stored sound to {@code lookup.found}, drops the out-of-date rows it replaces, and returns
      * how many were stored; every other missing want failed (and keeps its out-of-date sound, if it
      * has one).
@@ -764,6 +774,8 @@ public final class SoundGenRepository
                 + " engine threads (" + (busy ? "another scene job is busy" : "no other scene job")
                 + "), thermal status " + heat.thermalStatus());
         int generated = 0;
+        // The call's, not a take's: the pauses for heat inside both takes share one ten minutes.
+        long[] pausedMs = {0};
         for (int take = 1; take <= BED_TAKES && !batch.isEmpty(); take++)
         {
             if (take > 1 && Thread.currentThread().isInterrupted())
@@ -772,7 +784,7 @@ public final class SoundGenRepository
                 // back whole for a caller that gave up: no second take for that caller.
                 throw new InterruptedException("interrupted before take " + take);
             }
-            float[][][] raws = runEngine(projectId, batch, requests, threads, l);
+            float[][][] raws = runEngine(projectId, batch, requests, threads, pausedMs, l);
             if (raws == null)
             {
                 break;   // the engine failed: whatever is not stored yet counts as failed
@@ -807,12 +819,14 @@ public final class SoundGenRepository
     /**
      * One engine batch.
      *
+     * @param pausedMs the call's time paused for heat so far, see {@link #pauseWhileSevere}
      * @return the raw clip of each request, in order (null where the engine gave none), or null when
      *         the engine failed (logged): none of these sounds was made
      */
     @Nullable
     private float[][][] runEngine(int projectId, List<Want> batch, List<Sa3Engine.Request> requests,
-                                  int threads, @Nullable Listener l) throws InterruptedException
+                                  int threads, long[] pausedMs, @Nullable Listener l)
+            throws InterruptedException
     {
         List<float[][]> clips;
         try
@@ -820,7 +834,7 @@ public final class SoundGenRepository
             clips = engine.generate(requests, threads, (stage, requestIndex, requestCount, step, steps) -> {
                 // Before every unit of work (each prompt, each diffusion step, each decode): a batch
                 // can take the phone from cool to critical by itself.
-                pauseWhileSevere(l);
+                pauseWhileSevere(l, pausedMs);
                 if (l != null && requestIndex >= 0 && requestIndex < batch.size())
                 {
                     l.onCue(requestIndex, batch.size(), batch.get(requestIndex), stage, step, steps);

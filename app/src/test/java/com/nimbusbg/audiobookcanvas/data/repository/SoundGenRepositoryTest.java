@@ -1453,9 +1453,9 @@ public class SoundGenRepositoryTest
         assertEquals(1, out.generated);
         assertEquals("asked twice: taken hot and given back, then, ten minutes later, taken for good",
                 2, probe.asked.get());
-        // Ten minutes before the batch (300 looks), then ten at each of its four units: the prompt, two
-        // diffusion steps and the decode all find the phone severe.
-        assertEquals(300 + 4 * 300, heat.sleeps.size());
+        // Ten minutes before the batch (300 looks), then the batch's own ten at its first unit. Its other
+        // three units find the phone as severe and go on at once.
+        assertEquals(300 + 300, heat.sleeps.size());
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
@@ -1506,20 +1506,22 @@ public class SoundGenRepositoryTest
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
-    /** A pause ends after ten minutes, hot or not; the next step then pauses anew. */
+    /**
+     * R43: the pauses of one batch share ten minutes. Severe for good from diffusion step 2: the batch
+     * waits its ten minutes there, then goes on without another pause and stores its sound.
+     */
     @Test
-    public void aPauseInsideABatchEndsAfterTenMinutes() throws Exception
+    public void aBatchPausesTenMinutesInAllOnAPhoneThatStaysSevere() throws Exception
     {
         cooldownSetting(false, null, null);
         engine.steps = 8;
         engine.beforeStage = (stage, index, step) -> {
-            if (stage == Sa3Engine.Stage.DIFFUSION && step == 4)
+            if (stage == Sa3Engine.Stage.DIFFUSION && step == 2)
             {
-                long hotUntil = heat.now.get() + 15 * 60_000;   // severe for fifteen minutes from here
-                heat.statusAt = now -> now < hotUntil ? 3 : 0;
+                heat.statusAt = now -> 3;
             }
         };
-        List<Integer> sleepsBeforeStep = Collections.synchronizedList(new ArrayList<>());
+        List<Integer> looksBeforeStep = Collections.synchronizedList(new ArrayList<>());
         SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
         {
             @Override
@@ -1532,15 +1534,62 @@ public class SoundGenRepositoryTest
             {
                 if (stage == Sa3Engine.Stage.DIFFUSION)
                 {
-                    sleepsBeforeStep.add(heat.sleeps.size());
+                    looksBeforeStep.add(heat.sleeps.size());
                 }
             }
         };
 
         Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, listener);
 
-        assertEquals("step 4 goes on after ten minutes (300 looks), step 5 after the five that are left (150)",
-                Arrays.asList(0, 0, 0, 300, 450, 450, 450, 450), sleepsBeforeStep);
+        assertEquals("step 2 goes on after ten minutes (300 looks); steps 3 to 8 do not wait again",
+                Arrays.asList(0, 300, 300, 300, 300, 300, 300, 300), looksBeforeStep);
+        assertEquals("nor does the decode", 300, heat.sleeps.size());
+        assertEquals(1, out.generated);
+        assertTrue(new File(out.assets.get(DESERT_BED).getFilePath()).isFile());
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    /** The ten minutes are the call's: a bed's second take pauses only for what its first take left. */
+    @Test
+    public void aSecondTakePausesOnlyForWhatTheFirstTakeLeftOfTheTenMinutes() throws Exception
+    {
+        cooldownSetting(false, null, null);
+        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
+        engine.clipFor = req -> req.seed == firstSeed ? allSlope(req) : FakeEngine.sound(req);
+        engine.beforeStage = (stage, index, step) -> {
+            if (engine.calls.get() == 1 && stage == Sa3Engine.Stage.DIFFUSION && step == 2)
+            {
+                long coolAgainAt = heat.now.get() + 4 * 60_000;   // the first take: severe for four minutes
+                heat.statusAt = now -> now < coolAgainAt ? 3 : 0;
+            }
+            else if (engine.calls.get() == 2 && stage == Sa3Engine.Stage.TEXT)
+            {
+                heat.statusAt = now -> 3;                         // the second take: severe for good
+            }
+        };
+        List<Integer> looksAfterTake = Collections.synchronizedList(new ArrayList<>());
+        SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
+        {
+            @Override
+            public void onWaiting(BigModelGate.WaitReason r)
+            {
+            }
+
+            @Override
+            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
+            {
+                if (stage == Sa3Engine.Stage.DECODE)
+                {
+                    looksAfterTake.add(heat.sleeps.size());
+                }
+            }
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, listener);
+
+        assertEquals("four minutes in the first take (120 looks), the six that are left in the second (180)",
+                Arrays.asList(120, 300), looksAfterTake);
+        assertEquals(2, engine.calls.get());
         assertEquals(1, out.generated);
     }
 
