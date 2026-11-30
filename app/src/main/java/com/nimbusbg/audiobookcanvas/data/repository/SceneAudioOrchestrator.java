@@ -616,8 +616,9 @@ public class SceneAudioOrchestrator
         VoiceMode preferredMode = VoicePreferences.getVoiceMode(application);
         VoiceMode mode = effectiveMode(preferredMode, activeLang != null ? activeLang : bookLang);
 
-        List<CharacterLine> lines = database.characterLineDao()
-                .getLinesInRangeSync(projectId, scene.getStartOffset(), scene.getEndOffset());
+        // Read here for the translation step only; the lines that are voiced and baked are
+        // read again after the sound step (see there).
+        List<CharacterLine> lines = linesOf(projectId, scene);
         if (lines == null || lines.isEmpty())
         {
             fireError(listener, "Scene has no lines to voice");
@@ -655,6 +656,18 @@ public class SceneAudioOrchestrator
         final SceneSoundSource.Plan sounds = prepareSounds(projectId, scene, listener);
         // The share of the progress bar the sounds took (none when nothing was generated).
         final boolean generatedSounds = sounds != null && sounds.generatedSounds;
+
+        // The sound step can last minutes, and hours while it waits (a hot phone, the analysis
+        // model, another scene's batch). The user may have edited the scene meanwhile, and a
+        // Generate pressed then was dropped as a duplicate of this very job. So the lines are
+        // read AGAIN here: the page is voiced and baked from the scene as it is now, never
+        // from what the job read before it waited. Everything below works from this read.
+        lines = linesOf(projectId, scene);
+        if (lines == null || lines.isEmpty())
+        {
+            fireError(listener, "Scene has no lines to voice");
+            return;
+        }
 
         // The language the lines are SPOKEN in — the clip keys' lang component and the
         // on-device TTS voice-filter locale.
@@ -779,6 +792,13 @@ public class SceneAudioOrchestrator
         }
         reportStatus(sceneId, listener, Phase.MIXING, 1.0, mixingCaption, false);
         fireEnd(listener, pageFile);
+    }
+
+    /** The scene's lines as they are stored right now, in reading order. */
+    private List<CharacterLine> linesOf(int projectId, Scene scene)
+    {
+        return database.characterLineDao()
+                .getLinesInRangeSync(projectId, scene.getStartOffset(), scene.getEndOffset());
     }
 
     // ------------------------------------------------------------------

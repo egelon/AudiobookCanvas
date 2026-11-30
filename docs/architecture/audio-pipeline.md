@@ -71,6 +71,7 @@ sequenceDiagram
         end
         SND->>SND: writeLayersForSource replaces the scene layers
     end
+    JOB->>JOB: read the scene's lines again, the sound step may have lasted hours
     JOB->>JOB: gcOrphanClips
     loop each line without a cached clip
         JOB->>SYN: synthesize to a content-addressed clip
