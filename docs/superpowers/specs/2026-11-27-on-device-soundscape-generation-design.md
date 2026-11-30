@@ -279,7 +279,24 @@ behaviour changes.)*
 ### Visual feedback (owner's request; option B picked from mockups)
 
 The new work, and especially the new **waits**, must never look like a stuck scene.
-Mockup: `.superpowers/brainstorm/*/content/feedback-v1.html`, option B.
+
+Two layouts of the scene screen were mocked up for the owner (the mockup was a throwaway page of
+the brainstorm and is not kept in the repository; what it showed is written out here):
+
+- **Option A: captions only.** Every scene row says what its job is doing in one line under its
+  progress bar, and the status pill gains a "Waiting" state, so a scene held back by a wait never
+  looks stuck.
+- **Option B (picked): the same captions, plus a status card for the sound generator.** A card at
+  the top of the scene list, like the analysis model's live status card, says what the shared
+  generator is making right now and how fast. The mockup's card read: "Sound generator · creating
+  'desert' bed (intense)", and under it "Step 5 of 8 · 2.1 s per sound · scene 12 · 2 of 4 new
+  sounds". Below it the rows were as in A: a generating scene with its bar and "Creating sounds
+  2 of 4 · desert bed", a waiting scene with the Waiting pill, a running bar and "Waiting for the
+  book analysis to finish (on-device model in use)", and a finished scene with "Sounds ready:
+  3 reused, 1 new".
+
+The same page proposed the notification's extra line, shown once while generating and once while
+waiting (see "Notification" below). The details of option B:
 
 **Scene screen** (`TextPreparationFragment` scene list, `SceneAdapter`):
 - **Per-scene caption under the progress bar,** saying what the job is doing:
@@ -360,7 +377,7 @@ These are listed above as *(builder: …)*. In addition:
 - **APK native coexistence** (LiteRT plus ONNX Runtime plus llama/ggml) is unproven. Prove it before
   anything else.
 - **Thermal:** a first scene of a new book may generate ~10 cues back to back. There's no pacing in
-  v1, so watch it on device.
+  v1, so watch it on device. *(Withdrawn after the phone run: see Amendments, item 2.)*
 - **Prompt adherence:** the per-key phrase table is a first draft, and it gets tuned by ear.
 - **Waiting on the analysis model** means on-device-analysed books get their scene audio only after
   extraction. That's accepted, but watch that the processing service and wake lock don't drop queued
@@ -405,15 +422,51 @@ The Task 13 phone run measured three things that changed the design. The owner d
    - The generator id moves to `p2`, so every sound generated before this change is regenerated once.
      The version rule now applies, because real sounds were generated during the phone run.
 2. **Heat pacing.** Automatic generation with cloud analysis took the phone to thermal status 4
-   (critical) within 30 s. "No pacing in v1" is withdrawn:
-   - Before each generation batch the generator waits while the phone is hot. It uses the owner's
-     existing on-device-model cool-down setting (`CooldownPolicy`): fixed pause, wait while warm, or
-     battery temperature.
-   - A safety floor always applies, even with that setting off: never start a batch at thermal
-     status ≥ 3 (severe); wait (at most 10 min) until it drops.
-   - The wait is shown like the other waits (Waiting pill, card, notification), with its own reason:
-     "Cooling down".
-   - The generator uses **2 threads instead of 4 when another scene job is busy** (voicing in
-     parallel), and 4 otherwise.
+   (critical) within 30 s. "No pacing in v1" is withdrawn. The owner's decision was "wait while the
+   phone is hot, by the existing cool-down setting, with a safety floor, and fewer threads beside
+   another job". The rulings made while it was built settled the rest. They are numbered R39 to R43
+   in the build's working ledger, which is not kept in the repository, so each is stated in full
+   here; this item is the rule as built:
+   - **The safety floor is everybody's.** No batch starts, and none goes on, at thermal status ≥ 3
+     (severe). No setting turns it off. Every wait looks again every 2 s.
+   - **The cool-down setting applies only with on-device analysis (R42).** The owner's existing
+     on-device-model cool-down setting (`CooldownPolicy`: fixed pause since the last batch, wait
+     while warm, or battery temperature) paces generation only while the on-device analysis model
+     is the selected provider. Its Settings rows are shown only then, and a setting nobody touched
+     reads as "while warm", on: applied to everybody, it would make every cloud user's batches
+     wait, up to ten minutes each on a merely warm phone, by a switch they cannot see. With any
+     other provider the stored value is ignored and only the safety floor applies. The setting is
+     looked at only BEFORE a batch, never inside one.
+   - **Before a batch, holding nothing.** A call that has something to generate first waits (the
+     floor, and the setting where it applies) BEFORE it asks for the big-model lease, so a generator
+     that only cools down keeps no other model out of memory.
+   - **Again once the lease is held (R39).** The wait for the lease has no time limit (the analysis
+     model for a whole extraction run, a busy Kitten), so a batch could otherwise start hot. With
+     the lease in hand the floor is checked again; severely hot, the lease is given back, the call
+     cools as before and asks again.
+   - **Cooling before a batch is bounded at 10 minutes per call.** The waits before the lease and
+     after it share ONE ten minutes. After that the lease is kept and the batch starts, hot or not
+     (logged as a warning). Without the bound a phone that stays hot would hand the lease back and
+     forth for ever and the scene job would never end.
+   - **Inside a batch (R40).** "Never above severe during generation" needs pacing in the middle of
+     a batch too: before every unit of work, i.e. each prompt, every DiT step and each decode (so
+     at every step and every stage boundary), the engine is held in its progress callback, with the
+     lease, while the status is ≥ 3.
+   - **One 10-minute pause budget per batch (R43).** All the pauses of one call, over every unit
+     and both takes of a bed, share ONE ten minutes of their own, counted apart from the cooling
+     before the batch. Once it is spent the batch goes on without pausing, hot or not (logged as a
+     warning). Ten minutes per unit would let a four-sound batch (40 units) pause for almost seven
+     hours with every job queued behind it. The cost, accepted: on a phone that stays severe the
+     batch runs hot after its ten minutes.
+   - **Reuse never waits.** A job that needs nothing generated does not read the heat, take the
+     lease or queue behind a batch that does.
+   - **Shown like the other waits** (Waiting pill, card, notification), with its own reason:
+     "Cooling down". It is shown before a batch and when a running batch pauses; the scene's bar
+     then stays where the batch had brought it.
+   - **2 threads instead of 4 only beside a job that is voicing or mixing (R41).** "Another scene
+     job is busy" means another RUNNING scene job that is making voices or mixing and is not itself
+     waiting: that is the work that heats the phone beside the generator. A job that is only queued,
+     or that sits in its own sound step waiting for the generator, does not count. The generator
+     asks once, as its batch starts. Otherwise it uses 4.
 3. **Genre rule unchanged.** The genre can still change after chunk 3: a test book went from Science
    Fiction to Fantasy at chunk 5. Sounds made earlier keep their flavour. Accepted.

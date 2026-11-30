@@ -281,3 +281,79 @@ chain, CPU only, English books only. Spec:
   installed decoder's SHA next to it and derive the clip key from that. *Why not now:*
   hashing ~1 GB on every first load costs seconds; storing the hash needs an install-format
   change.
+
+---
+
+## On-device sound generation: deferred follow-ups
+
+**Status:** deferred (2026-12-01, final review of on-device soundscape generation). Current
+approach: a scene job generates the sounds its book lacks, one sound per book and cue key,
+with fixed seeds; a sound that cannot be made has no layer in that job and is tried again by
+the next one. Spec:
+[docs/superpowers/specs/2026-11-27-on-device-soundscape-generation-design.md](docs/superpowers/specs/2026-11-27-on-device-soundscape-generation-design.md).
+
+- **Remember a sound that cannot be made.** The seed of a sound is fixed
+  (`SoundGenKeys.seed(projectId, effectKey)`; a bed's second take is seed + 1), so a cue that
+  fails once fails the same way for every later scene of the book that wants it. Each of those
+  scene jobs pays for it again: for a bed, two 65 s generations under the big-model lease,
+  minutes of a hot phone, and every job queued behind it. Two ways out: a memo of failures keyed
+  `project|effectKey|GENERATOR_ID` (a job that finds its cue there skips it; a new `GENERATOR_ID`
+  makes every entry stale, the same rule that makes a stored sound stale), or a seed offset per
+  attempt, so a later job gets a different take instead of the same failure.
+  *Why it's a good fit:* the failure is deterministic by construction, so the retry can never
+  succeed; the memo's key is the one the sounds already use, and the generator is the one place
+  that both produces the failure and would read the memo.
+  *Why not now:* after the plateau rule and the second take, a rejected bed is rare (in the
+  offline check all eleven raw beds from the phone run kept their first take), so the cost is not
+  yet measured on a real book.
+  The memo needs somewhere durable to live and a rule for what the scene shows, and the seed
+  offset gives up "one seed per book and key", which the PC mirror and the parity runs rely on.
+  Decide between the two with numbers from whole books.
+- **A way to cancel a scene job.** A scene job cannot be stopped: the processing Stop ends the
+  extraction only, a job already queued or running goes on, and a Generate pressed for a scene
+  whose job is still running is dropped as a duplicate. Since generation a job can also WAIT for
+  hours (the analysis model, a hot phone, another scene's batch). A cancel would clear the queue,
+  interrupt the running jobs and let the scene be queued again.
+  *Why it's a good fit:* the generator already stops cleanly for an interrupted caller (a queued
+  call never runs, a wait is abandoned holding nothing, a batch stops at its next unit of work,
+  the lease is always given back), so the long new step is the cheap one to cancel; and it is
+  what the notification's Stop should mean once audio is all that is left (see "Notification
+  Stop during the audio phase" under the KittenTTS follow-ups).
+  *Why not now:* the spec left Stop out of scope on purpose. Cancelling mid-synthesis needs a
+  cancel path per voice engine (OpenAI calls in flight, the Android TTS queue, the two native
+  engine threads) and a bake that can be abandoned, plus a button and its states on the scene
+  list. Until then a job reads the scene's lines again after its sound step, so an edit made
+  during a long wait still reaches the page.
+- **Release hardening, before the first published release.** Two things that are fine for a
+  build only its developer installs, and not for a published one:
+  - *The side-loaded model.* `SoundGenModelRepository.getModelDir()` also accepts the model in
+    external `files/sound_models/sa3-sm-sfx-v1/`, in release builds too, and "complete" means
+    every file at its pinned SIZE; the SHA-256 is checked only for a download. So a file of the
+    right size put there by hand is loaded as the model. Accept the side-load only in debug
+    builds, or hash it once and remember the result. The same holds for the Kitten model (see
+    "Swapped-decoder detection" above).
+  - *Auto Backup.* The manifest has `allowBackup="true"` and both rule files
+    (`backup_rules.xml`, `data_extraction_rules.xml`) are the empty samples, so everything is in
+    scope: `sound_models/` (1.2 GB, and about as much again in `*.xnnwc` weight caches),
+    `ambience_gen/` (every generated sound of every book) and the other model directories
+    (`kitten_models/`, `tts_models/`, `llm_models/`). Exclude them from cloud backup and from
+    device transfer: they are downloads and derived data, and far beyond what a backup may hold,
+    so with them in scope the settings and the database are not backed up either.
+  *Why it's a good fit:* both are small, local changes with no effect on how the feature works.
+  *Why not now:* the side-load is how development runs and the instrumented coexistence test
+  (`SoundGenCoexistenceTest`) get the model onto a phone, and hashing 1.2 GB on every check is
+  too slow without a stored result, which is an install-format change. The backup rules want one pass
+  over ALL the app's directories (the audiobook pages and voice clips in external storage, the
+  API keys in the preferences), not a rule for one feature. Both belong to the release checklist,
+  with the Room migrations that become mandatory at the same moment.
+- **Validate 8 GB-class phones on hardware.** The device gate lets generation run from 7.5 GB of
+  RAM, and the big-model lease exists so that such a phone can do it: generation never runs
+  beside the analysis model or Kitten. Every measurement so far (memory peaks, seconds per sound,
+  the heat that led to the pacing rules, the thread counts) is from ONE phone with 11 GB.
+  *Why it's a good fit:* 8 GB is the class the memory design was made for and the one it is least
+  proven on; a low-memory kill in the middle of a batch, or a phone that stays severely hot,
+  would show there first.
+  *Why not now:* no such phone was at hand during the build. Before the feature is advertised
+  for that class, run a whole book on one: watch the generator's peak beside a voice engine, the
+  low-memory killer, the thermal status over a long run, and whether 2 threads beside a voicing
+  job is still the right number.
