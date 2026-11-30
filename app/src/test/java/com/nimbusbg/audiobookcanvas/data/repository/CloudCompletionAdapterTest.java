@@ -486,4 +486,43 @@ public class CloudCompletionAdapterTest
         assertEquals("the run was still counted as in progress", 2, model.releases.get());
         assertFalse(model.loaded);
     }
+
+    /**
+     * Stop raced a chunk: the view model's roster callback had passed its {@code stopped} check when
+     * Stop (or a teardown) ended the run, and asked for its chunk a moment later. That call begins a
+     * run again, so the model it loads is kept, by a run nobody will ever report the end of, and
+     * sound generation waits for it for good. The caller's guard is a second {@code cancelRunning}
+     * right after the call ({@code ProcessTextFileViewModel.processChunk}): it ends that run and
+     * frees the model.
+     */
+    @Test
+    public void aChunkAskedForJustAfterStopKeepsTheModelUntilItsCallerCancelsAgain() throws Exception
+    {
+        Application app = ApplicationProvider.getApplicationContext();
+        TrackedModel model = useTrackedModel(app, true);
+        String[] content = new String[1];
+        String[] error = new String[1];
+
+        assertTrue(extractAChunk(app).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.cancelRunning();                              // Stop
+        CloudLlmRepository.drainForTest();
+        assertEquals(1, model.releases.get());
+        assertFalse(model.loaded);
+
+        assertTrue(extractAChunk(app).await(10, TimeUnit.SECONDS));      // the chunk that slipped past
+        CloudLlmRepository.drainForTest();
+        assertTrue("without the guard the model stays, with nobody left to free it", model.loaded);
+        assertEquals(1, model.releases.get());
+
+        CloudLlmRepository.cancelRunning();                              // the guard after the call
+        CloudLlmRepository.drainForTest();
+        assertFalse("the model outlived a stopped run", model.loaded);
+        assertEquals(2, model.releases.get());
+
+        // And the run is over: a single call frees what it loads.
+        assertTrue(complete(app, content, error).await(10, TimeUnit.SECONDS));
+        CloudLlmRepository.drainForTest();
+        assertEquals("the run was still counted as in progress", 3, model.releases.get());
+        assertFalse(model.loaded);
+    }
 }

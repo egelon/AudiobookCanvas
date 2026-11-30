@@ -602,6 +602,15 @@ public class ProcessTextFileViewModel extends AndroidViewModel
                         failChunk(blocks, i, "extract error: " + message);
                     }
                 });
+                // Stop, or a teardown, can land between the check above and the call: both set
+                // `stopped` first and end the run after. The call then began a run again, which
+                // keeps the on-device model loaded for a chunk nobody listens to, with no end
+                // anyone will report, and sound generation waits for that model for good. Ending
+                // the run here closes the gap whichever of the two came first.
+                if (stopped)
+                {
+                    CloudLlmRepository.cancelRunning();
+                }
             });
             return;
         }

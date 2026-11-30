@@ -158,6 +158,11 @@ public final class CloudLlmRepository
     /**
      * One chunk through the chain; the listener gets the production JSON object as a string. Every step
      * start / end is published to {@link ModelActivity} (and forwarded to {@code progress}).
+     *
+     * <p>The call itself begins (or continues) an extraction run, which keeps the on-device model until
+     * the run's owner reports its end. A caller that can be stopped from another thread must look again
+     * AFTER this call and end the run ({@link #cancelRunning}) if it was stopped meanwhile: a Stop that
+     * landed just before the call ended a run this call then began again.</p>
      */
     public static void extractChunk(Context ctx, String chunkText, String languageCode,
                                     List<ExtractionChain.Person> roster, String carryStateJson,
