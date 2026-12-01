@@ -237,8 +237,15 @@ public class NewProjectFragment extends Fragment
             final int takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
             requireContext().getContentResolver().takePersistableUriPermission(uri, takeFlags);
     
-            binding.textFilePath.setText(UriDisplayName.query(requireContext().getContentResolver(), uri));
+            String fileName = UriDisplayName.query(requireContext().getContentResolver(), uri);
+            binding.textFilePath.setText(fileName);
             projectWithMetadataViewModel.setSelectedFileUri(uri.toString());
+            // The project takes the book file's name, unless the user typed one of their own.
+            String projectName = projectWithMetadataViewModel.projectNameForPickedFile(fileName);
+            if (projectName != null)
+            {
+                binding.projName.setText(projectName);
+            }
             
             binding.textFileBtn.setText(R.string.change_txt_file_btn_label);
             binding.projectNameLayout.setVisibility(View.VISIBLE);

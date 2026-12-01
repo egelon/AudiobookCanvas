@@ -28,6 +28,7 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
+import com.nimbusbg.audiobookcanvas.util.ProjectNameAutoFill;
 import com.nimbusbg.audiobookcanvas.util.ProjectStats;
 
 import java.io.File;
@@ -41,6 +42,9 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
 {
     private final AudiobookRepository repository;
     private ProjectWithMetadata newProject;
+    // Which name a picked book file put into the New Project screen's name field. Kept here,
+    // not on the fragment, so a rotation or fold does not forget that the user never typed it.
+    private final ProjectNameAutoFill projectNameAutoFill;
     SharedPreferences preferences;
     
     
@@ -71,6 +75,7 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         preferences = PreferenceManager.getDefaultSharedPreferences(application.getApplicationContext());
         
         repository = new AudiobookRepository(application);
+        projectNameAutoFill = new ProjectNameAutoFill(getResourceString(R.string.defaultAudiobookProjName));
         createEmptyNewProject();
         allProjectsWithMetadata = repository.getAllProjectsWithMetadata();
     }
@@ -104,6 +109,26 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         if (newProject != null) {
             newProject.project.setProjectName(projectName);
         }
+    }
+    
+    /**
+     * A book file was picked for the pending new project: name the project after it
+     * ({@link ProjectNameAutoFill}) unless the user has typed a name of their own.
+     *
+     * @return the name the name field must show now, or null when the field stays as it is
+     */
+    public String projectNameForPickedFile(String fileDisplayName)
+    {
+        if (newProject == null)
+        {
+            return null;
+        }
+        String name = projectNameAutoFill.onFilePicked(newProject.project.getProjectName(), fileDisplayName);
+        if (name != null)
+        {
+            newProject.project.setProjectName(name);
+        }
+        return name;
     }
     
     public void setBookName(String bookTitle) {
