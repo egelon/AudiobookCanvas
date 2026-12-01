@@ -57,7 +57,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.IntToDoubleFunction;
 import java.util.function.LongToIntFunction;
@@ -730,7 +729,16 @@ public class SoundGenRepositoryTest
         assertEquals(-13.0, shot.rmsDbfs(0, SR), 0.2);
     }
 
-    // ---- beds: only the steady part is looped -------------------------------------------------
+    // ---- beds: the steady part is looped when it is long enough, else the whole clip -----------
+
+    /** A whole raw bed (65.38 s) as a loop: all its frames, less the 2 s folded into the loop. */
+    private static final int WHOLE_CLIP_LOOP_FRAMES = Math.round(SoundGenRepository.BED_SECONDS * SR) - 88200;
+
+    /** Loud and 10 dB quieter in turn, {@code seconds} each: the longest level part is {@code seconds} long. */
+    private static float[][] levelFor(Sa3Engine.Request req, int seconds)
+    {
+        return FakeEngine.shaped(req, second -> (second / seconds) % 2 == 0 ? 0 : -10);
+    }
 
     /**
      * The shape the model gives about half its beds: a fade-in over the first 2 s and a tail that
@@ -753,147 +761,47 @@ public class SoundGenRepositoryTest
         assertEquals("the loop ends as loud as its middle", middle, bed.rmsDbfs(bed.frames - SR, bed.frames), 1.5);
         assertEquals("and starts as loud", middle, bed.rmsDbfs(0, SR), 1.5);
         assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
-        assertEquals("a long steady part is not worth a warning", 0, warnings().size());
+        assertEquals(0, warnings().size());
+        assertTrue(infos().toString(), anyInfoContains("bed:desert:3: looping its steady part, 54.0 s (2.0-56.0 s"));
     }
 
-    /** Loud and 10 dB quieter in turn, 8 s each: nothing is level for the 12 s a loop needs. */
+    /**
+     * Level for only 5 s at a time: no steady part worth cropping to, which is not a failure. The
+     * whole clip is the loop, and the bed is generated once.
+     */
     @Test
-    public void bedSteadyForOnlyEightSecondsFailsAndLeavesNothing() throws Exception
+    public void bedSteadyForOnlyFiveSecondsIsStoredAsAWholeClipLoop() throws Exception
     {
-        engine.clipFor = req -> req.seconds < 10 ? FakeEngine.sound(req)
-                : FakeEngine.shaped(req, second -> (second / 8) % 2 == 0 ? 0 : -10);
+        engine.clipFor = req -> req.seconds < 10 ? FakeEngine.sound(req) : levelFor(req, 5);
 
         Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
 
-        assertEquals(1, out.failed);
-        assertEquals("the one-shot of the same batch is not affected", 1, out.generated);
-        assertNull(out.assets.get(DESERT_BED));
-        assertNotNull(out.assets.get(FOOTSTEPS));
-        assertEquals(1, db.ambienceAssetDao().getForProject(projectId).size());
-        assertEquals("only the one-shot's file: no bed .wav, no .tmp", 1, filesOf(projectId).length);
-    }
-
-    /** The limit itself: 12 s of steady sound makes a loop (of 10 s), 11 s does not. */
-    @Test
-    public void bedSteadyForTwelveSecondsIsKeptAndElevenFails() throws Exception
-    {
-        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 12) % 2 == 0 ? 0 : -10);
-        Outcome twelve = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, twelve.generated);
-        assertEquals(12 * SR - 88200, Wav.read(new File(twelve.assets.get(DESERT_BED).getFilePath())).frames);
-
-        Want wind = new Want("bed", "wind", 2);
-        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 11) % 2 == 0 ? 0 : -10);
-        Outcome eleven = repo.ensureGeneratedSync(projectId, Collections.singletonList(wind), null, null);
-
-        assertEquals(1, eleven.failed);
-        assertNull(eleven.assets.get(wind));
-        assertEquals("only the first bed's row", 1, db.ambienceAssetDao().getForProject(projectId).size());
-    }
-
-    /** Between 12 and 20 s the bed is used, and the log says that its loop is short. */
-    @Test
-    public void bedSteadyForFifteenSecondsIsKeptWithAWarning() throws Exception
-    {
-        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 15) % 2 == 0 ? 0 : -10);
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, out.generated);
+        assertEquals(2, out.generated);
+        assertEquals(0, out.failed);
+        assertEquals("no second engine call", 1, engine.calls.get());
+        assertEquals(2, engine.requests.size());
+        assertEquals(2, db.ambienceAssetDao().getForProject(projectId).size());
         Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
-        assertEquals(15 * SR - 88200, bed.frames);
+        assertEquals("the whole 65.38 s, less the 2 s folded into the loop", WHOLE_CLIP_LOOP_FRAMES, bed.frames);
         assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
-        assertEquals(1, warnings().size());
-        assertTrue(warnings().get(0), warnings().get(0).contains(DESERT_BED.toString()));
+        // Nothing was cut out: the clip's loud and quiet seconds are where the model put them.
+        assertEquals(10.0, bed.rmsDbfs(12 * SR, 13 * SR) - bed.rmsDbfs(7 * SR, 8 * SR), 0.5);
+        assertEquals("a whole-clip loop is not worth a warning", 0, warnings().size());
+        assertTrue(infos().toString(),
+                anyInfoContains("bed:desert:3: looping the whole clip, 65.4 s (its steady part: 5.0 s, 0.0-5.0 s)"));
     }
 
-    /** A level 20 s is long enough to say nothing about. */
-    @Test
-    public void bedSteadyForTwentySecondsIsKeptWithoutAWarning() throws Exception
-    {
-        engine.clipFor = req -> FakeEngine.shaped(req, second -> (second / 20) % 2 == 0 ? 0 : -10);
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, out.generated);
-        assertEquals(20 * SR - 88200, Wav.read(new File(out.assets.get(DESERT_BED).getFilePath())).frames);
-        assertEquals(0, warnings().size());
-    }
-
-    /**
-     * A sound that stops after 25 s and leaves 40 s of hiss at -80 dBFS: the 25 s are the clip's loud
-     * part, so they are the bed. (Measured against the median, the hiss would have been.)
-     */
-    @Test
-    public void bedThatStopsEarlyKeepsItsSoundingPart() throws Exception
-    {
-        engine.clipFor = req -> FakeEngine.shaped(req, second -> second < 25 ? 0 : -55.2);   // 0.1 -> 0.000173
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, out.generated);
-        assertEquals("one take is enough", 1, engine.calls.get());
-        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
-        assertEquals(25 * SR - 88200, bed.frames);
-        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
-        assertEquals("the loop ends on the sound, not on the hiss", -21.0, bed.rmsDbfs(bed.frames - SR, bed.frames), 1.5);
-    }
-
-    /**
-     * 10 s of sound and 55 s of hiss at -80 dBFS: now the hiss is the reference and the longest level
-     * part, and normalizing would lift it by 59 dB into a bed. The clip as a whole is loud enough to
-     * pass the raw check, so the part that is kept is judged too. Both takes are like that here.
-     */
-    @Test
-    public void bedWhoseSteadyPartIsDeadAirFails() throws Exception
-    {
-        engine.clipFor = req -> FakeEngine.shaped(req, second -> second < 10 ? 0 : -55.2);
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, out.failed);
-        assertEquals(0, out.generated);
-        assertEquals(0, db.ambienceAssetDao().getForProject(projectId).size());
-        assertEquals(0, filesOf(projectId).length);
-    }
-
-    /**
-     * The shape that the median rule rejected on the phone: 13 s of fade-in, a 27 s plateau, 25 s of
-     * decay. The plateau (with the first two seconds of the decay: seconds 13..41) is the bed.
-     */
-    @Test
-    public void bedThatIsMostlyFadeKeepsItsPlateau() throws Exception
-    {
-        engine.clipFor = req -> FakeEngine.shaped(req,
-                second -> SoundGenAudioTest.DESERT_65S_DBFS[Math.min(second, 64)] + 23.6);   // loudest second at 0 dB
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, out.generated);
-        assertEquals("kept at the first take", 1, engine.calls.get());
-        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
-        assertEquals((42 - 13) * SR - 88200, bed.frames);
-        for (int s = 0; s < bed.frames / SR; s++)
-        {
-            assertEquals("second " + s + " of the loop", -21.0, bed.rmsDbfs(s * SR, (s + 1) * SR), 3.0);
-        }
-        assertEquals("27 s is not a short loop", 0, warnings().size());
-    }
-
-    // ---- beds: one more take for a bed with no steady part -------------------------------------
-
-    /** A swell and nothing else: it rises 2 dB a second to second 32 and falls again. No 12 s are level. */
+    /** A swell and nothing else: it rises 2 dB a second to second 32 and falls again. No 4 s are level. */
     private static float[][] allSlope(Sa3Engine.Request req)
     {
         return FakeEngine.shaped(req, second -> -2.0 * Math.abs(second - 32));
     }
 
+    /** A bed with no level part at all is generated once, like any bed, and stored as it came. */
     @Test
-    public void bedWithNoSteadyPartIsGeneratedAgainWithTheNextSeedAndStored() throws Exception
+    public void bedWithNoSteadyPartIsLoopedWholeAndNeverGeneratedAgain() throws Exception
     {
-        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
-        engine.clipFor = req -> req.seed == firstSeed ? allSlope(req) : FakeEngine.sound(req);
+        engine.clipFor = req -> req.seconds < 10 ? FakeEngine.sound(req) : allSlope(req);
         List<String> heard = Collections.synchronizedList(new ArrayList<>());
         SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
         {
@@ -913,60 +821,148 @@ public class SoundGenRepositoryTest
 
         assertEquals(2, out.generated);
         assertEquals(0, out.failed);
-        assertEquals("the batch, then the rejected bed alone", 2, engine.calls.get());
-        assertEquals(3, engine.requests.size());
-        Sa3Engine.Request first = engine.requests.get(0);
-        Sa3Engine.Request again = engine.requests.get(2);
-        assertEquals(firstSeed, first.seed);
-        assertEquals("the next seed", firstSeed + 1, again.seed);
-        assertEquals("the same sound is asked for", first.prompt, again.prompt);
-        assertEquals(65.38f, again.seconds, 0f);
-        assertTrue("the second take runs under the same lease", engine.leaseHeldDuringCall);
-        assertFalse(BigModelGate.isGeneratorActive());
-
-        AmbienceAsset bed = out.assets.get(DESERT_BED);
+        assertEquals("one engine call for the call", 1, engine.calls.get());
+        assertEquals("the bed and the one-shot, each asked for once", 2, engine.requests.size());
+        assertEquals(SoundGenKeys.seed(projectId, "gen:bed:desert:3"), engine.requests.get(0).seed);
+        assertEquals("one batch of two: 2 prompts, 2 x 2 steps, 2 decodes", 8, heard.size());
         assertEquals(1, rowsFor("gen:bed:desert:3"));
-        Wav wav = Wav.read(new File(bed.getFilePath()));
-        assertEquals("the second take is level over its 65 whole seconds", 65 * SR - 88200, wav.frames);
-        assertEquals("the one-shot of the first batch is stored once", 1, rowsFor("gen:oneshot:footsteps:2"));
-        // The second batch reports like any batch: its own three stages, counting its one bed.
-        assertEquals(Arrays.asList(
-                "0/1 bed:desert:3 TEXT 0/0",
-                "0/1 bed:desert:3 DIFFUSION 1/2",
-                "0/1 bed:desert:3 DIFFUSION 2/2",
-                "0/1 bed:desert:3 DECODE 0/0"), heard.subList(8, heard.size()));
-        // Both takes are in the log: the first one's rejection, and what the second one kept.
-        assertEquals(1, warnings().size());
-        assertTrue(warnings().get(0), warnings().get(0).contains("take 1 of 2"));
-        assertTrue(infos().toString(), infos().get(infos().size() - 1).contains("take 2 of 2"));
-    }
-
-    @Test
-    public void bedWithNoSteadyPartInEitherTakeFailsAfterExactlyTwoAttempts() throws Exception
-    {
-        engine.clipFor = req -> req.seconds < 10 ? FakeEngine.sound(req) : allSlope(req);
-
-        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
-
-        assertEquals(1, out.failed);
-        assertEquals(1, out.generated);
-        assertNull(out.assets.get(DESERT_BED));
-        assertEquals("two attempts, not three", 2, engine.calls.get());
-        assertEquals("the batch of two, then the bed alone", 3, engine.requests.size());
-        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
-        assertEquals(firstSeed, engine.requests.get(0).seed);
-        assertEquals(firstSeed + 1, engine.requests.get(2).seed);
-        assertEquals(0, rowsFor("gen:bed:desert:3"));
-        assertEquals("only the one-shot's file: no bed .wav, no .tmp", 1, filesOf(projectId).length);
-        assertEquals("each take's rejection is logged", 2, warnings().size());
-        assertTrue(warnings().get(0), warnings().get(0).contains("take 1 of 2"));
-        assertTrue(warnings().get(1), warnings().get(1).contains("take 2 of 2"));
+        assertEquals(WHOLE_CLIP_LOOP_FRAMES, Wav.read(new File(out.assets.get(DESERT_BED).getFilePath())).frames);
+        assertEquals(0, warnings().size());
         assertFalse(BigModelGate.isGeneratorActive());
+
+        Outcome again = repo.ensureGeneratedSync(projectId, BOTH, "fantasy", listener);
+
+        assertEquals("the stored whole-clip loop is the book's bed from now on", 2, again.reused);
+        assertEquals(1, engine.calls.get());
     }
 
-    /** Only a bed with no steady part gets a second take: a NaN clip or a one-shot never does. */
+    /** 15 s of level sound used to be cut out and looped (the 13-19 s cuts of the phone run): not any more. */
     @Test
-    public void otherFailuresAreNotGeneratedAgain() throws Exception
+    public void bedSteadyForFifteenSecondsLoopsTheWholeClip() throws Exception
+    {
+        engine.clipFor = req -> levelFor(req, 15);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(1, engine.calls.get());
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(WHOLE_CLIP_LOOP_FRAMES, bed.frames);
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+        assertEquals(0, warnings().size());
+        assertTrue(infos().toString(),
+                anyInfoContains("bed:desert:3: looping the whole clip, 65.4 s (its steady part: 15.0 s, 0.0-15.0 s)"));
+    }
+
+    /** The limit itself: a steady part of 20 s is the loop (18 s of it), one of 19 s is not. */
+    @Test
+    public void bedSteadyForTwentySecondsIsCroppedAndNineteenLoopsTheWholeClip() throws Exception
+    {
+        engine.clipFor = req -> levelFor(req, 20);
+        Outcome twenty = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, twenty.generated);
+        assertEquals(20 * SR - 88200, Wav.read(new File(twenty.assets.get(DESERT_BED).getFilePath())).frames);
+
+        Want wind = new Want("bed", "wind", 2);
+        engine.clipFor = req -> levelFor(req, 19);
+        Outcome nineteen = repo.ensureGeneratedSync(projectId, Collections.singletonList(wind), null, null);
+
+        assertEquals(1, nineteen.generated);
+        assertEquals(0, nineteen.failed);
+        assertEquals(WHOLE_CLIP_LOOP_FRAMES, Wav.read(new File(nineteen.assets.get(wind).getFilePath())).frames);
+        assertEquals("one engine call per bed", 2, engine.calls.get());
+        assertEquals(0, warnings().size());
+    }
+
+    /** A steady part of 25 s is long enough: it is the loop, and every second of it is level. */
+    @Test
+    public void bedSteadyForTwentyFiveSecondsIsCroppedToIt() throws Exception
+    {
+        engine.clipFor = req -> levelFor(req, 25);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(25 * SR - 88200, bed.frames);
+        for (int s = 0; s < bed.frames / SR; s++)
+        {
+            assertEquals("second " + s + " of the loop", -21.0, bed.rmsDbfs(s * SR, (s + 1) * SR), 1.5);
+        }
+        assertTrue(infos().toString(), anyInfoContains("bed:desert:3: looping its steady part, 25.0 s (0.0-25.0 s"));
+    }
+
+    /**
+     * A sound that stops after 25 s and leaves 40 s of hiss at -80 dBFS: the 25 s are the clip's loud
+     * part, so they are the bed. (Measured against the median, the hiss would have been.)
+     */
+    @Test
+    public void bedThatStopsEarlyKeepsItsSoundingPart() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> second < 25 ? 0 : -55.2);   // 0.1 -> 0.000173
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(1, engine.calls.get());
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(25 * SR - 88200, bed.frames);
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+        assertEquals("the loop ends on the sound, not on the hiss", -21.0, bed.rmsDbfs(bed.frames - SR, bed.frames), 1.5);
+    }
+
+    /**
+     * 10 s of sound and 55 s of hiss at -80 dBFS: now the hiss is the reference and the longest level
+     * part, and a loop of it alone would be the hiss lifted by 59 dB. A steady part that is dead air
+     * is no steady part: the whole clip is looped, with the sound in it. Not a failure either: the
+     * clip as a whole is loud enough to pass the raw check.
+     */
+    @Test
+    public void bedWhoseSteadyPartIsDeadAirLoopsTheWholeClip() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req, second -> second < 10 ? 0 : -55.2);
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(0, out.failed);
+        assertEquals(1, engine.calls.get());
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals(WHOLE_CLIP_LOOP_FRAMES, bed.frames);
+        assertEquals(-21.0, bed.rmsDbfs(0, bed.frames), 0.2);
+        assertTrue("the sound is still the bed's loud part",
+                bed.rmsDbfs(5 * SR, 6 * SR) > bed.rmsDbfs(30 * SR, 31 * SR) + 40);
+        assertTrue(infos().toString(), anyInfoContains(
+                "bed:desert:3: looping the whole clip, 65.4 s (its steady part: 55.0 s, 10.0-65.0 s, near-silent)"));
+    }
+
+    /**
+     * The shape that the median rule rejected on the phone: 13 s of fade-in, a 27 s plateau, 25 s of
+     * decay. The plateau (with the first two seconds of the decay: seconds 13..41) is the bed.
+     */
+    @Test
+    public void bedThatIsMostlyFadeKeepsItsPlateau() throws Exception
+    {
+        engine.clipFor = req -> FakeEngine.shaped(req,
+                second -> SoundGenAudioTest.DESERT_65S_DBFS[Math.min(second, 64)] + 23.6);   // loudest second at 0 dB
+
+        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
+
+        assertEquals(1, out.generated);
+        assertEquals(1, engine.calls.get());
+        Wav bed = Wav.read(new File(out.assets.get(DESERT_BED).getFilePath()));
+        assertEquals((42 - 13) * SR - 88200, bed.frames);
+        for (int s = 0; s < bed.frames / SR; s++)
+        {
+            assertEquals("second " + s + " of the loop", -21.0, bed.rmsDbfs(s * SR, (s + 1) * SR), 3.0);
+        }
+        assertEquals(0, warnings().size());
+    }
+
+    /** A sound that cannot be used fails once: nothing is generated a second time, bed or one-shot. */
+    @Test
+    public void aFailedSoundIsNotGeneratedAgain() throws Exception
     {
         engine.clipFor = req -> {
             float[][] clip = FakeEngine.sound(req);
@@ -978,56 +974,10 @@ public class SoundGenRepositoryTest
 
         assertEquals(2, out.failed);
         assertEquals(1, engine.calls.get());
+        assertEquals(2, engine.requests.size());
     }
 
-    /** The engine fails on the second take: the bed counts as failed, what the first batch stored stays. */
-    @Test
-    public void aFailingSecondTakeCostsOnlyTheRejectedBed() throws Exception
-    {
-        engine.clipFor = req -> {
-            if (req.seconds < 10)
-            {
-                return FakeEngine.sound(req);
-            }
-            engine.failure = new IOException("engine gone");   // from the next call on
-            return allSlope(req);
-        };
-
-        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
-
-        assertEquals(1, out.generated);
-        assertEquals(1, out.failed);
-        assertNotNull(out.assets.get(FOOTSTEPS));
-        assertNull(out.assets.get(DESERT_BED));
-        assertEquals(2, engine.calls.get());
-        assertFalse(BigModelGate.isGeneratorActive());
-    }
-
-    /** An out-of-date bed stays until a take of its replacement is stored, the second take included. */
-    @Test
-    public void staleBedIsReplacedByTheSecondTake() throws Exception
-    {
-        Outcome first = repo.ensureGeneratedSync(projectId, BOTH, null, null);
-        AmbienceAsset old = first.assets.get(DESERT_BED);
-        File bedFile = makeStale(old);
-        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
-        List<String> duringTakes = Collections.synchronizedList(new ArrayList<>());
-        engine.clipFor = req -> {
-            duringTakes.add("old row " + hasRow(old.getId()) + ", old file " + holdsOldSound(bedFile));
-            return req.seed == firstSeed ? allSlope(req) : FakeEngine.sound(req);
-        };
-
-        Outcome second = repo.ensureGeneratedSync(projectId, BOTH, null, null);
-
-        assertEquals(Arrays.asList("old row true, old file true", "old row true, old file true"), duringTakes);
-        assertEquals(1, second.generated);
-        assertEquals(1, second.reused);
-        assertFalse("replaced by the second take", hasRow(old.getId()));
-        assertTrue(SoundGenKeys.isCurrent(second.assets.get(DESERT_BED)));
-        assertEquals(2, Wav.read(bedFile).channels);
-    }
-
-    /** A one-shot is not a loop: its shape is its sound, and nothing of it is cropped as "unsteady". */
+    /** A one-shot is not a loop: its shape is its sound, and nothing of it is judged for steadiness. */
     @Test
     public void oneShotIsNotJudgedForSteadiness() throws Exception
     {
@@ -1292,52 +1242,6 @@ public class SoundGenRepositoryTest
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
-    /**
-     * The real engine is native and mostly runs on through an interrupt, so a cancelled call can come
-     * back from its first batch with a rejected bed. It must not start the second take: the caller
-     * gave up, and the lease is wanted by whoever is next.
-     */
-    @Test
-    public void anInterruptedCallerGetsNoSecondTake() throws Exception
-    {
-        engine.clipFor = req -> {
-            // Works on until the cancelled call's interrupt has arrived, and leaves the flag set.
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(SOON_MS);
-            while (!Thread.currentThread().isInterrupted() && System.nanoTime() < deadline)
-            {
-                LockSupport.parkNanos(1_000_000);
-            }
-            return allSlope(req);
-        };
-        AtomicReference<Throwable> thrown = new AtomicReference<>();
-        Thread job = new Thread(() -> {
-            try
-            {
-                repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-            }
-            catch (Throwable e)
-            {
-                thrown.set(e);
-            }
-        });
-        job.start();
-        assertTrue(engine.entered.await(SOON_MS, TimeUnit.MILLISECONDS));
-
-        job.interrupt();
-        job.join(SOON_MS);
-
-        assertFalse(job.isAlive());
-        assertTrue(String.valueOf(thrown.get()), thrown.get() instanceof InterruptedException);
-
-        engine.clipFor = FakeEngine::sound;
-        Outcome next = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, null);
-
-        assertEquals(1, next.generated);
-        assertEquals("the cancelled call's one batch, then this call's: no second take in between",
-                2, engine.calls.get());
-        assertFalse(BigModelGate.isGeneratorActive());
-    }
-
     /** The production engine without a model: the batch fails before anything native is touched. */
     @Test
     public void productionEngineWithoutAModelFailsTheBatch() throws Exception
@@ -1439,31 +1343,6 @@ public class SoundGenRepositoryTest
         repo.ensureGeneratedSync(projectId, BOTH, null, busy::get, null);
 
         assertEquals(Collections.singletonList(2), engine.threads);
-    }
-
-    /**
-     * A bed's second take runs under the first one's lease: the rest BETWEEN batches (here "while
-     * warm", after the first take has ended) is not taken again, and the threads are not decided again.
-     */
-    @Test
-    public void aSecondTakeKeepsItsThreadsAndDoesNotRestFirst() throws Exception
-    {
-        analysisProvider(LlmProviderPreferences.VALUE_LOCAL);
-        cooldownSetting(true, CooldownPolicy.MODE_WARM, null);
-        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
-        engine.clipFor = req -> req.seed == firstSeed ? allSlope(req) : FakeEngine.sound(req);
-        heat.statuses = new int[]{0, 1};   // cool when the call is let in, warm (not severe) from then on
-        AtomicBoolean busy = new AtomicBoolean(true);   // and the other job ends during the first take
-        List<String> events = Collections.synchronizedList(new ArrayList<>());
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null,
-                () -> busy.getAndSet(false), recording(events));
-
-        assertEquals(1, out.generated);
-        assertEquals("both takes", 2, engine.calls.get());
-        assertEquals(Arrays.asList(2, 2), engine.threads);
-        assertEquals("no rest before the second take", Collections.singletonList("engine"), events);
-        assertTrue(heat.sleeps.toString(), heat.sleeps.isEmpty());
     }
 
     /** The owner's fixed pause: measured from the END of the batch before, whatever became of it. */
@@ -1700,50 +1579,6 @@ public class SoundGenRepositoryTest
         assertEquals(1, out.generated);
         assertTrue(new File(out.assets.get(DESERT_BED).getFilePath()).isFile());
         assertFalse(BigModelGate.isGeneratorActive());
-    }
-
-    /** The ten minutes are the call's: a bed's second take pauses only for what its first take left. */
-    @Test
-    public void aSecondTakePausesOnlyForWhatTheFirstTakeLeftOfTheTenMinutes() throws Exception
-    {
-        cooldownSetting(false, null, null);
-        long firstSeed = SoundGenKeys.seed(projectId, "gen:bed:desert:3");
-        engine.clipFor = req -> req.seed == firstSeed ? allSlope(req) : FakeEngine.sound(req);
-        engine.beforeStage = (stage, index, step) -> {
-            if (engine.calls.get() == 1 && stage == Sa3Engine.Stage.DIFFUSION && step == 2)
-            {
-                long coolAgainAt = heat.now.get() + 4 * 60_000;   // the first take: severe for four minutes
-                heat.statusAt = now -> now < coolAgainAt ? 3 : 0;
-            }
-            else if (engine.calls.get() == 2 && stage == Sa3Engine.Stage.TEXT)
-            {
-                heat.statusAt = now -> 3;                         // the second take: severe for good
-            }
-        };
-        List<Integer> looksAfterTake = Collections.synchronizedList(new ArrayList<>());
-        SoundGenRepository.Listener listener = new SoundGenRepository.Listener()
-        {
-            @Override
-            public void onWaiting(BigModelGate.WaitReason r)
-            {
-            }
-
-            @Override
-            public void onCue(int done, int total, Want current, Sa3Engine.Stage stage, int step, int steps)
-            {
-                if (stage == Sa3Engine.Stage.DECODE)
-                {
-                    looksAfterTake.add(heat.sleeps.size());
-                }
-            }
-        };
-
-        Outcome out = repo.ensureGeneratedSync(projectId, Collections.singletonList(DESERT_BED), null, listener);
-
-        assertEquals("four minutes in the first take (120 looks), the six that are left in the second (180)",
-                Arrays.asList(120, 300), looksAfterTake);
-        assertEquals(2, engine.calls.get());
-        assertEquals(1, out.generated);
     }
 
     /** The caller gives up while the batch is paused: the engine is stopped there, not left to run on hot. */

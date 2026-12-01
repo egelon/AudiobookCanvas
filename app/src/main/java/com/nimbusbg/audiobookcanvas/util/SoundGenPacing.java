@@ -16,8 +16,8 @@ public final class SoundGenPacing
     public static final int SAFETY_THERMAL_STATUS = 3;
     /**
      * The longest one call cools before its batch, whatever the reason: after it the batch starts, hot
-     * or not. Also, counted apart, the longest its batch is paused in all once it runs (every unit and
-     * both takes together): after it the batch goes on without pausing.
+     * or not. Also, counted apart, the longest its batch is paused in all once it runs (every unit
+     * together): after it the batch goes on without pausing.
      */
     public static final long MAX_WAIT_MS = 10 * 60 * 1000L;
 

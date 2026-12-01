@@ -573,7 +573,6 @@ public class SoundGenAudioTest {
         assertEquals(44100, SoundGenAudio.STEADY_BLOCK_FRAMES);
         assertEquals(3f, SoundGenAudio.STEADY_TOLERANCE_DB, 0f);
         assertEquals(80, SoundGenAudio.STEADY_REFERENCE_PERCENT);
-        assertEquals(12 * 44100, SoundGenAudio.STEADY_MIN_FRAMES);
         assertEquals(20 * 44100, SoundGenAudio.STEADY_WARN_FRAMES);
     }
 
@@ -732,7 +731,7 @@ public class SoundGenAudioTest {
         int[] region = steady(clip);
 
         assertArrayEquals(new int[] {13 * SR, 42 * SR}, region);
-        assertTrue("long enough to loop without a warning",
+        assertTrue("long enough to be the loop by itself",
                 region[1] - region[0] >= SoundGenAudio.STEADY_WARN_FRAMES);
         // And the loop made of it is level, which is the point: every second within 3 dB of -21.
         float[][] loop = SoundGenAudio.normalizeRms(

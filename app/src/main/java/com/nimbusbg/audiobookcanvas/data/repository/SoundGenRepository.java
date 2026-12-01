@@ -74,8 +74,8 @@ import java.util.function.BooleanSupplier;
  * asks for the lease: a waiting generator must not keep the other big models out of memory. It
  * looks again once it has the lease, and gives it back to cool if the phone got hot meanwhile. The
  * running batch looks before every unit of work and pauses there. A call cools for ten minutes at
- * most before its batch, and its batch pauses for ten minutes at most in all (both takes together);
- * after that it goes on, hot or not. So the rule is "pause while severely hot", not "never hotter":
+ * most before its batch, and its batch pauses for ten minutes at most in all; after that it goes on,
+ * hot or not. So the rule is "pause while severely hot", not "never hotter":
  * the phone can still pass the floor for a short while (the unit in hand runs on, and other work
  * heats it too). The batch runs on fewer threads when another scene job is queued or running as it
  * starts.</p>
@@ -90,9 +90,9 @@ public final class SoundGenRepository
 
     /**
      * Clip lengths that fill a DiT rung exactly: 704 latents for a bed, 48 for a one-shot. A bed is
-     * generated much longer than a loop needs, because the model often fades a sound in and lets it
-     * die away inside the requested length: only its steady part is looped ({@link #steadyLoop}), and
-     * a bed that has none is generated once more with the next seed.
+     * generated long because the model often fades a sound in and lets it die away inside the
+     * requested length: a long steady part is looped by itself, and a bed without one loops the
+     * whole clip, where a fade comes round only once in 63 s ({@link #bedLoop}).
      */
     static final float BED_SECONDS = 65.38f;
     static final float ONESHOT_SECONDS = 4.45f;
@@ -104,8 +104,6 @@ public final class SoundGenRepository
     private static final int ACTIVE_RMS_FRAME = 2205;
     /** A raw clip quieter than this over its whole length is a failed generation, not a quiet sound. */
     private static final double FAILED_BELOW_DBFS = -70.0;
-    /** Takes of a bed: the first, and one more with the next seed when it has no steady part. */
-    private static final int BED_TAKES = 2;
 
     private static final String DIR_NAME = "ambience_gen";
     private static final String SOURCE_GENERATED = "GENERATED";
@@ -228,14 +226,11 @@ public final class SoundGenRepository
         /**
          * The engine starts a unit of work on {@code current}. The batch runs stage by stage (text for
          * every sound, then diffusion for every sound, then decoding), so {@code done} counts from 0
-         * again in each stage. A bed with no steady part is generated once more in a second, smaller
-         * batch of the same call: its three stages follow the first batch's, with {@code total} the
-         * number of beds taken again.
+         * again in each stage.
          *
          * @param done  sounds of this batch already through {@code stage} (the 0-based position of
          *              {@code current})
-         * @param total sounds this engine batch generates (the missing ones; in the second batch, the
-         *              beds taken again)
+         * @param total sounds this engine batch generates (the missing ones)
          * @param step  DIFFUSION: the 1-based step now starting, of {@code steps}. TEXT and DECODE
          *              report 0 of 0: never divide by {@code steps}
          */
@@ -390,8 +385,7 @@ public final class SoundGenRepository
     }
 
     /**
-     * Makes sure every want has a generated sound, generating the missing ones in one engine batch
-     * (and a second one for the beds that came out with no steady part, each taken once more),
+     * Makes sure every want has a generated sound, generating the missing ones in one engine batch,
      * and blocks until that is done (minutes when it generates; up to ten more while it waits for a
      * hot phone to cool before the batch, and up to ten more, in all, paused inside a batch that the
      * phone stays severely hot in; unbounded while it waits for the big-model lease, or behind
@@ -423,8 +417,7 @@ public final class SoundGenRepository
      *                              is stopped at its next unit of work (the heat check before each
      *                              one notices the interrupt; a paused batch at once). The native
      *                              code of the unit in hand runs on until then, so a batch caught
-     *                              in its last unit comes back whole: what it stored stays, and no
-     *                              second take is started.
+     *                              in its last unit comes back whole: what it stored stays.
      *                              The lease is released in every case
      */
     public Outcome ensureGeneratedSync(int projectId, Collection<Want> wants, @Nullable String genre,
@@ -647,12 +640,12 @@ public final class SoundGenRepository
     /**
      * Engine thread, inside the engine's progress callback, lease held: holds the engine at the unit
      * of work it is about to start while the phone is severely hot (the safety floor alone). All the
-     * pauses of one call share ONE ten minutes ({@link SoundGenPacing#MAX_WAIT_MS}), over every unit
-     * and both takes: a pause per unit would hold a batch of four sounds for hours on a phone that
-     * stays severe. Once they are spent the batch goes on without pausing, hot or not.
+     * pauses of one call share ONE ten minutes ({@link SoundGenPacing#MAX_WAIT_MS}), over every
+     * unit: a pause per unit would hold a batch of four sounds for hours on a phone that stays
+     * severe. Once they are spent the batch goes on without pausing, hot or not.
      *
-     * @param pausedMs one element: how long this call's batch has been paused so far (both takes);
-     *                 this pause is added to it
+     * @param pausedMs one element: how long this call's batch has been paused so far; this pause is
+     *                 added to it
      * @throws PauseInterrupted the caller gave up during the pause: the engine is stopped right
      *                          there instead of being left to run on, hot, for nobody
      */
@@ -818,13 +811,10 @@ public final class SoundGenRepository
     }
 
     /**
-     * Generates {@code lookup.missing}, with the lease held: one engine batch for all of them, then one
-     * more for the beds that came out with no steady part (each once more, with the next seed, on the
-     * same threads: a second take belongs to its batch, waits for nothing before it starts, and pauses
-     * for heat only within what the first take left of the call's ten minutes). Adds
-     * each stored sound to {@code lookup.found}, drops the out-of-date rows it replaces, and returns
-     * how many were stored; every other missing want failed (and keeps its out-of-date sound, if it
-     * has one).
+     * Generates {@code lookup.missing}, with the lease held: one engine batch for all of them, each
+     * sound generated once. Adds each stored sound to {@code lookup.found}, drops the out-of-date rows
+     * it replaces, and returns how many were stored; every other missing want failed (and keeps its
+     * out-of-date sound, if it has one).
      */
     private int generate(int projectId, Lookup lookup, @Nullable String genre, BooleanSupplier anotherJobBusy,
                          @Nullable Listener l) throws InterruptedException
@@ -856,61 +846,39 @@ public final class SoundGenRepository
         Log.i(TAG, "creating " + batch.size() + " sound(s) for project " + projectId + " on " + threads
                 + " engine threads (" + (busy ? "another scene job is busy" : "no other scene job")
                 + "), thermal status " + heat.thermalStatus());
-        int generated = 0;
-        // The call's, not a take's: the pauses for heat inside both takes share one ten minutes.
-        long[] pausedMs = {0};
-        for (int take = 1; take <= BED_TAKES && !batch.isEmpty(); take++)
+        float[][][] raws = runEngine(projectId, batch, requests, threads, l);
+        if (raws == null)
         {
-            if (take > 1 && Thread.currentThread().isInterrupted())
+            return 0;   // the engine failed: every sound of the batch counts as failed
+        }
+        int generated = 0;
+        for (int i = 0; i < batch.size(); i++)
+        {
+            // The raw clips are the batch's big memory (a bed is 23 MB of floats, and a scene can
+            // want three): each one is let go as soon as its sound is stored.
+            float[][] raw = raws[i];
+            raws[i] = null;
+            if (settle(projectId, lookup, batch.get(i), raw, genre))
             {
-                // The native engine mostly runs on through an interrupt, so the first batch can come
-                // back whole for a caller that gave up: no second take for that caller.
-                throw new InterruptedException("interrupted before take " + take);
+                generated++;
             }
-            float[][][] raws = runEngine(projectId, batch, requests, threads, pausedMs, l);
-            if (raws == null)
-            {
-                break;   // the engine failed: whatever is not stored yet counts as failed
-            }
-            List<Want> again = new ArrayList<>();
-            List<Sa3Engine.Request> nextSeed = new ArrayList<>();
-            for (int i = 0; i < batch.size(); i++)
-            {
-                // The raw clips are the batch's big memory (a bed is 23 MB of floats, and a scene can
-                // want three): each one is let go as soon as its sound is stored.
-                float[][] raw = raws[i];
-                raws[i] = null;
-                Take result = settle(projectId, lookup, batch.get(i), raw, genre, take);
-                if (result == Take.STORED)
-                {
-                    generated++;
-                }
-                else if (result == Take.UNSTEADY && take < BED_TAKES)
-                {
-                    Sa3Engine.Request first = requests.get(i);
-                    again.add(batch.get(i));
-                    nextSeed.add(new Sa3Engine.Request(first.prompt, first.seconds,
-                            (first.seed + 1) & Long.MAX_VALUE));   // stays non-negative, like every seed
-                }
-            }
-            batch = again;
-            requests = nextSeed;
         }
         return generated;
     }
 
     /**
-     * One engine batch.
+     * The call's one engine batch.
      *
-     * @param pausedMs the call's time paused for heat so far, see {@link #pauseWhileSevere}
      * @return the raw clip of each request, in order (null where the engine gave none), or null when
      *         the engine failed (logged): none of these sounds was made
      */
     @Nullable
     private float[][][] runEngine(int projectId, List<Want> batch, List<Sa3Engine.Request> requests,
-                                  int threads, long[] pausedMs, @Nullable Listener l)
+                                  int threads, @Nullable Listener l)
             throws InterruptedException
     {
+        // The batch's, not a unit's: all its pauses for heat share one ten minutes.
+        long[] pausedMs = {0};
         List<float[][]> clips;
         try
         {
@@ -951,25 +919,14 @@ public final class SoundGenRepository
         return raws;
     }
 
-    /** What one take of a sound came to. */
-    private enum Take
-    {
-        /** Stored: its file and its row exist. */
-        STORED,
-        /** A bed with no steady part to loop: worth one more take with another seed. */
-        UNSTEADY,
-        /** Not a sound, or it could not be stored. */
-        FAILED
-    }
-
     /**
      * Judges and post-processes one raw clip and, when it is a sound, stores it: its file, its row,
      * {@code lookup.found}, and only then the out-of-date rows it replaces. Never throws.
      *
-     * @param take 1 for a sound's first clip, 2 for a bed generated again
+     * @return true when the sound is stored (its file and its row exist); false when the clip is not
+     *         a sound, or could not be stored
      */
-    private Take settle(int projectId, Lookup lookup, Want w, @Nullable float[][] raw, @Nullable String genre,
-                        int take)
+    private boolean settle(int projectId, Lookup lookup, Want w, @Nullable float[][] raw, @Nullable String genre)
     {
         AmbienceAsset stored;
         try
@@ -979,32 +936,28 @@ public final class SoundGenRepository
             if (!isUsable(raw))
             {
                 Log.w(TAG, "unusable output (missing, NaN/Inf or near-silent) for " + w);
-                return Take.FAILED;
+                return false;
             }
             float[][] clip = isBed(w)
-                    ? steadyLoop(w, raw, take)
+                    ? bedLoop(w, raw)
                     : SoundGenAudio.normalizeActiveRms(SoundGenAudio.trimTrailingSilence(raw,
                             SoundGenAudio.SILENCE_DB, SoundGenAudio.ONESHOT_FADE_FRAMES),
                             SoundGenAudio.ONESHOT_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS, ACTIVE_RMS_FRAME);
-            if (clip == null)
-            {
-                return Take.UNSTEADY;   // steadyLoop has logged why
-            }
             if (clip[0].length == 0)
             {
                 Log.w(TAG, "nothing left after post-processing for " + w);
-                return Take.FAILED;
+                return false;
             }
             stored = store(projectId, w, clip, genre);
         }
         catch (Exception e)
         {
             Log.e(TAG, "could not store " + w + " of project " + projectId, e);
-            return Take.FAILED;
+            return false;
         }
         lookup.found.put(w, stored);
         dropReplaced(lookup.stale.get(w), stored);   // only now: the new row exists
-        return Take.STORED;
+        return true;
     }
 
     /**
@@ -1061,39 +1014,40 @@ public final class SoundGenRepository
     }
 
     /**
-     * A raw bed as the loop that is stored: its steady part only, the tail of that folded into its
-     * head, at the packs' loudness.
+     * A raw bed as the loop that is stored, at the packs' loudness: its steady part when that is long
+     * enough to be a loop by itself ({@link SoundGenAudio#STEADY_WARN_FRAMES}, 20 s), else the WHOLE
+     * clip; either way with its tail folded into its head. The log says which.
      *
-     * @param take 1 or 2 (of {@link #BED_TAKES}), for the log
-     * @return the loop, or null when the clip has no steady part long enough to loop
-     *         ({@link SoundGenAudio#STEADY_MIN_FRAMES}), or when that part is near-silent (a clip that
-     *         is nearly all dead air is level too, and normalizing would lift it into a bed)
+     * <p>Every usable raw bed becomes a loop: a bed is never refused, and never generated again, for
+     * what its steady part is. A whole-clip loop carries the model's fades, so it may dip once per
+     * loop (every 63 s); a short cut that repeats every few seconds, or a scene with no bed, is
+     * worse. A steady part that is near-silent counts as none: a clip that is mostly dead air is
+     * level too, and a loop of that part alone would be its hiss, lifted into a bed.</p>
      */
-    @Nullable
-    private static float[][] steadyLoop(Want w, float[][] raw, int take)
+    private static float[][] bedLoop(Want w, float[][] raw)
     {
         int[] region = SoundGenAudio.steadyRegion(raw, SoundGenAudio.STEADY_BLOCK_FRAMES,
                 SoundGenAudio.STEADY_TOLERANCE_DB);
-        int frames = region[1] - region[0];
-        String kept = String.format(Locale.US, "%s take %d of %d: steady part %.1f s (%.1f-%.1f s of %.1f s)", w,
-                take, BED_TAKES, frames / (float) Sa3Engine.SR, region[0] / (float) Sa3Engine.SR,
-                region[1] / (float) Sa3Engine.SR, raw[0].length / (float) Sa3Engine.SR);
-        String next = take < BED_TAKES ? "; generating it once more with the next seed" : "; failed";
-        if (frames < SoundGenAudio.STEADY_MIN_FRAMES)
+        float steadySeconds = (region[1] - region[0]) / (float) Sa3Engine.SR;
+        float steadyFrom = region[0] / (float) Sa3Engine.SR;
+        float steadyTo = region[1] / (float) Sa3Engine.SR;
+        float rawSeconds = raw[0].length / (float) Sa3Engine.SR;
+        float[][] steady = region[1] - region[0] >= SoundGenAudio.STEADY_WARN_FRAMES
+                ? SoundGenAudio.crop(raw, region[0], region[1]) : null;
+        boolean deadAir = steady != null && !isUsable(steady);
+        float[][] clip;
+        if (steady != null && !deadAir)
         {
-            Log.w(TAG, "no steady part long enough to loop: " + kept + next);
-            return null;
+            Log.i(TAG, String.format(Locale.US, "%s: looping its steady part, %.1f s (%.1f-%.1f s of %.1f s)", w,
+                    steadySeconds, steadyFrom, steadyTo, rawSeconds));
+            clip = steady;
         }
-        float[][] clip = SoundGenAudio.crop(raw, region[0], region[1]);
-        if (!isUsable(clip))
+        else
         {
-            Log.w(TAG, "the steady part is near-silent: " + kept + next);
-            return null;
-        }
-        Log.i(TAG, kept);
-        if (frames < SoundGenAudio.STEADY_WARN_FRAMES)
-        {
-            Log.w(TAG, "short loop: " + kept);
+            Log.i(TAG, String.format(Locale.US, "%s: looping the whole clip, %.1f s (its steady part: %.1f s, "
+                    + "%.1f-%.1f s%s)", w, rawSeconds, steadySeconds, steadyFrom, steadyTo,
+                    deadAir ? ", near-silent" : ""));
+            clip = raw;
         }
         clip = SoundGenAudio.makeLoop(clip, SoundGenAudio.LOOP_CROSSFADE_FRAMES);
         return SoundGenAudio.normalizeRms(clip, SoundGenAudio.BED_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS);

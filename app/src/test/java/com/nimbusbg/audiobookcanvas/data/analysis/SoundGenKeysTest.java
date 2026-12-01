@@ -20,13 +20,19 @@ public class SoundGenKeysTest {
     @Test
     public void generatorIdIsPinned() {
         // Changing this literal invalidates every generated asset (isCurrent) — do it on purpose.
-        assertEquals("sa3-sm-sfx-w8a8@30cb264/steps8/p2", SoundGenKeys.GENERATOR_ID);
-        assertTrue(SoundGenKeys.GENERATOR_ID.endsWith("/p2"));
+        assertEquals("sa3-sm-sfx-w8a8@30cb264/steps8/p3", SoundGenKeys.GENERATOR_ID);
+        assertTrue(SoundGenKeys.GENERATOR_ID.endsWith("/p3"));
     }
 
-    /** p2 = 65 s beds cropped to their steady part: every p1 sound is regenerated once. */
+    /**
+     * p3 = a bed loops its steady part only when that is 20 s or longer, else the whole clip, and is
+     * never failed or generated again for lack of one: every p2 and p1 sound is regenerated once.
+     */
     @Test
-    public void soundsOfGeneratorP1AreStale() {
+    public void soundsOfGeneratorsP1AndP2AreStale() {
+        assertFalse(SoundGenKeys.isCurrent(
+                assetWithProvenance("sa3-sm-sfx-w8a8@30cb264/steps8/p2|genre=science fiction")));
+        assertFalse(SoundGenKeys.isCurrent(assetWithProvenance("sa3-sm-sfx-w8a8@30cb264/steps8/p2|genre=")));
         assertFalse(SoundGenKeys.isCurrent(
                 assetWithProvenance("sa3-sm-sfx-w8a8@30cb264/steps8/p1|genre=science fiction")));
         assertFalse(SoundGenKeys.isCurrent(assetWithProvenance("sa3-sm-sfx-w8a8@30cb264/steps8/p1|genre=")));
@@ -79,7 +85,7 @@ public class SoundGenKeysTest {
 
     @Test
     public void isCurrentRejectsAnIdThatOnlySharesThePrefix() {
-        // "…/p2" is a prefix of "…/p20": the "|" terminator must be part of the match.
+        // "…/p3" is a prefix of "…/p30": the "|" terminator must be part of the match.
         assertFalse(SoundGenKeys.isCurrent(
                 assetWithProvenance(SoundGenKeys.GENERATOR_ID + "0|genre=fantasy")));
         assertFalse(SoundGenKeys.isCurrent(assetWithProvenance(SoundGenKeys.GENERATOR_ID)));
