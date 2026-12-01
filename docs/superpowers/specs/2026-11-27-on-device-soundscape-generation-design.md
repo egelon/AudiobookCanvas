@@ -426,7 +426,14 @@ The Task 13 phone run measured three things that changed the design. The owner d
    phone is hot, by the existing cool-down setting, with a safety floor, and fewer threads beside
    another job". The rulings made while it was built settled the rest. They are numbered R39 to R43
    in the build's working ledger, which is not kept in the repository, so each is stated in full
-   here; this item is the rule as built:
+   here. The owner changed two points on 2026-12-01, after the phone run: what the heat rule
+   promises, and which job counts as busy for the thread count (both marked below). This item is
+   the rule as built:
+   - **The contract is "pause at status 3", not "never above 3" (owner, 2026-12-01).** The generator
+     stops starting and stops going on while the phone is severely hot. It does not promise that
+     the status never passes 3: on the phone run it reached 4 twice, for about 10 s and 27 s, both
+     times while the batch was already paused at 3 (the other scene job's voices and the cloud
+     analysis kept heating it). Short spikes to status 4 during automatic generation are accepted.
    - **The safety floor is everybody's.** No batch starts, and none goes on, at thermal status ≥ 3
      (severe). No setting turns it off. Every wait looks again every 2 s.
    - **The cool-down setting applies only with on-device analysis (R42).** The owner's existing
@@ -448,10 +455,11 @@ The Task 13 phone run measured three things that changed the design. The owner d
      after it share ONE ten minutes. After that the lease is kept and the batch starts, hot or not
      (logged as a warning). Without the bound a phone that stays hot would hand the lease back and
      forth for ever and the scene job would never end.
-   - **Inside a batch (R40).** "Never above severe during generation" needs pacing in the middle of
-     a batch too: before every unit of work, i.e. each prompt, every DiT step and each decode (so
-     at every step and every stage boundary), the engine is held in its progress callback, with the
-     lease, while the status is ≥ 3.
+   - **Inside a batch (R40).** A batch that only looked before it started would run on for minutes
+     on a phone that got hot meanwhile, so the floor is applied in the middle of a batch too:
+     before every unit of work, i.e. each prompt, every DiT step and each decode (so at every step
+     and every stage boundary), the engine is held in its progress callback, with the lease, while
+     the status is ≥ 3. The unit in hand is not interrupted.
    - **One 10-minute pause budget per batch (R43).** All the pauses of one call, over every unit
      and both takes of a bed, share ONE ten minutes of their own, counted apart from the cooling
      before the batch. Once it is spent the batch goes on without pausing, hot or not (logged as a
@@ -463,10 +471,17 @@ The Task 13 phone run measured three things that changed the design. The owner d
    - **Shown like the other waits** (Waiting pill, card, notification), with its own reason:
      "Cooling down". It is shown before a batch and when a running batch pauses; the scene's bar
      then stays where the batch had brought it.
-   - **2 threads instead of 4 only beside a job that is voicing or mixing (R41).** "Another scene
-     job is busy" means another RUNNING scene job that is making voices or mixing and is not itself
-     waiting: that is the work that heats the phone beside the generator. A job that is only queued,
-     or that sits in its own sound step waiting for the generator, does not count. The generator
-     asks once, as its batch starts. Otherwise it uses 4.
+   - **2 threads instead of 4 beside any scene job that still has work to do (owner, 2026-12-01;
+     replaces R41).** The owner's rule: "A scene is busy if there's still work to be done on it,
+     and the work is queued." So another scene job counts as busy from the moment it is queued
+     until it ends, done or failed: one that no job thread has picked up yet, one in its sound step
+     (waiting for the generator or not), one making voices, one mixing. The batch's own job never
+     counts. The generator asks once, as its batch starts, and keeps that count for the whole
+     batch. With no other job queued or running it uses 4. As first built (R41) only a running job
+     that was making voices or mixing, and not waiting, counted. On the phone every batch that
+     started right after another scene's batch (3 of 3) took 4 threads, because that scene's status
+     still read as its sound step, and the scene then made its voices beside it. The cost,
+     accepted: while several scenes are queued, as in automatic generation, the batches run on 2
+     threads; only a batch that starts with no other job queued or running gets 4.
 3. **Genre rule unchanged.** The genre can still change after chunk 3: a test book went from Science
    Fiction to Fantasy at chunk 5. Sounds made earlier keep their flavour. Accepted.

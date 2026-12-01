@@ -355,5 +355,5 @@ the next one. Spec:
   would show there first.
   *Why not now:* no such phone was at hand during the build. Before the feature is advertised
   for that class, run a whole book on one: watch the generator's peak beside a voice engine, the
-  low-memory killer, the thermal status over a long run, and whether 2 threads beside a voicing
-  job is still the right number.
+  low-memory killer, the thermal status over a long run, and whether 2 threads beside another
+  queued or running scene job is still the right number.
