@@ -442,3 +442,38 @@ bytes or the debug engine, so they were not done with the fix.
   but a chunk size set near the window fails every chunk at its first request.
   *Way out:* cap the chunk size offered while the on-device model is selected, or check it when
   processing starts.
+
+---
+
+## Telling projects apart, and deleting the right one: deferred follow-ups
+
+**Status:** deferred (2026-12-01). Current approach: the delete dialogs name the projects they
+delete (card name, project name when it differs, book file, scene count; `util/DeleteDialogMessage`),
+and picking a book file names the PROJECT after it (`util/ProjectNameAutoFill`).
+
+- **A fresh import still reads "New Audiobook" on the shelf.** The card, the project screen's
+  header and the player show the BOOK TITLE first (`BookCloth.displayTitle`) and the project
+  name only without one. The picked file fills in the project name, not the title, so three
+  untouched imports are still three "New Audiobook" cards; only the dialog and the project
+  screen's name field tell them apart.
+  *Way out:* fill the title from the file by the same rule, or show the book file's name on the
+  card.
+  *Why not now:* the title is not display-only. It is the book context of the translation
+  prompt (`SceneAudioOrchestrator.buildBookContext`) and the player's media title, so a file
+  name there is the owner's call.
+- **Delete removes what is selected when it is confirmed, not what the dialog named.** The
+  dialog opens only when the two are equal (`DeleteConfirmation.names`) and is modal, so they
+  cannot drift today.
+  *Way out:* carry the ids in the dialog's result and delete exactly those.
+  *Why not now:* it changes the delete path, which this pass left alone.
+- **The project screen's dialog shows the STORED names.** That screen saves its fields only on
+  pause or Save, so after an unsaved rename the dialog still shows the old name (the right
+  project is deleted).
+  *Way out:* save before asking for the confirmation.
+  *Why not now:* the save and the read would race on the 8-thread database pool.
+- **A project name becomes a folder name on the first save.** `updateProjectWithMetadata`
+  stores `<project name>.mp3` as `output_audiobook_path`, and a name taken from a file of a
+  cloud provider may hold characters a folder name may not (`:`, `?`). A typed name had the same
+  risk; the default "New Project" did not. See also "Audio files on disk" above.
+  *Way out:* derive the folder from the project id, or clean the name.
+  *Why not now:* it moves existing audio; it belongs to the folder-layout work.

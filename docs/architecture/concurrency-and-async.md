@@ -21,7 +21,7 @@ The app has **no RxJava and no Kotlin coroutines**. All asynchrony is built from
 | `RetryBackoff` | Pure exponential-backoff math | `util/RetryBackoff.java` |
 | `OkHttpSingleton` | Shared client + `Dispatcher` | `data/singletons/OkHttpSingleton.java` |
 | `TtsSingleton` | Shared `TextToSpeech` engine | `data/singletons/TtsSingleton.java` |
-| Listener interfaces | Result callbacks (18 total) | `data/listeners/*.java` |
+| Listener interfaces | Result callbacks (19 total) | `data/listeners/*.java` |
 
 ## How it works / data flow
 
@@ -56,6 +56,7 @@ A ViewModel method takes a listener, calls a repository, and the repository subm
 | `InsertedItemListener` | `onInsert(int itemId)` | single‑row DB insert |
 | `InsertedMultipleItemsListener` | `onInsert(List<Long> itemIds)` | bulk insert (character lines, scenes) |
 | `DeletedItemListener` | `onDelete()` | DB delete |
+| `ProjectDeleteSummariesListener` | `onSummariesLoaded(List<ProjectDeleteSummary>)` | what the delete dialog says about the projects it is about to delete |
 | `ApiResponseListener` | `OnResponse(Call, Response)`, `OnError(Call, IOException)` | OkHttp callbacks |
 | `FileOperationListener` | `OnFileLoaded`, `OnFileChunked`, `OnChunkingStopped` | chunking |
 | `FileSampleListener` | `OnSampleLoaded(String)` | language sample read |
