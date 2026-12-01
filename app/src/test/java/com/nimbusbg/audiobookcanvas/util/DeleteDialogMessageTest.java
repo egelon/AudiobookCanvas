@@ -46,8 +46,46 @@ public class DeleteDialogMessageTest
     @Test
     public void oneProject_isNamedWithItsBookFileAndSceneCount_aboveTheWarning()
     {
-        assertEquals("“New Project” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
-                one(summary(1, "New Project", "dune.epub", 42)));
+        assertEquals("“Dune” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(summary(1, "Dune", "dune.epub", 42)));
+    }
+
+    // ---- the two names of a project ------------------------------------------------------------
+    // The shelf card shows the book title (the project name only without one), so the line
+    // leads with it; the project name follows when it says something else.
+
+    /** Two imports with untouched fields: only the project name could tell them apart. */
+    @Test
+    public void aTitleAndADifferentProjectName_areBothShown_theTitleFirst()
+    {
+        assertEquals("“New Audiobook” (project “dune”) — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(new ProjectDeleteSummary(1, "New Audiobook", "dune", "dune.epub", 42)));
+    }
+
+    @Test
+    public void aTitleAndTheSameProjectName_areShownOnce()
+    {
+        assertEquals("“Dune” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(new ProjectDeleteSummary(1, "Dune", "Dune", "dune.epub", 42)));
+        assertEquals("“Dune” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(new ProjectDeleteSummary(1, " Dune ", "Dune", "dune.epub", 42)));
+    }
+
+    /** Without a title the card shows the project name, and so does the dialog. */
+    @Test
+    public void aProjectWithoutATitle_isNamedByItsProjectName()
+    {
+        assertEquals("“My winter read” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(new ProjectDeleteSummary(1, "  ", "My winter read", "dune.epub", 42)));
+        assertEquals("“My winter read” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(new ProjectDeleteSummary(1, null, "My winter read", "dune.epub", 42)));
+    }
+
+    @Test
+    public void aTitleWithoutAProjectName_isNamedByItsTitle()
+    {
+        assertEquals("“Dune” — dune.epub, 42 scenes\n\n" + ONE_WARNING,
+                one(new ProjectDeleteSummary(1, "Dune", "  ", "dune.epub", 42)));
     }
 
     @Test
@@ -67,10 +105,10 @@ public class DeleteDialogMessageTest
     }
 
     @Test
-    public void aProjectWithoutAName_isStillALineOfItsOwn()
+    public void aProjectWithoutAnyName_isStillALineOfItsOwn()
     {
         assertEquals("“Unnamed project” — dune.epub, 3 scenes\n\n" + ONE_WARNING,
-                one(summary(1, "  ", "dune.epub", 3)));
+                one(new ProjectDeleteSummary(1, "  ", "", "dune.epub", 3)));
     }
 
     // ---- several projects ----------------------------------------------------------------------
@@ -79,12 +117,12 @@ public class DeleteDialogMessageTest
     public void severalProjects_getOneLineEach_inTheOrderGiven()
     {
         String message = DeleteDialogMessage.build(res, Arrays.asList(
-                summary(9, "New Project", "dune.epub", 42),
-                summary(8, "New Project", "emma.txt", 0),
+                new ProjectDeleteSummary(9, "New Audiobook", "dune", "dune.epub", 42),
+                new ProjectDeleteSummary(8, "New Audiobook", "New Project", "emma.txt", 0),
                 summary(7, "Moby", "", 1)), R.string.delete_projects_dialog_message);
 
-        assertEquals("• “New Project” — dune.epub, 42 scenes\n"
-                + "• “New Project” — emma.txt, 0 scenes\n"
+        assertEquals("• “New Audiobook” (project “dune”) — dune.epub, 42 scenes\n"
+                + "• “New Audiobook” (project “New Project”) — emma.txt, 0 scenes\n"
                 + "• “Moby” — 1 scene\n\n"
                 + MANY_WARNING, message);
     }
@@ -142,8 +180,9 @@ public class DeleteDialogMessageTest
         return sb.toString();
     }
 
+    /** A project whose title and project name are the same {@code name}. */
     private static ProjectDeleteSummary summary(int id, String name, String file, int scenes)
     {
-        return new ProjectDeleteSummary(id, name, file, scenes);
+        return new ProjectDeleteSummary(id, name, name, file, scenes);
     }
 }

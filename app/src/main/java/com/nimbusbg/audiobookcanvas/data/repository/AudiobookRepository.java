@@ -230,8 +230,8 @@ public class AudiobookRepository
     
     /**
      * What the delete dialog says about the projects it is about to delete, so the user can tell
-     * them apart: each project's name, its book file's name and its scene count, in the order of
-     * {@code ids}. Read on the database executor (the file name is a provider query), reported on
+     * them apart: each project's book title and project name, its book file's name and its scene
+     * count, in the order of {@code ids}. Read on the database executor (the file name is a provider query), reported on
      * that thread.
      *
      * <p>A project whose row is gone is left out. The read never fails the dialog: what could not
@@ -246,11 +246,13 @@ public class AudiobookRepository
             {
                 try
                 {
-                    AudiobookProject project = textBlockWithDataDao.getProjectByIdSync(id);
-                    if (project != null)
+                    ProjectWithMetadata row = projectWithMetadataDao.getProjectWithMetadataByIdSync(id);
+                    if (row != null && row.project != null)
                     {
-                        summaries.add(new ProjectDeleteSummary(id, project.getProjectName(),
-                                sourceFileName(project.getInputFilePath()),
+                        summaries.add(new ProjectDeleteSummary(id,
+                                row.audiobookData != null ? row.audiobookData.getBookTitle() : "",
+                                row.project.getProjectName(),
+                                sourceFileName(row.project.getInputFilePath()),
                                 sceneDao.countScenesByProjectIdSync(id)));
                     }
                 }

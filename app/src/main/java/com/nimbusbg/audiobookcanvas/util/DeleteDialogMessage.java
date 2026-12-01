@@ -11,6 +11,11 @@ import java.util.List;
  * is removed. Several shelf cards can carry the same name, so each project is named by its name,
  * its book file and its scene count.
  *
+ * <p>The name leads with what the project's shelf card shows ({@link BookCloth#displayTitle}:
+ * the book title, the project name without one), so the line can be matched to the card. The
+ * project name follows when it says something else: on untouched cards the titles are all the
+ * default, and the project name is the one that differs.</p>
+ *
  * <p>One project is one plain line; several are a list, one line each, of at most
  * {@link #MAX_LISTED} lines closed by "and N more projects". Every word is a string resource
  * (Robolectric-tested against the real ones); with nothing to name, the warning stands alone.</p>
@@ -59,16 +64,26 @@ public final class DeleteDialogMessage
     /** “name” — book file, n scenes (the book file left out when it is not known). */
     private static String line(Resources res, ProjectDeleteSummary summary)
     {
-        String name = summary.projectName.trim();
-        if (name.isEmpty())
-        {
-            name = res.getString(R.string.delete_dialog_unnamed_project);
-        }
+        String name = name(res, summary);
         String scenes = res.getQuantityString(R.plurals.delete_dialog_scene_count,
                 summary.sceneCount, summary.sceneCount);
         String file = summary.sourceFileName.trim();
         return file.isEmpty()
                 ? res.getString(R.string.delete_dialog_project_line_no_file, name, scenes)
                 : res.getString(R.string.delete_dialog_project_line, name, file, scenes);
+    }
+
+    /** “card name”, or “card name” (project “project name”) when the two differ. */
+    private static String name(Resources res, ProjectDeleteSummary summary)
+    {
+        String projectName = summary.projectName.trim();
+        String cardName = BookCloth.displayTitle(summary.bookTitle, projectName);
+        if (cardName.isEmpty())
+        {
+            cardName = res.getString(R.string.delete_dialog_unnamed_project);
+        }
+        return projectName.isEmpty() || projectName.equals(cardName)
+                ? res.getString(R.string.delete_dialog_name, cardName)
+                : res.getString(R.string.delete_dialog_name_and_project_name, cardName, projectName);
     }
 }

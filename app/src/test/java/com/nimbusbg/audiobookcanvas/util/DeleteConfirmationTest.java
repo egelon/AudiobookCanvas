@@ -55,7 +55,7 @@ public class DeleteConfirmationTest
     public void itIsAboutWhatWasAsked_notWhatCouldBeRead()
     {
         DeleteConfirmation confirmation = new DeleteConfirmation(Arrays.asList(9, 7),
-                Collections.singletonList(new ProjectDeleteSummary(9, "Dune", "dune.epub", 3)));
+                Collections.singletonList(new ProjectDeleteSummary(9, "Dune", "Dune", "dune.epub", 3)));
 
         assertTrue(confirmation.names(Arrays.asList(7, 9)));
         assertFalse(confirmation.names(Collections.singletonList(9)));

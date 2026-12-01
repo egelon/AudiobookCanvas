@@ -264,10 +264,14 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="delete_project_dialog_title">Delete project?</string>
     <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
     <!-- The delete dialogs name what they delete, above the warning (util/DeleteDialogMessage). -->
-    <!-- One project: its name, its book file, its scene count -->
-    <string name="delete_dialog_project_line">“%1$s” — %2$s, %3$s</string>
+    <!-- The name of a project as its shelf card shows it -->
+    <string name="delete_dialog_name">“%1$s”</string>
+    <!-- The same when its project name says something else: the card's name, the project name -->
+    <string name="delete_dialog_name_and_project_name">“%1$s” (project “%2$s”)</string>
+    <!-- One project: its name (one of the two above), its book file, its scene count -->
+    <string name="delete_dialog_project_line">%1$s — %2$s, %3$s</string>
     <!-- One project whose book file is not known: its name, its scene count -->
-    <string name="delete_dialog_project_line_no_file">“%1$s” — %2$s</string>
+    <string name="delete_dialog_project_line_no_file">%1$s — %2$s</string>
     <!-- Stands in for the name of a project that has none -->
     <string name="delete_dialog_unnamed_project">Unnamed project</string>
     <plurals name="delete_dialog_scene_count">

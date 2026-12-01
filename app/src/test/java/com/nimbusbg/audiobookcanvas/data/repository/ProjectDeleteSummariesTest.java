@@ -80,7 +80,7 @@ public class ProjectDeleteSummariesTest
     }
 
     @Test
-    public void aProjectIsSummedUpByItsName_itsBookFileName_andItsSceneCount()
+    public void aProjectIsSummedUpByItsNames_itsBookFileName_andItsSceneCount()
     {
         project(7, "New Project", KNOWN_BOOK);
         scenes(7, 3);
@@ -90,9 +90,25 @@ public class ProjectDeleteSummariesTest
         ProjectDeleteSummary summary = load(7).get(0);
 
         assertEquals(7, summary.projectId);
+        assertEquals("the title its shelf card shows", "Book of 7", summary.bookTitle);
         assertEquals("New Project", summary.projectName);
         assertEquals("dune.epub", summary.sourceFileName);
         assertEquals("only its own scenes", 3, summary.sceneCount);
+    }
+
+    /** A project row without its book data (never written by the app, but nothing forbids it). */
+    @Test
+    public void aProjectWithoutBookData_hasNoTitle()
+    {
+        AudiobookProject project = new AudiobookProject(
+                "1", false, 0, "Bare", KNOWN_BOOK, "out.xml", "New Audiobook", new Date(), new Date());
+        project.setId(7);
+        db.projectWithMetadataDao().insertProject(project);
+
+        ProjectDeleteSummary summary = load(7).get(0);
+
+        assertEquals("", summary.bookTitle);
+        assertEquals("Bare", summary.projectName);
     }
 
     @Test
@@ -195,7 +211,7 @@ public class ProjectDeleteSummariesTest
                 "1", false, 0, name, inputFileUri, "out.xml", "New Audiobook", new Date(), new Date());
         project.setId(id);
         db.projectWithMetadataDao().insertProject(project);
-        db.projectWithMetadataDao().insertAudiobookData(new AudiobookData(id, "Book", "Author", "en_US", ""));
+        db.projectWithMetadataDao().insertAudiobookData(new AudiobookData(id, "Book of " + id, "Author", "en_US", ""));
     }
 
     private void scenes(int projectId, int count)
