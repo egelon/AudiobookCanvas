@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
+import android.content.Context;
 import android.os.Environment;
 import android.util.Log;
 
@@ -9,7 +10,10 @@ import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
 import java.io.File;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Removes the audio a deleted project leaves on the device (Robolectric-tested through
@@ -63,6 +67,52 @@ final class ProjectAudioCleanup
 
     private ProjectAudioCleanup()
     {
+    }
+
+    /**
+     * Remove everything the DELETED projects {@code ids} left on the device: each one's baked
+     * pages ({@link #removePages}), its generated sounds
+     * ({@link SoundGenRepository#deleteProjectFiles}) and, once per folder, the line clips no
+     * remaining project needs ({@link #sweepClips}). The copy of the imported book stays.
+     *
+     * <p>Call it AFTER the rows are gone. It has two callers, and may run twice for one project,
+     * also at the same time (every step only removes, so a second run finds nothing): the
+     * delete itself ({@code AudiobookRepository}), and a scene job that finds its project
+     * deleted when it ends ({@code SceneAudioOrchestrator}), for what that job wrote after the
+     * delete had cleaned up.</p>
+     *
+     * @param folderNames each project's {@code output_audiobook_path}, read while its row was
+     *                    still there. A project without an entry has no known folder: only its
+     *                    generated sounds are removed, nothing is guessed for the rest
+     */
+    static void removeAudioOfDeletedProjects(Context context, AudiobookProjectDatabase database,
+                                             PublicMusic music, List<Integer> ids,
+                                             Map<Integer, String> folderNames)
+    {
+        try
+        {
+            File appExternalDir = context.getExternalFilesDir(null);
+            // Swept once per folder, after every project of this delete is gone from the database.
+            Set<String> clipFolders = new LinkedHashSet<>();
+            for (Integer id : ids)
+            {
+                String folderName = folderNames.get(id);
+                if (folderName != null && appExternalDir != null)
+                {
+                    removePages(appExternalDir, music, id, folderName);
+                    clipFolders.add(folderName);
+                }
+                SoundGenRepository.deleteProjectFiles(context, id);
+            }
+            for (String folderName : clipFolders)
+            {
+                sweepClips(database, new File(appExternalDir, folderName));
+            }
+        }
+        catch (RuntimeException e)
+        {
+            Log.w(TAG, "audio of deleted project(s) " + ids + " not fully removed: " + e);
+        }
     }
 
     /**

@@ -391,9 +391,16 @@ items below are what the folder layout itself still costs.
   *Way out:* a per-install generation (or a project UUID) in the folder or the file name; or
   wipe the app's audio folders in the destructive-migration callback. It ends with the first
   release, when migrations become additive again.
-- **A scene job that is already voicing when its project is deleted** still publishes its
-  page and Music copy afterwards (a queued job, or one before its second line read, stops by
-  itself: the rows are gone). The page then stays until the folder is cleaned by hand.
-  *Way out:* check that the project still exists right before the publish, or cancel the
-  project's jobs from the delete.
+- **A deleted project's running scene job is stopped at its next step, not cancelled.** It
+  leaves nothing behind (it asks for its project before the sound step, the bake and the
+  publish, and cleans up as its last step; data-layer contract). But the lines it had already
+  handed to a voice engine are voiced to the end of the scene, with OpenAI voices at the
+  user's cost (a scene's lines are all dispatched up front, paced only by the 4-request
+  budget), and a sound batch already inside the engine runs to its end, on a phone that may
+  be hot, for sounds that are thrown away.
+  *Way out:* ask for the project in the line dispatch loop and stop dispatching (then wait
+  for the lines in flight, so the cleanup still sees their clips), and in the generator's
+  per-unit callback next to the heat check (it can already stop a batch there).
+  *Why not now:* both sit in code no JVM test reaches (the engines), and what they save is
+  bounded by the two scenes that can run at once.
 

@@ -130,6 +130,23 @@ On success the baked page is copied over the scene's canonical page file (the Pl
 
 **Deleting a project** (`AudiobookRepository.deleteProjectsAndTheirAudio` → `ProjectAudioCleanup`, after the rows are gone) removes what the rows do not own: the project's pages and left-over bake output in its app folder, its copies in `Music/AudiobookCanvas/<audiobookName>/` (through `MediaStore`, numbered siblings included; a copy the app may no longer delete is skipped), the line clips no remaining project needs (the all-projects sweep, every voice engine kept live for the remaining projects) and its generated sounds. Files are matched by the project id in the whole name (`AudioFileNames` recognizers), in the project's own folder only. The copy of the imported book (`filesDir/book_<projectId>.txt`) is deliberately left on the device.
 
+**A scene job whose project is deleted while it runs** is not cancelled by the delete; it finds out by itself and leaves nothing (`SceneJobOfDeletedProjectTest` runs the real chain against the real delete, in each order). "Deleted" is the project's row being gone. The job asks before each step that would write for the project (before the sound step, with the bake lock in hand, before the publish) and stops with an error instead of a page; a queued job stops at its first read. And as its LAST step, whatever way it ended, it asks once more and runs the delete's own cleanup (`ProjectAudioCleanup.removeAudioOfDeletedProjects`) for a deleted project. The two orders are both clean because the delete removes the rows before it looks for files and the job's last check comes after its last write: either the rows were still there, so the job's files were all on disk before the delete looked, or they were gone, and the job removes what it wrote (a page and a Music copy that landed after the delete's cleanup included).
+
+```mermaid
+sequenceDiagram
+    participant D as Delete (DB write executor)
+    participant J as Scene job (job thread)
+    Note over J: voicing / baking
+    D->>D: 1. delete the rows
+    D->>D: 2. remove pages, Music copies,<br/>unshared clips, generated sounds
+    J->>J: bake ends, row gone, so no publish
+    Note over J: or, when the row went after that check
+    J->>J: publish page and Music copy
+    J->>J: LAST step, row gone,<br/>so the same cleanup again
+```
+
+The sound generator does the same on its side: a call that waited (another scene's batch, the lease, a hot phone) asks with the lease in hand and starts no batch for a deleted project, and a store that fails because the project went during the batch removes the folder it had made again. Lines already handed to a voice engine are still voiced to the end of the scene (see `future-edits.md`).
+
 **Playback** queues the scene pages in book order: `PlayerViewModel` observes the project's scenes and `PlaybackQueue.buildPlayableScenes` resolves them to existing page files ordered by `start_offset` **in the active language** (translation on = only that language's suffixed pages qualify — a scene whose translated page isn't baked yet is simply not playable, never a cross-language fallback; resume points key on scene ids).
 
 The scene‑aware soundscape replaces the old hardcoded single bundled track (`R.raw.enchanted_duel` at 20%); the three `res/raw/*.wav` cues plus the `MusicTrack` entity remain from that era (schema only — no code path).

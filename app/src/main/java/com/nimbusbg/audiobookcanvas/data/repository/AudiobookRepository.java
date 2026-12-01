@@ -50,12 +50,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 public class AudiobookRepository
 {
@@ -190,7 +188,8 @@ public class AudiobookRepository
     }
 
     /**
-     * Delete the projects and the audio they leave behind ("permanently removes its audio"):
+     * Delete the projects and the audio they leave behind ("permanently removes its audio";
+     * {@link ProjectAudioCleanup#removeAudioOfDeletedProjects}):
      * <ul>
      *   <li>each project's baked pages, in its app folder and the copies in the public
      *       {@code Music/AudiobookCanvas/<folder>/} ({@link ProjectAudioCleanup#removePages});</li>
@@ -220,39 +219,10 @@ public class AudiobookRepository
                 }
             }
             projectWithMetadataDao.deleteProjectsWithMetadataByIds(ids);
-            try
-            {
-                removeAudioOfDeletedProjects(ids, folderNames);
-            }
-            catch (RuntimeException e)
-            {
-                android.util.Log.w("AudiobookRepository", "audio of deleted project(s) " + ids
-                        + " not fully removed: " + e);
-            }
+            ProjectAudioCleanup.removeAudioOfDeletedProjects(
+                    application, database, publicMusic, ids, folderNames);
             onDeleteListener.onDelete();
         });
-    }
-
-    private void removeAudioOfDeletedProjects(List<Integer> ids, Map<Integer, String> folderNames)
-    {
-        File appExternalDir = application.getExternalFilesDir(null);
-        // Swept once per folder, after every project of this delete is gone from the database.
-        Set<String> clipFolders = new LinkedHashSet<>();
-        for (Integer id : ids)
-        {
-            String folderName = folderNames.get(id);
-            // No row, no folder name: nothing is guessed for a project that was already gone.
-            if (folderName != null && appExternalDir != null)
-            {
-                ProjectAudioCleanup.removePages(appExternalDir, publicMusic, id, folderName);
-                clipFolders.add(folderName);
-            }
-            SoundGenRepository.deleteProjectFiles(application, id);
-        }
-        for (String folderName : clipFolders)
-        {
-            ProjectAudioCleanup.sweepClips(database, new File(appExternalDir, folderName));
-        }
     }
     
     public LiveData<ProjectWithMetadata> getProjectWithMetadataById(int id)

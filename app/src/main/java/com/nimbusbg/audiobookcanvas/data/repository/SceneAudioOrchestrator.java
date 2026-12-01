@@ -109,6 +109,12 @@ import okhttp3.Response;
  * the page boundaries (the cross-scene crossfade deferral is recorded in
  * {@code future-edits.md}).</p>
  *
+ * <p><b>A deleted project:</b> the delete does not cancel its jobs. A job asks for its
+ * project's row before each step that would write for it, and once more as its last step,
+ * where it removes whatever it wrote for a project that is gone
+ * ({@link #removeLeftoversOfDeletedProject}): a deleted project's jobs publish nothing and
+ * leave nothing ({@code SceneJobOfDeletedProjectTest}).</p>
+ *
  * <p><b>Translation (Phase 6, amendment D) lives here and nowhere else:</b> each job
  * captures the ACTIVE language ONCE ({@link #activeLang()} — null when translation is
  * off). When active and the scene isn't fully translated yet, the job's first step is
@@ -158,7 +164,9 @@ public class SceneAudioOrchestrator
     private final Application application;
     private final AudiobookProjectDatabase database;
     private final MediaStorageRepository mediaStorageRepository;
-    private final PageBakeRepository pageBakeRepository;
+    private final PageBaker pageBakeRepository;
+    private final MusicExport musicExport;
+    private final ProjectAudioCleanup.PublicMusic publicMusic;
     private final AmbienceLibraryRepository ambienceLibraryRepository;
     private final AmbienceRenderRepository ambienceRenderRepository;
     private final SoundscapeResolutionRepository soundscapeResolutionRepository;
@@ -264,12 +272,44 @@ public class SceneAudioOrchestrator
         void onError(String message);
     }
 
-    private SceneAudioOrchestrator(Application application)
+    /**
+     * The page bake as a job uses it (production: {@link PageBakeRepository}). A seam: the bake
+     * is {@code MediaCodec}, which does not run in a JVM test of the job chain.
+     */
+    interface PageBaker
+    {
+        /** {@link PageBakeRepository#getDurationUs}. */
+        long getDurationUs(File file);
+
+        /** {@link PageBakeRepository#bakePage}: synchronous, exactly one of {@code onEnd}/{@code onError}. */
+        void bakePage(List<File> lineClips, @Nullable File ambienceWav, File outputFile,
+                      MixingProcessListener listener);
+    }
+
+    /**
+     * The export of a baked page to the public Music folder (production:
+     * {@link MediaStorageRepository#moveFileToMusicDirectory}, which removes the file it was
+     * given once the copy is written).
+     */
+    interface MusicExport
+    {
+        void moveFileToMusicDirectory(File bakedFile, String musicRelPath) throws IOException;
+    }
+
+    /**
+     * Over a given database, bake and public Music collection (the job-chain tests:
+     * in-memory and fakes; production goes through {@link #getInstance}).
+     */
+    SceneAudioOrchestrator(Application application, AudiobookProjectDatabase database,
+                           PageBaker pageBaker, MusicExport musicExport,
+                           ProjectAudioCleanup.PublicMusic publicMusic)
     {
         this.application = application;
-        this.database = AudiobookProjectDatabase.getInstance(application);
+        this.database = database;
         this.mediaStorageRepository = new MediaStorageRepository(application);
-        this.pageBakeRepository = new PageBakeRepository(application);
+        this.pageBakeRepository = pageBaker;
+        this.musicExport = musicExport;
+        this.publicMusic = publicMusic;
         this.ambienceLibraryRepository = new AmbienceLibraryRepository(application);
         this.ambienceRenderRepository = new AmbienceRenderRepository(application);
         this.soundscapeResolutionRepository = new SoundscapeResolutionRepository(application);
@@ -278,7 +318,7 @@ public class SceneAudioOrchestrator
         this.ttsRepository = new TtsRepository(application);
         this.localTtsRepository = new LocalTtsRepository(application);
         this.kittenTtsRepository = new KittenTtsRepository(application);
-        this.translationRepository = new TranslationRepository(application);
+        this.translationRepository = new TranslationRepository(database);
         this.soundGenModelRepository = new SoundGenModelRepository(application);
         this.sceneSoundSource = new SceneSoundSource(application, database,
                 () -> SoundGenRepository.get(application), this::anotherJobRunning);
@@ -292,7 +332,11 @@ public class SceneAudioOrchestrator
             {
                 if (instance == null)
                 {
-                    instance = new SceneAudioOrchestrator(application);
+                    MediaStorageRepository media = new MediaStorageRepository(application);
+                    instance = new SceneAudioOrchestrator(application,
+                            AudiobookProjectDatabase.getInstance(application),
+                            new PageBakeRepository(application),
+                            media::moveFileToMusicDirectory, media);
                 }
             }
         }
@@ -604,9 +648,91 @@ public class SceneAudioOrchestrator
         if (scene == null || metadata == null || metadata.project == null
                 || metadata.audiobookData == null)
         {
+            // Also a job that was queued when its project was deleted: it has written nothing.
             fireError(listener, "Scene or project not found");
             return;
         }
+        try
+        {
+            runSceneJob(projectId, scene, metadata, force, listener);
+        }
+        finally
+        {
+            // However the job ended (a page, an error, an exception): if its project was
+            // deleted meanwhile, nothing of it may stay. See the method for why this is the
+            // LAST thing a job does.
+            removeLeftoversOfDeletedProject(projectId, metadata.project.getOutput_audiobook_path());
+        }
+    }
+
+    /**
+     * True when the project's row is gone: the user deleted the project. The row is the one
+     * source of truth (no list of deleted ids to keep in step with it), and the delete removes
+     * it BEFORE it removes the project's files.
+     */
+    private boolean projectDeleted(int projectId)
+    {
+        return database.textBlockWithDataDao().getProjectByIdSync(projectId) == null;
+    }
+
+    /**
+     * The job's stop for a deleted project, asked before each step that would write for it:
+     * true (and the listener told) when the project is gone. The files the job has written so
+     * far are removed when it ends ({@link #removeLeftoversOfDeletedProject}).
+     */
+    private boolean stoppedForDeletedProject(int projectId, int sceneId,
+                                             @Nullable SceneAudioListener listener)
+    {
+        if (!projectDeleted(projectId))
+        {
+            return false;
+        }
+        Log.i(TAG, "scene " + sceneId + ": project " + projectId
+                + " was deleted - the job stops and publishes nothing");
+        fireError(listener, "The project was deleted");
+        return true;
+    }
+
+    /**
+     * The end of every job that got as far as knowing its project's folder: when the project is
+     * deleted by now, remove what the job wrote for it — its page and bake output, the copy in
+     * the public Music folder, the line clips no remaining project needs and the project's
+     * generated sounds ({@link ProjectAudioCleanup#removeAudioOfDeletedProjects}, the delete's
+     * own cleanup; it only removes, so running it twice is harmless).
+     *
+     * <p><b>Why this leaves nothing in either order.</b> The delete removes the rows first and
+     * the files after ({@code AudiobookRepository.deleteProjectsAndTheirAudio}), and this check
+     * comes after the job's LAST write. So either the rows were still there at this check, and
+     * then every file of this job was on disk before the delete began to look for files; or
+     * they were gone, and then this call removes them, whatever the delete's own cleanup had
+     * already seen. It holds only while nothing of the job writes after this point: never
+     * return from a job while a step of it is still writing a page or a Music copy.</p>
+     *
+     * @param folderName the project's {@code output_audiobook_path}, read while its row was there
+     */
+    private void removeLeftoversOfDeletedProject(int projectId, String folderName)
+    {
+        try
+        {
+            if (!projectDeleted(projectId))
+            {
+                return;
+            }
+            ProjectAudioCleanup.removeAudioOfDeletedProjects(application, database, publicMusic,
+                    java.util.Collections.singletonList(projectId),
+                    java.util.Collections.singletonMap(projectId, folderName));
+        }
+        catch (RuntimeException e)
+        {
+            Log.w(TAG, "project " + projectId + " was deleted, its job's files not removed: " + e);
+        }
+    }
+
+    /** The job itself, for a scene and a project that were both there when it started. */
+    private void runSceneJob(int projectId, Scene scene, ProjectWithMetadata metadata, boolean force,
+                             @Nullable SceneAudioListener listener)
+    {
+        final int sceneId = scene.getId();
         runningSceneNumbers.put(sceneId,
                 database.sceneDao().countScenesUpTo(projectId, scene.getStartOffset()));
         String audiobookName = metadata.project.getOutput_audiobook_path();
@@ -651,6 +777,13 @@ public class SceneAudioOrchestrator
             return;
         }
 
+        // A project deleted since the job started (the translation above can take minutes)
+        // gets no sounds: the generator is not even asked.
+        if (stoppedForDeletedProject(projectId, sceneId, listener))
+        {
+            return;
+        }
+
         // Sounds: settle this job's source once, generate what the book lacks (generation
         // only; blocking) and write the scene's layers for that source. Null = soundscape
         // off: the page bakes without ambience and the layers are left alone.
@@ -663,6 +796,7 @@ public class SceneAudioOrchestrator
         // Generate pressed then was dropped as a duplicate of this very job. So the lines are
         // read AGAIN here: the page is voiced and baked from the scene as it is now, never
         // from what the job read before it waited. Everything below works from this read.
+        // (A project deleted during the sound step has no lines left: the job ends here.)
         lines = linesOf(projectId, scene);
         if (lines == null || lines.isEmpty())
         {
@@ -740,6 +874,13 @@ public class SceneAudioOrchestrator
                 jobProgress(Phase.MIXING, 0, generatedSounds), mixingCaption, false);
         synchronized (bakeLock)
         {
+            // Asked with the lock in hand: voicing the scene took minutes, and the wait for
+            // the lock can be another scene's whole bake. A project deleted meanwhile is not
+            // rendered or baked.
+            if (stoppedForDeletedProject(projectId, sceneId, listener))
+            {
+                return;
+            }
             File ambienceWav = sounds != null
                     ? renderAmbienceForScene(projectId, scene, pageDurationUs, sounds)
                     : null;
@@ -780,15 +921,28 @@ public class SceneAudioOrchestrator
             fireError(listener, bakeError[0]);
             return;
         }
+        // Deleted while the page was baked: the bake output is not published (it is removed
+        // when the job ends).
+        if (stoppedForDeletedProject(projectId, sceneId, listener))
+        {
+            return;
+        }
         publishCopy(bakedFile, pageFile);
         try
         {
-            mediaStorageRepository.moveFileToMusicDirectory(bakedFile, musicRelPath);
+            musicExport.moveFileToMusicDirectory(bakedFile, musicRelPath);
         }
         catch (IOException ex)
         {
             // Non-fatal: the in-app page (player + preview) is already published.
             Log.e(TAG, "Music-directory export failed: " + ex.getMessage());
+        }
+        // The job's last write is done. A project deleted between the check above and here
+        // has had its files removed already, before these two were written: no page is
+        // reported, and the job removes them itself as it ends.
+        if (stoppedForDeletedProject(projectId, sceneId, listener))
+        {
+            return;
         }
         reportStatus(sceneId, listener, Phase.MIXING, 1.0, mixingCaption, false);
         fireEnd(listener, pageFile);

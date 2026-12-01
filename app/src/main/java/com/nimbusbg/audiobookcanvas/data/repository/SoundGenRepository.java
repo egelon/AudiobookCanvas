@@ -11,6 +11,7 @@ import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenKeys;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
+import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
@@ -252,6 +253,7 @@ public final class SoundGenRepository
 
     private final Context context;
     private final AmbienceAssetDao assetDao;
+    private final TextBlockWithDataDao projectDao;
     private final ClipEngine engine;
     private final BigModelGate.Probe probe;
     private final Heat heat;
@@ -261,6 +263,7 @@ public final class SoundGenRepository
     {
         this.context = ctx.getApplicationContext();
         this.assetDao = db.ambienceAssetDao();
+        this.projectDao = db.textBlockWithDataDao();
         this.engine = engine;
         this.probe = probe;
         this.heat = heat;
@@ -504,6 +507,13 @@ public final class SoundGenRepository
                 // Read again: the wait can be long, and whatever appeared meanwhile is not made twice.
                 Lookup now = lookUp(projectId, wants);
                 int reused = now.found.size();
+                if (projectDeleted(projectId))
+                {
+                    // Deleted while this call waited (another scene's batch, the lease, a hot
+                    // phone: hours at worst). No batch for a book that is gone.
+                    Log.i(TAG, "project " + projectId + " was deleted: its sounds are not created");
+                    return new Outcome(now.found, 0, reused, now.missing.size());
+                }
                 int generated = generate(projectId, now, genre, anotherJobBusy, l);
                 return new Outcome(now.found, generated, reused, now.missing.size() - generated);
             }
@@ -1012,7 +1022,8 @@ public final class SoundGenRepository
      * @throws IOException      the file could not be written or moved into place (no new file is left,
      *                          and a file already there is untouched)
      * @throws RuntimeException the row could not be inserted, e.g. the project was deleted meanwhile
-     *                          (the file is removed again, unless a stored row still plays it)
+     *                          (the file is removed again, unless a stored row still plays it; for a
+     *                          deleted project its whole folder, which this call re-created)
      */
     private AmbienceAsset store(int projectId, Want w, float[][] clip, @Nullable String genre)
             throws IOException
@@ -1053,9 +1064,21 @@ public final class SoundGenRepository
             {
                 delete(wav);   // a file without a row would never be found, nor cleaned up
             }
+            if (projectDeleted(projectId))
+            {
+                // The usual reason for a failed insert. The delete removed the project's folder,
+                // and this batch has just made it again: it goes, with whatever is in it.
+                deleteProjectFiles(context, projectId);
+            }
             throw e;
         }
         return row;
+    }
+
+    /** The project's row is gone: the user deleted the project (its sounds' rows went with it). */
+    private boolean projectDeleted(int projectId)
+    {
+        return projectDao.getProjectByIdSync(projectId) == null;
     }
 
     /**
