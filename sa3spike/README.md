@@ -79,8 +79,9 @@ rungs.
   spectrally distinct and on-prompt. Quality was judged from spectra only, not yet by ear. Loop seams for
   beds were not tested here; they were measured in the product on 2026-11-28 (see
   [`soundgen/README.md`](../soundgen/README.md), "Measured in the product": the wrap is continuous
-  after `:app`'s crossfade, but about half the beds are not level over their whole length, so since
-  2026-11-30 `:app` generates beds at 65.38 s and loops only their steady part).
+  after `:app`'s crossfade, but about half the beds are not level over their whole length, so
+  `:app` generates beds at 65.38 s and loops their steady part when it is 20 s or longer, else the
+  whole clip).
 - **Fast.**
   - 17.8 s of audio in 2.3 s with 4 threads (7.7× realtime): T5 0.6 s, DiT 8 steps × 128 ms, decoder 0.45 s.
   - 38.6 s in 4.2 s (9.3×).

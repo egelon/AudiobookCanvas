@@ -404,7 +404,8 @@ These are listed above as *(builder: …)*. In addition:
 
 The Task 13 phone run measured three things that changed the design. The owner decided:
 
-1. **Beds are generated longer and cropped to their steady part.**
+1. **Beds are generated longer and cropped to their steady part** *(since 2026-12-01 only when
+   that part is 20 s or longer: see the withdrawn rule below)*.
    - The problem: on 7 of 13 generated beds the model faded the sound out over its last 5–9 s, and some
      fade in over the first 1–2 s. The looped ambience then nearly vanished for seconds every 36.6 s
      loop, which is the "broken bed loop" anti-goal.
@@ -415,12 +416,24 @@ The Task 13 phone run measured three things that changed the design. The owner d
        the median on its slope.
      - The clip is cropped to the run, made into a loop with the existing 2 s equal-power crossfade,
        then normalised as before.
-   - A steady run shorter than 12 s, or one that is dead air, is generated once more with the next
-     seed in the same batch. Only if that take also fails does it count as a failed sound. Runs between
-     12 and 20 s are used but logged.
+   - **Withdrawn (R49, owner, 2026-12-01): the steady run as a gate, and the second take.** As
+     first built, a steady run shorter than 12 s, or one that was dead air, was generated once more
+     with the next seed in the same batch and counted as a failed sound if that take had none
+     either; runs between 12 and 20 s were used and logged. On a whole book that dropped 4 of 14
+     beds (their scenes had no bed), generated 7 twice and left loops of 13-16 s. The owner: "get
+     rid of this — beds sounded fine yesterday".
+     - Now a steady run of 20 s or more is the loop, as above. With a shorter one the WHOLE
+       65.4 s clip is made into the loop and normalised.
+     - *(builder's call: the ruling does not say)* A steady run of 20 s or more that is dead air
+       (under -70 dBFS) counts as none, so that bed loops its whole clip too. Cropped to, it
+       would be the clip's hiss lifted into a bed; the old rule failed such a bed.
+     - A bed is never failed, and never generated again, for its steady run. Every other failure
+       rule stays (engine error, no prompt, NaN/Inf, a raw clip under -70 dBFS, a failed write).
+     - The cost, accepted: a bed the model fades dips once per 63 s loop.
    - Generation cost per bed is about 1.7× (owner accepted).
    - The generator id moves to `p2`, so every sound generated before this change is regenerated once.
-     The version rule now applies, because real sounds were generated during the phone run.
+     The version rule now applies, because real sounds were generated during the phone run. R49
+     moves it to `p3` for the same reason.
 2. **Heat pacing.** Automatic generation with cloud analysis took the phone to thermal status 4
    (critical) within 30 s. "No pacing in v1" is withdrawn. The owner's decision was "wait while the
    phone is hot, by the existing cool-down setting, with a safety floor, and fewer threads beside
@@ -460,10 +473,10 @@ The Task 13 phone run measured three things that changed the design. The owner d
      before every unit of work, i.e. each prompt, every DiT step and each decode (so at every step
      and every stage boundary), the engine is held in its progress callback, with the lease, while
      the status is ≥ 3. The unit in hand is not interrupted.
-   - **One 10-minute pause budget per batch (R43).** All the pauses of one call, over every unit
-     and both takes of a bed, share ONE ten minutes of their own, counted apart from the cooling
-     before the batch. Once it is spent the batch goes on without pausing, hot or not (logged as a
-     warning). Ten minutes per unit would let a four-sound batch (40 units) pause for almost seven
+   - **One 10-minute pause budget per batch (R43).** All the pauses of one call, over every
+     unit, share ONE ten minutes of their own, counted apart from the cooling before the batch.
+     Once it is spent the batch goes on without pausing, hot or not (logged as a warning). Ten
+     minutes per unit would let a four-sound batch (40 units) pause for almost seven
      hours with every job queued behind it. The cost, accepted: on a phone that stays severe the
      batch runs hot after its ten minutes.
    - **Reuse never waits.** A job that needs nothing generated does not read the heat, take the
