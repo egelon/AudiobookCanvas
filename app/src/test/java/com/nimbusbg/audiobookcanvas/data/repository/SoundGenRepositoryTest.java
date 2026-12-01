@@ -1119,6 +1119,52 @@ public class SoundGenRepositoryTest
         assertFalse(BigModelGate.isGeneratorActive());
     }
 
+    /**
+     * The delete removed the project's sounds folder while the batch ran; storing the sound made
+     * the folder again. Nothing of a deleted project may come back: not even the empty folder.
+     */
+    @Test
+    public void projectDeletedMidBatchLeavesNoSoundsFolderBehind() throws Exception
+    {
+        engine.clipFor = req -> {
+            db.projectWithMetadataDao().deleteProjectWithMetadataById(projectId);
+            SoundGenRepository.deleteProjectFiles(context, projectId);   // as the delete does
+            return FakeEngine.sound(req);
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, null, null);
+
+        assertEquals(0, out.generated);
+        assertEquals(2, out.failed);
+        assertFalse("the deleted project's folder is not made again",
+                SoundGenRepository.projectDir(context, projectId).exists());
+        assertFalse(BigModelGate.isGeneratorActive());
+    }
+
+    /**
+     * A call can wait for hours (another scene's batch, the lease, a hot phone). A project deleted
+     * meanwhile gets no batch: no engine run, no file, no folder.
+     */
+    @Test
+    public void aProjectDeletedWhileTheCallWaitedIsNotGeneratedFor() throws Exception
+    {
+        probe.onAsk = () -> {
+            db.projectWithMetadataDao().deleteProjectWithMetadataById(projectId);
+            SoundGenRepository.deleteProjectFiles(context, projectId);
+        };
+
+        Outcome out = repo.ensureGeneratedSync(projectId, BOTH, "fantasy", null);
+
+        assertTrue("the delete came during the wait for the lease", probe.asked.get() > 0);
+        assertEquals("no batch for a book that is gone", 0, engine.calls.get());
+        assertEquals(0, out.generated);
+        assertEquals(0, out.reused);
+        assertEquals(2, out.failed);
+        assertTrue(out.assets.isEmpty());
+        assertFalse(SoundGenRepository.projectDir(context, projectId).exists());
+        assertFalse("the lease is given back", BigModelGate.isGeneratorActive());
+    }
+
     @Test
     public void aFileThatCannotBeWrittenFailsAlone() throws Exception
     {

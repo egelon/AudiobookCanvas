@@ -13,7 +13,6 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithMetadataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithTextBlocksDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SceneDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
-import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -43,7 +42,6 @@ import com.nimbusbg.audiobookcanvas.util.LineSpanMapper;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.CastOp;
 import com.nimbusbg.audiobookcanvas.util.CastReconciler;
-import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 
@@ -52,12 +50,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 public class AudiobookRepository
 {
@@ -109,52 +105,47 @@ public class AudiobookRepository
     private File lineClipFolder(int projectId)
     {
         AudiobookProject project = textBlockWithDataDao.getProjectByIdSync(projectId);
-        if (project == null)
+        File appExternalDir = application.getExternalFilesDir(null);
+        if (project == null || project.getOutput_audiobook_path() == null || appExternalDir == null)
         {
             return null;
         }
-        return new File(application.getExternalFilesDir(null), project.getOutput_audiobook_path());
-    }
-
-    private static void deleteClip(File clip)
-    {
-        if (clip.isFile() && !clip.delete())
-        {
-            android.util.Log.w("AudiobookRepository", "Could not delete cached line clip " + clip);
-        }
+        return new File(appExternalDir, project.getOutput_audiobook_path());
     }
 
     /**
-     * User-driven "clear audio cache": delete EVERY cached per-line clip of the project
-     * — content-addressed ({@code clip_<hash>.mp3}) and any legacy block-named leftovers
-     * plus the obsolete voice-mode marker. After this, generating audio for ANY scene
-     * re-synthesizes all of its lines — full latency and, for network voices, full cost.
-     * Callers must confirm with the user first. Scene pages are kept.
+     * User-driven "clear audio cache" of ONE book: delete the cached per-line clips this
+     * project produces and no OTHER project needs
+     * ({@link ProjectAudioCleanup#sweepClipsNoOtherProjectNeeds}, the rule a project delete
+     * uses). The folder is shared by every book imported under the same audiobook name, so
+     * another book's clips stay, under every voice engine, and so does a clip both books speak.
+     * What is stale for every book goes too, as in any sweep: clips no project produces, the
+     * legacy block-named leftovers and the obsolete voice-mode marker.
+     *
+     * <p>After this, generating audio for a scene of this book re-synthesizes its lines (all
+     * but those another book shares): full latency and, for network voices, full cost. Callers
+     * must confirm with the user first. Scene pages are kept. A project that is gone has no
+     * known folder: nothing is touched, and {@code onDelete} is still reported.</p>
      */
     public void clearLineClipCache(int projectId, final DeletedItemListener onDeleteListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            File folder = lineClipFolder(projectId);
-            File[] files = (folder == null) ? null : folder.listFiles();
             int purged = 0;
-            if (files != null)
+            try
             {
-                for (File f : files)
+                File folder = lineClipFolder(projectId);
+                if (folder != null)
                 {
-                    boolean isMarker = VoicePreferences.CLIP_CACHE_MODE_MARKER.equals(f.getName());
-                    if (AudioFileNames.isClipFileName(f.getName())
-                            || TextBlock.isLineAudioFileName(f.getName()) || isMarker)
-                    {
-                        deleteClip(f);
-                        if (!isMarker)
-                        {
-                            purged++;
-                        }
-                    }
+                    purged = ProjectAudioCleanup.sweepClipsNoOtherProjectNeeds(database, folder, projectId);
                 }
             }
+            catch (RuntimeException e)
+            {
+                android.util.Log.w("AudiobookRepository", "clearLineClipCache: project " + projectId
+                        + " not cleared: " + e);
+            }
             android.util.Log.d("AudiobookRepository", "clearLineClipCache: project " + projectId
-                    + " — " + purged + " cached clip(s) deleted");
+                    + " — " + purged + " cached file(s) deleted");
             if (onDeleteListener != null)
             {
                 onDeleteListener.onDelete();
@@ -197,7 +188,8 @@ public class AudiobookRepository
     }
 
     /**
-     * Delete the projects and the audio they leave behind ("permanently removes its audio"):
+     * Delete the projects and the audio they leave behind ("permanently removes its audio";
+     * {@link ProjectAudioCleanup#removeAudioOfDeletedProjects}):
      * <ul>
      *   <li>each project's baked pages, in its app folder and the copies in the public
      *       {@code Music/AudiobookCanvas/<folder>/} ({@link ProjectAudioCleanup#removePages});</li>
@@ -227,39 +219,10 @@ public class AudiobookRepository
                 }
             }
             projectWithMetadataDao.deleteProjectsWithMetadataByIds(ids);
-            try
-            {
-                removeAudioOfDeletedProjects(ids, folderNames);
-            }
-            catch (RuntimeException e)
-            {
-                android.util.Log.w("AudiobookRepository", "audio of deleted project(s) " + ids
-                        + " not fully removed: " + e);
-            }
+            ProjectAudioCleanup.removeAudioOfDeletedProjects(
+                    application, database, publicMusic, ids, folderNames);
             onDeleteListener.onDelete();
         });
-    }
-
-    private void removeAudioOfDeletedProjects(List<Integer> ids, Map<Integer, String> folderNames)
-    {
-        File appExternalDir = application.getExternalFilesDir(null);
-        // Swept once per folder, after every project of this delete is gone from the database.
-        Set<String> clipFolders = new LinkedHashSet<>();
-        for (Integer id : ids)
-        {
-            String folderName = folderNames.get(id);
-            // No row, no folder name: nothing is guessed for a project that was already gone.
-            if (folderName != null && appExternalDir != null)
-            {
-                ProjectAudioCleanup.removePages(appExternalDir, publicMusic, id, folderName);
-                clipFolders.add(folderName);
-            }
-            SoundGenRepository.deleteProjectFiles(application, id);
-        }
-        for (String folderName : clipFolders)
-        {
-            ProjectAudioCleanup.sweepClips(database, new File(appExternalDir, folderName));
-        }
     }
     
     public LiveData<ProjectWithMetadata> getProjectWithMetadataById(int id)

@@ -365,9 +365,9 @@ the next one. Spec:
 **Status:** deferred (2026-12-01, pre-existing-bug pass). Current approach: a project's pages
 and line clips live in `<external files>/<output_audiobook_path>/`, its page copies in
 `Music/AudiobookCanvas/<output_audiobook_path>/`, and a page is found by its name
-(`<projectId>_scene_<sceneId>[_<lang>].mp3`). The clip sweep and the project delete are safe
-in a shared folder now (`LineClipSweeper`, `ProjectAudioCleanup`); the items below are what
-the folder layout itself still costs.
+(`<projectId>_scene_<sceneId>[_<lang>].mp3`). The clip sweep, the project delete and "Clear
+audio cache" are safe in a shared folder now (`LineClipSweeper`, `ProjectAudioCleanup`); the
+items below are what the folder layout itself still costs.
 
 - **Every project gets the folder name "New Audiobook".** `output_audiobook_path` is the
   default audiobook title unless the user changes it, whatever the book is called, so all
@@ -391,16 +391,16 @@ the folder layout itself still costs.
   *Way out:* a per-install generation (or a project UUID) in the folder or the file name; or
   wipe the app's audio folders in the destructive-migration callback. It ends with the first
   release, when migrations become additive again.
-- **A scene job that is already voicing when its project is deleted** still publishes its
-  page and Music copy afterwards (a queued job, or one before its second line read, stops by
-  itself: the rows are gone). The page then stays until the folder is cleaned by hand.
-  *Way out:* check that the project still exists right before the publish, or cancel the
-  project's jobs from the delete.
-- **"Clear audio cache" wipes the whole shared folder's clips.**
-  `AudiobookRepository.clearLineClipCache` deletes every clip in the project's folder, so
-  with the default name it also clears the other books' caches (the same loss the clip sweep
-  had). With `LineClipSweeper` it can become "the clips only THIS project needs": a sweep in
-  which this project keeps nothing live.
-  *Why not now:* it changes what the button does (a line whose clip another book shares
-  would no longer be made again), which is the owner's call.
+- **A deleted project's running scene job is stopped at its next step, not cancelled.** It
+  leaves nothing behind (it asks for its project before the sound step, the bake and the
+  publish, and cleans up as its last step; data-layer contract). But the lines it had already
+  handed to a voice engine are voiced to the end of the scene, with OpenAI voices at the
+  user's cost (a scene's lines are all dispatched up front, paced only by the 4-request
+  budget), and a sound batch already inside the engine runs to its end, on a phone that may
+  be hot, for sounds that are thrown away.
+  *Way out:* ask for the project in the line dispatch loop and stop dispatching (then wait
+  for the lines in flight, so the cleanup still sees their clips), and in the generator's
+  per-unit callback next to the heat check (it can already stop a batch there).
+  *Why not now:* both sit in code no JVM test reaches (the engines), and what they save is
+  bounded by the two scenes that can run at once.
 

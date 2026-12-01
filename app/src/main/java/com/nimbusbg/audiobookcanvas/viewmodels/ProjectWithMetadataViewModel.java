@@ -158,10 +158,11 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     }
 
     /**
-     * Clear the project's per-line TTS clip cache (see
-     * {@code AudiobookRepository.clearLineClipCache}). Destructive for the cache only —
-     * the next Generate on any block re-requests all of its voices, so the UI must show
-     * a confirmation warning before calling this.
+     * Clear THIS project's per-line TTS clip cache (see
+     * {@code AudiobookRepository.clearLineClipCache}): the clips it produces and no other
+     * project needs. Destructive for the cache only — the next Generate on one of its scenes
+     * re-requests the scene's voices, so the UI must show a confirmation warning before
+     * calling this.
      */
     public void clearAudioCache(int id, DeletedItemListener onDeleteListener)
     {

@@ -40,7 +40,7 @@ import java.util.List;
  * Constructing the {@link MediaMuxer} TRUNCATES the output file, so an input at the
  * output's own path must be excluded first ({@link #excludeOutputFile}).</p>
  */
-public class PageBakeRepository {
+public class PageBakeRepository implements SceneAudioOrchestrator.PageBaker {
 
     private static final String TAG = "PageBakeRepository";
 

@@ -47,10 +47,10 @@ public final class VoicePreferences {
     public static final String KEY_USE_HQ = "useHighQualityVoices";
 
     /**
-     * Name of the marker file, written next to an audiobook's cached per-line clips, that
-     * records which {@link VoiceMode} synthesized them. Read/written by
-     * {@code CharacterLinesViewModel.ensureClipCacheMatchesVoiceMode} (mode-flip purge) and
-     * removed by {@code AudiobookRepository.clearLineClipCache} (user-driven cache clear).
+     * Name of the OBSOLETE marker file that used to sit next to an audiobook's cached per-line
+     * clips and record which {@link VoiceMode} synthesized them. Nothing writes it any more
+     * (the clip key carries the mode); every clip sweep removes a left-over one
+     * ({@code LineClipSweeper}: a scene job's, a project delete's and the user's cache clear).
      */
     public static final String CLIP_CACHE_MODE_MARKER = ".voice_mode";
 

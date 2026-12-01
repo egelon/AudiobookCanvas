@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
+import android.content.Context;
 import android.os.Environment;
 import android.util.Log;
 
@@ -9,18 +10,23 @@ import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
 import java.io.File;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Removes the audio a deleted project leaves on the device (Robolectric-tested through
- * {@code AudiobookRepository}'s delete methods, {@code ProjectDeleteCleanupTest}).
+ * {@code AudiobookRepository}'s delete methods, {@code ProjectDeleteCleanupTest}), and the line
+ * clips of one book when the user clears its cache ({@code ClearAudioCacheTest}).
  *
  * <p>Everything here is matched by the project's id in the file NAME, in the project's own
  * folder only, and the folder is shared with other projects: a name is this project's only when
  * the whole name says so ({@link AudioFileNames}; project 1 never matches project 13's files).
  * Nothing here throws: a step that fails is logged and the next one still runs.</p>
  *
- * <p>Synchronous: call it on a background thread, AFTER the project's rows are deleted.</p>
+ * <p>Synchronous: call it on a background thread. Everything but the cache clear runs AFTER
+ * the project's rows are deleted.</p>
  */
 final class ProjectAudioCleanup
 {
@@ -64,6 +70,52 @@ final class ProjectAudioCleanup
     }
 
     /**
+     * Remove everything the DELETED projects {@code ids} left on the device: each one's baked
+     * pages ({@link #removePages}), its generated sounds
+     * ({@link SoundGenRepository#deleteProjectFiles}) and, once per folder, the line clips no
+     * remaining project needs ({@link #sweepClips}). The copy of the imported book stays.
+     *
+     * <p>Call it AFTER the rows are gone. It has two callers, and may run twice for one project,
+     * also at the same time (every step only removes, so a second run finds nothing): the
+     * delete itself ({@code AudiobookRepository}), and a scene job that finds its project
+     * deleted when it ends ({@code SceneAudioOrchestrator}), for what that job wrote after the
+     * delete had cleaned up.</p>
+     *
+     * @param folderNames each project's {@code output_audiobook_path}, read while its row was
+     *                    still there. A project without an entry has no known folder: only its
+     *                    generated sounds are removed, nothing is guessed for the rest
+     */
+    static void removeAudioOfDeletedProjects(Context context, AudiobookProjectDatabase database,
+                                             PublicMusic music, List<Integer> ids,
+                                             Map<Integer, String> folderNames)
+    {
+        try
+        {
+            File appExternalDir = context.getExternalFilesDir(null);
+            // Swept once per folder, after every project of this delete is gone from the database.
+            Set<String> clipFolders = new LinkedHashSet<>();
+            for (Integer id : ids)
+            {
+                String folderName = folderNames.get(id);
+                if (folderName != null && appExternalDir != null)
+                {
+                    removePages(appExternalDir, music, id, folderName);
+                    clipFolders.add(folderName);
+                }
+                SoundGenRepository.deleteProjectFiles(context, id);
+            }
+            for (String folderName : clipFolders)
+            {
+                sweepClips(database, new File(appExternalDir, folderName));
+            }
+        }
+        catch (RuntimeException e)
+        {
+            Log.w(TAG, "audio of deleted project(s) " + ids + " not fully removed: " + e);
+        }
+    }
+
+    /**
      * Delete the deleted project's baked pages: the pages and any bake output left in
      * {@code <appExternalDir>/<folderName>/}, and the copies in the public
      * {@code Music/AudiobookCanvas/<folderName>/}.
@@ -98,14 +150,32 @@ final class ProjectAudioCleanup
      */
     static void sweepClips(AudiobookProjectDatabase database, File folder)
     {
+        sweepClipsNoOtherProjectNeeds(database, folder, LineClipSweeper.NO_PROJECT);
+    }
+
+    /**
+     * Delete the line clips in {@code folder} that no project OTHER than {@code projectId}
+     * needs: the same sweep, in which that one project keeps nothing. It is "clear this book's
+     * audio cache" for a project that still has its rows, and the delete's own sweep when
+     * nobody is left out ({@link LineClipSweeper#NO_PROJECT}: the rows are gone already). Like
+     * every sweep it also removes the clips no project produces at all, the legacy block-named
+     * clips and the old voice-mode marker; pages are never touched.
+     *
+     * @return the number of files removed
+     */
+    static int sweepClipsNoOtherProjectNeeds(AudiobookProjectDatabase database, File folder, int projectId)
+    {
         try
         {
-            LineClipSweeper.sweep(database, folder, LineClipSweeper.NO_PROJECT,
-                    (projectId, bookLang) -> EnumSet.allOf(VoiceMode.class));
+            return LineClipSweeper.sweep(database, folder, LineClipSweeper.NO_PROJECT,
+                    (id, bookLang) -> id == projectId
+                            ? EnumSet.noneOf(VoiceMode.class)
+                            : EnumSet.allOf(VoiceMode.class));
         }
         catch (RuntimeException e)
         {
             Log.w(TAG, "clips in " + folder.getName() + " not swept: " + e);
+            return 0;
         }
     }
 
