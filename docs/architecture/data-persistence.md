@@ -30,7 +30,7 @@ All durable state lives in a single Room (SQLite) database, `AudiobookProjectDat
 | `AmbienceAsset` | A bundled/generated soundscape asset | `data/local/entities/AmbienceAsset.java` |
 | `SceneLayer` | One layer of a scene's soundscape mix | `data/local/entities/SceneLayer.java` |
 | `SoundBundle` | A sound pack (tier, SKU, ownership, install state) | `data/local/entities/SoundBundle.java` |
-| `ProjectProcessingState` | Per‑project carry‑forward (open scene, genre reasoning, last chunk) | `data/local/entities/ProjectProcessingState.java` |
+| `ProjectProcessingState` | Per‑project carry‑forward (open scene, genre reasoning, last chunk) + the translation glossary | `data/local/entities/ProjectProcessingState.java` |
 | `BlockState` | Enum: block lifecycle | `data/local/entities/BlockState.java` |
 | `Converters` | `@TypeConverter`s (Date, BlockState) | `data/repository/Converters.java` |
 | Relation POJOs | Joined read shapes | `data/local/relations/*.java` |
@@ -153,6 +153,7 @@ flowchart LR
 - **`SceneLayerDao extends BaseDao<SceneLayer>`** — `getLayersForScene(sceneId)`, `deleteLayersForScene(sceneId)` (idempotent re‑selection), and `replaceLayersForScene(sceneId, layers)` (delete + insert in one transaction; an empty list clears). Layers are derived data: every scene audio job replaces its scene's rows for the sound source in use.
 - **`CharacterLineDao extends BaseDao<CharacterLine>`** (v12) — span‑anchored line access: `getLinesInRangeSync`/`getLinesInRange` (half‑open overlap predicate, ordered by `start_offset`) and `deleteLinesInRange` (idempotent re‑persist, mirroring `SceneDao`).
 - **`LineTranslationDao extends BaseDao<LineTranslation>`** (v12) — `getForRangeSync(projectId, start, end, lang)` (JOIN `characterLine`, source order), `deleteForRange(…)` (subquery delete), `countForRangeSync(…)` (drives the derived "scene translated" status). Batch insert is `BaseDao.insert(List)` with REPLACE — idempotent via the unique `(line_id, lang)` index.
+- **`ProjectProcessingStateDao extends BaseDao<ProjectProcessingState>`** — `getByProjectId`, `getGlossaryJson`, and the two writes, each ONE transaction of `insertIfAbsent` (a row of column defaults) + a column `UPDATE`: `saveCarryState` (open scene, genre, chunk cursor; the chunk driver, on the write executor) and `saveGlossary` (`translation_glossary_json`; the scene jobs, on job threads). The row has those two writers on different threads, so neither may store a whole entity: the inherited REPLACE `insert` would wipe the other writer's columns (`ProcessingStateRepositoryTest`).
 
 Reads return `LiveData<…>` so observers update automatically; `…Sync` variants return plain values for callers already on a background thread; writes are issued on `databaseWriteExecutor`.
 

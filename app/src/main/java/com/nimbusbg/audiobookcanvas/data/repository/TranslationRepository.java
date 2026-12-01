@@ -42,12 +42,18 @@ public class TranslationRepository {
 
     private static final Gson GSON = new Gson();
 
+    private final AudiobookProjectDatabase database;
     private final CharacterLineDao characterLineDao;
     private final LineTranslationDao lineTranslationDao;
     private final ProjectProcessingStateDao projectProcessingStateDao;
 
     public TranslationRepository(Application application) {
-        AudiobookProjectDatabase database = AudiobookProjectDatabase.getInstance(application);
+        this(AudiobookProjectDatabase.getInstance(application));
+    }
+
+    /** Over a given database (tests: an in-memory one). */
+    TranslationRepository(AudiobookProjectDatabase database) {
+        this.database = database;
         characterLineDao = database.characterLineDao();
         lineTranslationDao = database.lineTranslationDao();
         projectProcessingStateDao = database.projectProcessingStateDao();
@@ -106,9 +112,7 @@ public class TranslationRepository {
      * <p>Synchronous — must run on a background executor, never the main thread.</p>
      */
     public String getGlossaryJsonSync(int projectId, String lang) {
-        ProjectProcessingState state = projectProcessingStateDao.getByProjectId(projectId);
-        String stored = state == null ? null : state.getTranslationGlossaryJson();
-        return extractLangGlossary(stored, lang);
+        return extractLangGlossary(projectProcessingStateDao.getGlossaryJson(projectId), lang);
     }
 
     /**
@@ -118,17 +122,20 @@ public class TranslationRepository {
      * project's {@link ProjectProcessingState} row when none exists yet (fresh rows are
      * keyed on {@code project_id}, cf. {@code ProcessingStateRepository}).
      *
+     * <p>Writes ONLY the glossary column (and {@code updated_at}). The rest of the row is the
+     * chunk driver's carry-forward state, written on another thread while scene jobs run: a
+     * whole-row write here would put back the genre and chunk cursor this method read a moment
+     * earlier. The read, the merge and the write are one transaction, because two scene jobs
+     * run at a time and each may merge its scene's additions.</p>
+     *
      * <p>Synchronous — must run on a background executor, never the main thread.</p>
      */
     public void mergeGlossarySync(int projectId, String lang, Map<String, String> additions) {
-        ProjectProcessingState state = projectProcessingStateDao.getByProjectId(projectId);
-        if (state == null) {
-            state = new ProjectProcessingState(projectId);
-        }
-        String merged = mergeGlossaryJson(state.getTranslationGlossaryJson(), lang, additions);
-        state.setTranslationGlossaryJson(merged);
-        state.setUpdatedAt(System.currentTimeMillis());
-        projectProcessingStateDao.insert(state); // REPLACE upsert keyed on project_id
+        database.runInTransaction(() -> {
+            String merged = mergeGlossaryJson(
+                    projectProcessingStateDao.getGlossaryJson(projectId), lang, additions);
+            projectProcessingStateDao.saveGlossary(projectId, merged, System.currentTimeMillis());
+        });
     }
 
     // ---------------------------------------------------------------------------------------

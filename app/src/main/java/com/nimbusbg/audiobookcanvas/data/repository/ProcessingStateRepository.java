@@ -16,13 +16,20 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.ProjectProcessingState;
  * and the write are synchronous: the callers ({@code ProcessTextFileViewModel}'s chunk
  * driver) are already on {@link AudiobookProjectDatabase#databaseWriteExecutor}, and the
  * automatic-audio gate must read a chunk's cursor right after it is written.
+ *
+ * <p>The row is shared with {@code TranslationRepository} (the translation glossary). Each of
+ * the two writes only its own columns; see {@link ProjectProcessingStateDao}.</p>
  */
 public class ProcessingStateRepository {
 
     private final ProjectProcessingStateDao projectProcessingStateDao;
 
     public ProcessingStateRepository(Application application) {
-        AudiobookProjectDatabase database = AudiobookProjectDatabase.getInstance(application);
+        this(AudiobookProjectDatabase.getInstance(application));
+    }
+
+    /** Over a given database (tests: an in-memory one). */
+    ProcessingStateRepository(AudiobookProjectDatabase database) {
         projectProcessingStateDao = database.projectProcessingStateDao();
     }
 
@@ -36,12 +43,21 @@ public class ProcessingStateRepository {
     }
 
     /**
-     * Synchronous upsert of the carry-forward {@code state}; it is stored when this returns.
-     * Must be called off the main thread (the caller is already on the DB write executor).
-     * {@code BaseDao.insert} is {@code OnConflictStrategy.REPLACE}, so this inserts a fresh
-     * row or replaces the existing one keyed on the {@code project_id} primary key.
+     * Synchronous save of the carry-forward state after chunk {@code lastProcessedChunkIndex};
+     * it is stored when this returns. Must be called off the main thread (the caller is already
+     * on the DB write executor).
+     *
+     * <p>Writes ONLY the carry-forward columns (open scene, genre label / confidence /
+     * reasoning, chunk cursor, {@code updated_at}), creating the row when there is none. The
+     * row's {@code translation_glossary_json} belongs to the scene jobs
+     * ({@code TranslationRepository}) and is never touched here: a whole-row REPLACE built from
+     * the chunk driver's mirror wiped the glossary after every chunk.</p>
      */
-    public void saveSync(ProjectProcessingState state) {
-        projectProcessingStateDao.insert(state);
+    public void saveCarryStateSync(int projectId, String openSceneJson, String genreLabel,
+                                   double genreConfidence, String genreReasoning,
+                                   int lastProcessedChunkIndex) {
+        projectProcessingStateDao.saveCarryState(projectId, openSceneJson, genreLabel,
+                genreConfidence, genreReasoning, lastProcessedChunkIndex,
+                System.currentTimeMillis());
     }
 }

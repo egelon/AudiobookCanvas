@@ -928,10 +928,11 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /**
-     * Full read-modify-write of the persisted carry-forward state from the in-memory mirror.
-     * Builds the WHOLE {@link ProjectProcessingState} every time (never a fresh object with a
-     * single field set) so the REPLACE-upsert in {@link ProcessingStateRepository#saveSync}
-     * does not wipe the untouched columns. Synchronous: call it on the write executor.
+     * Store the carry-forward state (open scene + running genre + chunk cursor) from the
+     * in-memory mirror. It writes those columns only
+     * ({@link ProcessingStateRepository#saveCarryStateSync}): the row also holds the translation
+     * glossary, which the scene jobs own and a whole-row write from here would wipe.
+     * Synchronous: call it on the write executor.
      * {@code chunkIndex} is the just-completed chunk, persisted as
      * {@code last_processed_chunk_index}; its one reader is the genre-settled gate in
      * {@link #autoEnqueueSceneAudio}. Resume is driven by the {@link BlockState} scan in
@@ -940,14 +941,9 @@ public class ProcessTextFileViewModel extends AndroidViewModel
      */
     private void saveCarryState(int chunkIndex)
     {
-        ProjectProcessingState st = new ProjectProcessingState(projectId);
-        st.setOpenSceneJson(openScene == null ? null : new Gson().toJson(openScene));
-        st.setGenreLabel(genreLabel);
-        st.setGenreConfidence(genreConfidence);
-        st.setGenreReasoning(genreReasoning);
-        st.setLastProcessedChunkIndex(chunkIndex);
-        st.setUpdatedAt(System.currentTimeMillis());
-        processingStateRepository.saveSync(st);
+        processingStateRepository.saveCarryStateSync(projectId,
+                openScene == null ? null : new Gson().toJson(openScene),
+                genreLabel, genreConfidence, genreReasoning, chunkIndex);
     }
 
     /**
