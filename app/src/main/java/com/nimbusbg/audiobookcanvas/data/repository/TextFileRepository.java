@@ -546,9 +546,11 @@ public class TextFileRepository
      * book with no dialogue marks at all does not become one chunk. A speech run (a known dialogue
      * span) and a single word are never cut.</p>
      *
-     * <p>A text whose runs all fit the budget gives exactly the chunks it always gave: the
-     * canonical source file is the concatenation of these strings, and every stored byte offset
-     * is derived from them.</p>
+     * <p>Runs that all fit the budget are collected exactly as they always were, so such a text
+     * gives the chunks it always gave (unless its runs themselves are new: a text with none of
+     * its language's marks, read with straight quotes). That matters because the canonical
+     * source file is the concatenation of these strings, and every stored byte offset is
+     * derived from them.</p>
      */
     ArrayList<String> buildChunks(String text, int tokenBudget)
     {
