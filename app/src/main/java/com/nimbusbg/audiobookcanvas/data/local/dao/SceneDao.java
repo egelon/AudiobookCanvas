@@ -72,6 +72,10 @@ public interface SceneDao extends BaseDao<Scene> {
     @Query("SELECT * FROM scene WHERE id = :sceneId")
     Scene getSceneByIdSync(int sceneId);
 
+    /** How many scenes the project holds (the delete dialog names a project by it). */
+    @Query("SELECT COUNT(*) FROM scene WHERE project_id = :projectId")
+    int countScenesByProjectIdSync(int projectId);
+
     // A scene's 1-based position among its project's scenes in book order: the number its row
     // shows in the scene list (which is ordered by start_offset).
     @Query("SELECT COUNT(*) FROM scene WHERE project_id = :projectId AND start_offset <= :startOffset")

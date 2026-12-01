@@ -7,6 +7,7 @@ import androidx.lifecycle.LiveData;
 import com.nimbusbg.audiobookcanvas.data.listeners.DeletedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.ProjectDeleteSummariesListener;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.CharacterLineDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithMetadataDao;
@@ -38,6 +39,8 @@ import com.nimbusbg.audiobookcanvas.data.local.MergeUndoRecord;
 import com.nimbusbg.audiobookcanvas.util.AliasMatcher;
 import com.nimbusbg.audiobookcanvas.util.ChunkOffsets;
 import com.nimbusbg.audiobookcanvas.util.PerformanceTags;
+import com.nimbusbg.audiobookcanvas.util.ProjectDeleteSummary;
+import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 import com.nimbusbg.audiobookcanvas.util.LineSpanMapper;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.CastOp;
@@ -225,6 +228,57 @@ public class AudiobookRepository
         });
     }
     
+    /**
+     * What the delete dialog says about the projects it is about to delete, so the user can tell
+     * them apart: each project's name, its book file's name and its scene count, in the order of
+     * {@code ids}. Read on the database executor (the file name is a provider query), reported on
+     * that thread.
+     *
+     * <p>A project whose row is gone is left out. The read never fails the dialog: what could not
+     * be read is left out and the listener is always called, with an empty list at worst.</p>
+     */
+    public void loadProjectDeleteSummaries(final List<Integer> ids, final ProjectDeleteSummariesListener listener)
+    {
+        final List<Integer> wanted = new ArrayList<>(ids);
+        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
+            List<ProjectDeleteSummary> summaries = new ArrayList<>();
+            for (Integer id : wanted)
+            {
+                try
+                {
+                    AudiobookProject project = textBlockWithDataDao.getProjectByIdSync(id);
+                    if (project != null)
+                    {
+                        summaries.add(new ProjectDeleteSummary(id, project.getProjectName(),
+                                sourceFileName(project.getInputFilePath()),
+                                sceneDao.countScenesByProjectIdSync(id)));
+                    }
+                }
+                catch (RuntimeException e)
+                {
+                    android.util.Log.w("AudiobookRepository", "loadProjectDeleteSummaries: project "
+                            + id + " not read: " + e);
+                }
+            }
+            listener.onSummariesLoaded(summaries);
+        });
+    }
+
+    /**
+     * The book file's name as the project screen shows it ({@link UriDisplayName#forDisplay}: the
+     * provider's display name, else the last part of the address), or "" when there is no name:
+     * a raw address is never a name.
+     */
+    private String sourceFileName(String inputFileUri)
+    {
+        if (inputFileUri == null || inputFileUri.trim().isEmpty())
+        {
+            return "";
+        }
+        String name = UriDisplayName.forDisplay(application.getContentResolver(), inputFileUri);
+        return name == null || name.equals(inputFileUri) ? "" : name.trim();
+    }
+
     public LiveData<ProjectWithMetadata> getProjectWithMetadataById(int id)
     {
         return projectWithMetadataDao.getProjectWithMetadataById(id);
