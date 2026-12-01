@@ -27,6 +27,7 @@ import java.security.NoSuchAlgorithmException;
 public final class AudioFileNames
 {
     private static final char SEP = 0x1F; // unit separator — never occurs in book text
+    private static final String BAKED_PREFIX = "baked_";
 
     private AudioFileNames()
     {
@@ -83,6 +84,37 @@ public final class AudioFileNames
     public static boolean isScenePageFileName(int projectId, String fileName)
     {
         return fileName != null && fileName.matches(projectId + "_scene_\\d+(_\\w+)?\\.mp3");
+    }
+
+    /**
+     * The name a page is baked under before it is published: the file the bake writes next to
+     * the page, and the display name of the copy in the public Music folder.
+     */
+    public static String bakedPageFileName(String pageFileName)
+    {
+        return BAKED_PREFIX + pageFileName;
+    }
+
+    /**
+     * True iff {@code fileName} is the bake output of ANY scene page of {@code projectId} in
+     * the app's own folder ({@code baked_<page name>}; it stays there when the move to the
+     * Music folder failed).
+     */
+    public static boolean isBakedPageFileName(int projectId, String fileName)
+    {
+        return fileName != null
+                && fileName.matches(BAKED_PREFIX + projectId + "_scene_\\d+(_\\w+)?\\.mp3");
+    }
+
+    /**
+     * True iff {@code displayName} is a copy of ANY scene page of {@code projectId} in the
+     * public Music folder: {@code baked_<page name>}, or that name with the {@code " (n)"} the
+     * media library adds before the extension when a page is baked again.
+     */
+    public static boolean isPublicPageCopyName(int projectId, String displayName)
+    {
+        return displayName != null && displayName.matches(
+                BAKED_PREFIX + projectId + "_scene_\\d+(_\\w+)?( \\(\\d+\\))?\\.mp3");
     }
 
     private static String nz(String s)

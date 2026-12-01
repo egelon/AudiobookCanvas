@@ -1,9 +1,11 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.res.Resources;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -23,7 +25,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-public class MediaStorageRepository
+public class MediaStorageRepository implements ProjectAudioCleanup.PublicMusic
 {
     Context context;
     
@@ -179,6 +181,52 @@ public class MediaStorageRepository
         }
     }
     
+    /**
+     * Where a book's baked pages are copied under the public Music folder, relative to it:
+     * {@code AudiobookCanvas/<audiobookName>}. The one place this path is built, for the copy
+     * ({@link #moveFileToMusicDirectory}) and for removing the copies of a deleted project.
+     */
+    public static String musicSubDir(String audiobookName)
+    {
+        return "AudiobookCanvas/" + audiobookName;
+    }
+
+    /**
+     * The audio files under {@code Music/<musicSubDir>} that the media library shows this app:
+     * its own, plus other apps' only where it holds a read permission. The filter is a LIKE
+     * prefix, so the answer can hold more than that folder; the caller matches exactly.
+     */
+    @Override
+    public List<ProjectAudioCleanup.PublicAudio> listPublicAudio(String musicSubDir)
+    {
+        List<ProjectAudioCleanup.PublicAudio> found = new ArrayList<>();
+        String[] columns = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.RELATIVE_PATH};
+        try (Cursor cursor = context.getContentResolver().query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, columns,
+                MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                new String[]{Environment.DIRECTORY_MUSIC + "/" + musicSubDir + "%"}, null))
+        {
+            while (cursor != null && cursor.moveToNext())
+            {
+                found.add(new ProjectAudioCleanup.PublicAudio(
+                        cursor.getLong(0), cursor.getString(1), cursor.getString(2)));
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Removes one file through the media library, the way it was written. Throws
+     * {@link SecurityException} for a file that is not this app's (any more).
+     */
+    @Override
+    public boolean deletePublicAudio(ProjectAudioCleanup.PublicAudio file)
+    {
+        Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, file.id);
+        return context.getContentResolver().delete(uri, null, null) > 0;
+    }
+
     public File copyResourceToFile(int resourceId, String fileName)
     {
         Resources resources = context.getResources();

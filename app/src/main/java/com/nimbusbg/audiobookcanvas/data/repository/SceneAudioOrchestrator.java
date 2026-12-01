@@ -731,8 +731,8 @@ public class SceneAudioOrchestrator
         // 3+4) Ambience render + single-pass bake, SERIALIZED across the job pool:
         // MediaCodec decoder/encoder instances are a scarce device resource, and the
         // lock also keeps the soundscape-resolution self-heal race-free.
-        final String musicRelPath = "AudiobookCanvas" + File.separator + audiobookName;
-        File bakedFile = new File(folder, "baked_" + pageFile.getName());
+        final String musicRelPath = MediaStorageRepository.musicSubDir(audiobookName);
+        File bakedFile = new File(folder, AudioFileNames.bakedPageFileName(pageFile.getName()));
         final String[] bakeError = new String[1];
         final String mixingCaption = application.getString(R.string.scene_caption_mixing);
         // Said before the lock: another scene's bake may hold it for a while.

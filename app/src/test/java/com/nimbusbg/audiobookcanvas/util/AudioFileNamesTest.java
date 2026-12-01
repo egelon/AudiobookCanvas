@@ -122,4 +122,56 @@ public class AudioFileNamesTest
         assertFalse(AudioFileNames.isScenePageFileName(12, "clip_" + "0".repeat(32) + ".mp3"));
         assertFalse(AudioFileNames.isScenePageFileName(12, "textBlock_3_Line_7.mp3"));
     }
+    // ---- baked pages: the bake output and its public Music copies (project delete) -------------
+
+    @Test
+    public void bakedPageName_isThePageNameWithThePrefix()
+    {
+        assertEquals("baked_13_scene_499.mp3",
+                AudioFileNames.bakedPageFileName(AudioFileNames.scenePageFileName(13, 499)));
+        assertEquals("baked_13_scene_499_bg_BG.mp3",
+                AudioFileNames.bakedPageFileName(AudioFileNames.scenePageFileName(13, 499, "bg_BG")));
+    }
+
+    @Test
+    public void bakedPageNames_matchOnlyTheirOwnProject()
+    {
+        assertTrue(AudioFileNames.isBakedPageFileName(13, "baked_13_scene_499.mp3"));
+        assertTrue(AudioFileNames.isBakedPageFileName(13, "baked_13_scene_499_bg_BG.mp3"));
+        assertFalse("project 1 is not project 13", AudioFileNames.isBakedPageFileName(1, "baked_13_scene_499.mp3"));
+        assertFalse(AudioFileNames.isBakedPageFileName(3, "baked_13_scene_499.mp3"));
+        assertFalse("scene 13 of project 1", AudioFileNames.isBakedPageFileName(13, "baked_1_scene_13.mp3"));
+        assertFalse(AudioFileNames.isBakedPageFileName(13, "baked_131_scene_4.mp3"));
+        assertFalse("the page itself is not its bake output", AudioFileNames.isBakedPageFileName(13, "13_scene_499.mp3"));
+        assertFalse("a block-era page", AudioFileNames.isBakedPageFileName(13, "baked_13_textBlock_4.mp3"));
+        assertFalse("numbered copies exist only in the media library",
+                AudioFileNames.isBakedPageFileName(13, "baked_13_scene_499 (1).mp3"));
+        assertFalse(AudioFileNames.isBakedPageFileName(13, "baked_13_scene_499.wav"));
+        assertFalse(AudioFileNames.isBakedPageFileName(13, null));
+    }
+
+    @Test
+    public void publicPageCopies_includeTheNumberedDuplicatesOfARebake()
+    {
+        assertTrue(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327.mp3"));
+        assertTrue(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327 (3).mp3"));
+        assertTrue(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327 (12).mp3"));
+        assertTrue(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327_bg_BG.mp3"));
+        assertTrue(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327_bg_BG (1).mp3"));
+    }
+
+    @Test
+    public void publicPageCopies_neverMatchAnotherProjectOrAnotherFile()
+    {
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "baked_18_scene_327.mp3"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "baked_81_scene_327 (1).mp3"));
+        assertFalse("scene 8 of project 1", AudioFileNames.isPublicPageCopyName(8, "baked_1_scene_8.mp3"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327 (x).mp3"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327 copy.mp3"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327(1).mp3"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "8_scene_327.mp3"));
+        assertFalse("a block-era page", AudioFileNames.isPublicPageCopyName(8, "baked_8_textBlock_4.mp3"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, "baked_8_scene_327.wav"));
+        assertFalse(AudioFileNames.isPublicPageCopyName(8, null));
+    }
 }

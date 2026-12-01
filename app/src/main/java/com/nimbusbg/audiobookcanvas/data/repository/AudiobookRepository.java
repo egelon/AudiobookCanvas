@@ -49,11 +49,15 @@ import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 public class AudiobookRepository
 {
@@ -66,13 +70,24 @@ public class AudiobookRepository
     // Kept for per-line clip-cache invalidation: the cached TTS clips live under
     // getExternalFilesDir(null)/<output_audiobook_path>/ (see lineClipFolder below).
     private final Application application;
+    private final AudiobookProjectDatabase database;
+    private final ProjectAudioCleanup.PublicMusic publicMusic;
     private LiveData<List<ProjectWithMetadata>> allProjects;
     private long lastInsertedRowID;
     private int lastInsertedProjID;
 
     public AudiobookRepository(Application application)
     {
-        AudiobookProjectDatabase database = AudiobookProjectDatabase.getInstance(application);
+        this(application, AudiobookProjectDatabase.getInstance(application),
+                new MediaStorageRepository(application));
+    }
+
+    /** Over a given database and public Music collection (tests: in-memory and a fake). */
+    AudiobookRepository(Application application, AudiobookProjectDatabase database,
+                        ProjectAudioCleanup.PublicMusic publicMusic)
+    {
+        this.database = database;
+        this.publicMusic = publicMusic;
         projectWithMetadataDao = database.projectWithMetadataDao();
         projectWithTextBlocksDao = database.projectWithTextBlocksDao();
         textBlockWithDataDao = database.textBlockWithDataDao();
@@ -161,36 +176,90 @@ public class AudiobookRepository
         });
     }
     
-    // Every project delete also removes the project's generated sounds (filesDir/ambience_gen/<id>/):
-    // their ambienceAsset rows go by CASCADE, the files only here.
+    // ---- deleting a project ---------------------------------------------------------------------
+    // Every way a project is deleted goes through deleteProjectsAndTheirAudio: the rows (the rest
+    // by CASCADE) and then the audio the rows do not own.
+
     public void deleteProjectWithMetadataById(int id, final DeletedItemListener onDeleteListener)
     {
-        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            projectWithMetadataDao.deleteProjectWithMetadataById(id);
-            SoundGenRepository.deleteProjectFiles(application, id);
-            onDeleteListener.onDelete();
-        });
+        deleteProjectsAndTheirAudio(Collections.singletonList(id), onDeleteListener);
     }
     
     public void deleteProjectsWithMetadataByIds(final List<Integer> ids, final DeletedItemListener onDeleteListener)
     {
+        deleteProjectsAndTheirAudio(new ArrayList<>(ids), onDeleteListener);
+    }
+
+    /** Despite its name it deletes the whole project, like {@link #deleteProjectWithMetadataById}. */
+    public void deleteTextBlocksByProjectId(int id, final DeletedItemListener onDeleteListener)
+    {
+        deleteProjectsAndTheirAudio(Collections.singletonList(id), onDeleteListener);
+    }
+
+    /**
+     * Delete the projects and the audio they leave behind ("permanently removes its audio"):
+     * <ul>
+     *   <li>each project's baked pages, in its app folder and the copies in the public
+     *       {@code Music/AudiobookCanvas/<folder>/} ({@link ProjectAudioCleanup#removePages});</li>
+     *   <li>the line clips no REMAINING project needs ({@link ProjectAudioCleanup#sweepClips}:
+     *       the clip folder is shared and a clip may be another project's too);</li>
+     *   <li>its generated sounds ({@code filesDir/ambience_gen/<id>/}: the rows go by CASCADE,
+     *       the files only here).</li>
+     * </ul>
+     * <b>The copy of the imported book ({@code filesDir/book_<id>.txt}) is deliberately LEFT on
+     * the device</b> (owner decision): do not add it here.
+     *
+     * <p>The files are removed AFTER the rows, on the same executor task. A file that cannot be
+     * removed is logged and never stops the delete: {@code onDelete} is always reported once the
+     * rows are gone (the screen navigates on it).</p>
+     */
+    private void deleteProjectsAndTheirAudio(final List<Integer> ids, final DeletedItemListener onDeleteListener)
+    {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            projectWithMetadataDao.deleteProjectsWithMetadataByIds(ids);
+            // The folder name is a column of the row: read it before the row goes.
+            Map<Integer, String> folderNames = new HashMap<>();
             for (Integer id : ids)
             {
-                SoundGenRepository.deleteProjectFiles(application, id);
+                AudiobookProject project = textBlockWithDataDao.getProjectByIdSync(id);
+                if (project != null && project.getOutput_audiobook_path() != null)
+                {
+                    folderNames.put(id, project.getOutput_audiobook_path());
+                }
+            }
+            projectWithMetadataDao.deleteProjectsWithMetadataByIds(ids);
+            try
+            {
+                removeAudioOfDeletedProjects(ids, folderNames);
+            }
+            catch (RuntimeException e)
+            {
+                android.util.Log.w("AudiobookRepository", "audio of deleted project(s) " + ids
+                        + " not fully removed: " + e);
             }
             onDeleteListener.onDelete();
         });
     }
 
-    public void deleteTextBlocksByProjectId(int id, final DeletedItemListener onDeleteListener)
+    private void removeAudioOfDeletedProjects(List<Integer> ids, Map<Integer, String> folderNames)
     {
-        AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            projectWithMetadataDao.deleteProjectWithMetadataById(id);
+        File appExternalDir = application.getExternalFilesDir(null);
+        // Swept once per folder, after every project of this delete is gone from the database.
+        Set<String> clipFolders = new LinkedHashSet<>();
+        for (Integer id : ids)
+        {
+            String folderName = folderNames.get(id);
+            // No row, no folder name: nothing is guessed for a project that was already gone.
+            if (folderName != null && appExternalDir != null)
+            {
+                ProjectAudioCleanup.removePages(appExternalDir, publicMusic, id, folderName);
+                clipFolders.add(folderName);
+            }
             SoundGenRepository.deleteProjectFiles(application, id);
-            onDeleteListener.onDelete();
-        });
+        }
+        for (String folderName : clipFolders)
+        {
+            ProjectAudioCleanup.sweepClips(database, new File(appExternalDir, folderName));
+        }
     }
     
     public LiveData<ProjectWithMetadata> getProjectWithMetadataById(int id)

@@ -357,3 +357,48 @@ the next one. Spec:
   for that class, run a whole book on one: watch the generator's peak beside a voice engine, the
   low-memory killer, the thermal status over a long run, and whether 2 threads beside a voicing
   job is still the right number.
+
+---
+
+## Audio files on disk: one folder for every book, and ids that come back
+
+**Status:** deferred (2026-12-01, pre-existing-bug pass). Current approach: a project's pages
+and line clips live in `<external files>/<output_audiobook_path>/`, its page copies in
+`Music/AudiobookCanvas/<output_audiobook_path>/`, and a page is found by its name
+(`<projectId>_scene_<sceneId>[_<lang>].mp3`). The clip sweep and the project delete are safe
+in a shared folder now (`LineClipSweeper`, `ProjectAudioCleanup`); the items below are what
+the folder layout itself still costs.
+
+- **Every project gets the folder name "New Audiobook".** `output_audiobook_path` is the
+  default audiobook title unless the user changes it, whatever the book is called, so all
+  books share one app folder and one public Music folder.
+  *Why it matters:* the public folder is what the user sees in a music player: every book's
+  pages mixed in one album-like folder, told apart only by project id.
+  *Why not now:* a per-book folder (the book's title, or the project id) means moving the
+  existing pages, clips and Music copies, and deciding what a title change does to them.
+- **A renamed audiobook leaves its old folder behind.** Changing the audiobook name changes
+  `output_audiobook_path`; nothing moves. The old pages, clips and Music copies stay under the
+  old name, the project looks unbaked, and a later delete cleans only the folder the project
+  has at that moment (deliberately: a file is matched by project id and folder, never by id
+  alone).
+- **Project and scene ids restart after a destructive migration** (the pre-release stance
+  wipes the database, not the files). An old `N_scene_M.mp3` can then be taken for a new
+  scene's existing page (not observed), and an old `baked_N_scene_M.mp3` in public Music is
+  removed with the NEW project N. `PlaybackPositionStore` resume points are keyed by project
+  id in the same way.
+  *Way out:* a per-install generation (or a project UUID) in the folder or the file name; or
+  wipe the app's audio folders in the destructive-migration callback. It ends with the first
+  release, when migrations become additive again.
+- **A scene job that is already voicing when its project is deleted** still publishes its
+  page and Music copy afterwards (a queued job, or one before its second line read, stops by
+  itself: the rows are gone). The page then stays until the folder is cleaned by hand.
+  *Way out:* check that the project still exists right before the publish, or cancel the
+  project's jobs from the delete.
+- **"Clear audio cache" wipes the whole shared folder's clips.**
+  `AudiobookRepository.clearLineClipCache` deletes every clip in the project's folder, so
+  with the default name it also clears the other books' caches (the same loss the clip sweep
+  had). With `LineClipSweeper` it can become "the clips only THIS project needs": a sweep in
+  which this project keeps nothing live.
+  *Why not now:* it changes what the button does (a line whose clip another book shares
+  would no longer be made again), which is the owner's call.
+
