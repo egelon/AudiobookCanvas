@@ -100,9 +100,10 @@ final class SceneSoundSource
     /**
      * @param generator      asked only when a job really generates, so a phone that never does never
      *                       builds the generator
-     * @param anotherJobBusy scene id -> a scene job other than that scene's is making voices or
-     *                       mixing. The generator asks on its engine thread as the scene's batch
-     *                       starts (it then takes fewer threads), so it must not block
+     * @param anotherJobBusy scene id -> a scene job other than that scene's is queued or running
+     *                       (it still has work to do). The generator asks on its engine thread as
+     *                       the scene's batch starts (it then takes fewer threads), so it must not
+     *                       block
      */
     SceneSoundSource(Context context, AudiobookProjectDatabase database, Supplier<SoundGenRepository> generator,
                      IntPredicate anotherJobBusy)

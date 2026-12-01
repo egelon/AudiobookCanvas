@@ -68,9 +68,9 @@ public final class SoundGenPacing
     }
 
     /**
-     * The engine's worker threads for one batch: fewer while another scene job is busy (its voices
-     * are being made, or its page mixed, at the same time), so the two together do not overheat the
-     * phone.
+     * The engine's worker threads for one batch: fewer when another scene job is busy as the batch
+     * starts, i.e. queued or running with work left (its voices will be made, or its page mixed,
+     * beside this batch), so the two together heat the phone less.
      */
     public static int threads(boolean anotherJobBusy)
     {
