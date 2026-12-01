@@ -27,6 +27,12 @@ import java.util.Locale;
  * JSON-schema grammar applies from the first token; temperature 0.2; 16K context). CPU cores come from
  * Settings ({@code LlmProviderPreferences.getLocalThreads}, default 4: the phone overheats on 6).
  *
+ * <p>The 16K window is the one the lab and the phone replay were scored with, and it is not raised for a
+ * large request: the phone reads about 33 prompt tokens a second, so a request near the window costs
+ * about eight minutes before the first reply token, and a larger window costs memory on the 8 GB phones
+ * that already struggle. Instead the client tells the chain its window ({@code contextTokens}), and the
+ * chain keeps the one request that grows with the number of scenes (the sound pass) inside it.</p>
+ *
  * <p>Model: the first {@code *.gguf} whose name contains "gemma" in
  * {@code getExternalFilesDir(null)/llm_models/} (where the LLM spike reads it). Loaded on first use
  * (~5 GB of RAM) and kept loaded for the following chunks; {@link #release} frees it. The CPU gate
@@ -158,44 +164,63 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         cancelled = false;
         final Context app = ctx.getApplicationContext();
         final LlamaSpike engine = llm;
-        return (name, system, user, schema, seed, maxTokens) ->
+        return new LlmClient()
         {
-            long t0 = System.currentTimeMillis();
-            LlamaSpike.Result r;
-            synchronized (LocalGemmaFactory.this)
+            /** The chain plans its requests against this window ({@code ChainBudget}). */
+            @Override
+            public int contextTokens()
             {
-                // Battery reserve (Settings): below it and not charging, stop before this step.
-                String low = BatteryReserve.blockReason(app);
-                if (low != null) { throw new IOException(BatteryReserve.ERROR_PREFIX + low); }
-                coolDown(app);
-                LlamaSpike.pinCurrentThread(mask);   // the calling thread may also run cloud calls; re-pin
-                final long genStart[] = {0};
-                r = engine.generate(new String[]{"system", "user"}, new String[]{system, user}, schema.toString(),
-                        false, maxTokens, TEMPERATURE, seed, (promptDone, promptTotal, generated, piece) ->
-                        {
-                            // Live status for the import / preparing screens (ModelActivity throttles posts).
-                            if (generated == 0)
-                            {
-                                ModelActivity.reading(promptDone, promptTotal);
-                            }
-                            else
-                            {
-                                long now = System.currentTimeMillis();
-                                if (genStart[0] == 0) { genStart[0] = now; }
-                                double secs = Math.max(0.001, (now - genStart[0]) / 1000.0);
-                                ModelActivity.writing(generated, generated > 1 ? (generated - 1) / secs : 0);
-                            }
-                            return true;
-                        });
+                return CONTEXT_TOKENS;
             }
-            lastGenerationEnd = android.os.SystemClock.elapsedRealtime();
-            Log.i(TAG, String.format(Locale.US, "%s: %d prompt tok (%.1f/s), %d gen tok (%.1f/s), stop=%s, %d s",
-                    name, r.promptTokens, r.promptTokensPerSec(), r.genTokens, r.genTokensPerSec(), r.stop,
-                    (System.currentTimeMillis() - t0) / 1000));
-            if ("cancelled".equals(r.stop)) { throw new IOException("cancelled"); }
-            // A cut reply (length / context_full) keeps its complete members; the decoders default the rest.
-            JsonObject data = JsonSalvage.parseObject(r.content);
-            return data;
+
+            @Override
+            public JsonObject call(String name, String system, String user, JsonObject schema, int seed, int maxTokens)
+                    throws IOException
+            {
+                long t0 = System.currentTimeMillis();
+                LlamaSpike.Result r;
+                synchronized (LocalGemmaFactory.this)
+                {
+                    // Battery reserve (Settings): below it and not charging, stop before this step.
+                    String low = BatteryReserve.blockReason(app);
+                    if (low != null) { throw new IOException(BatteryReserve.ERROR_PREFIX + low); }
+                    coolDown(app);
+                    LlamaSpike.pinCurrentThread(mask);   // the calling thread may also run cloud calls; re-pin
+                    final long genStart[] = {0};
+                    r = engine.generate(new String[]{"system", "user"}, new String[]{system, user}, schema.toString(),
+                            false, maxTokens, TEMPERATURE, seed, (promptDone, promptTotal, generated, piece) ->
+                            {
+                                // Live status for the import / preparing screens (ModelActivity throttles posts).
+                                if (generated == 0)
+                                {
+                                    ModelActivity.reading(promptDone, promptTotal);
+                                }
+                                else
+                                {
+                                    long now = System.currentTimeMillis();
+                                    if (genStart[0] == 0) { genStart[0] = now; }
+                                    double secs = Math.max(0.001, (now - genStart[0]) / 1000.0);
+                                    ModelActivity.writing(generated, generated > 1 ? (generated - 1) / secs : 0);
+                                }
+                                return true;
+                            });
+                }
+                lastGenerationEnd = android.os.SystemClock.elapsedRealtime();
+                Log.i(TAG, String.format(Locale.US, "%s: %d prompt tok (%.1f/s), %d gen tok (%.1f/s), stop=%s, %d s",
+                        name, r.promptTokens, r.promptTokensPerSec(), r.genTokens, r.genTokensPerSec(), r.stop,
+                        (System.currentTimeMillis() - t0) / 1000));
+                if ("cancelled".equals(r.stop)) { throw new IOException("cancelled"); }
+                if ("context_full".equals(r.stop))
+                {
+                    // The chain keeps its sound request inside the window; any other request that ends here
+                    // was larger than the window allows (a chunk size far above the default).
+                    Log.w(TAG, name + ": the reply was cut, the " + CONTEXT_TOKENS + "-token context is full ("
+                            + r.promptTokens + " prompt + " + r.genTokens + " reply tokens)");
+                }
+                // A cut reply (length / context_full) keeps its complete members; the decoders default the rest.
+                JsonObject data = JsonSalvage.parseObject(r.content);
+                return data;
+            }
         };
     }
 

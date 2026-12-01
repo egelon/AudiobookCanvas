@@ -25,7 +25,11 @@ import java.util.Map;
  * lines, every entry a verbatim substring, so span mapping is exact); {@code cast} lists only the people
  * of THIS chunk, alias-cleaned (the app never drops roster people missing from a cast).</p>
  *
- * <p>SYNCHRONOUS: {@link #run} makes up to 12 network calls; must run on a background executor.</p>
+ * <p>For a model with a context window (the on-device one) the sound pass is checked against it before
+ * it is sent, and split when it does not fit: see {@link #soundCues}.</p>
+ *
+ * <p>SYNCHRONOUS: {@link #run} makes up to 12 model calls (six passes, a second seed each), more when the
+ * sound pass is split; must run on a background executor.</p>
  */
 public final class ExtractionChain
 {
@@ -53,6 +57,9 @@ public final class ExtractionChain
 
         /** A pass is about to send its request (1-based index). */
         default void onPassStart(String pass, int index, int total) { }
+
+        /** Something worth a log line happened inside a pass (e.g. a request did not fit the model's window). */
+        default void onNote(String note) { }
     }
 
     static final int PASSES = 6;
@@ -116,14 +123,85 @@ public final class ExtractionChain
         List<JsonObject> scenes = ChainPasses.scenesDecode(segs,
                 call(ChainPasses.scenes(segs, speakers, people, openScene, pov), progress, 4));
         tick(progress, "scenes", 4);
-        List<JsonArray> cues = ChainPasses.soundDecode(
-                call(ChainPasses.sound(inputLines, scenes, ChainText.string(profile, "genre", ""), vocab, prod), progress, 5),
-                scenes.size());
+        List<JsonArray> cues = soundCues(inputLines, scenes, ChainText.string(profile, "genre", ""), progress);
         for (int k = 0; k < scenes.size(); k++) { scenes.get(k).add("sound_cues", cues.get(k)); }
         tick(progress, "sound", 5);
         Map<String, JsonObject> delivery = ChainPasses.deliveryDecode(segs, call(ChainPasses.delivery(segs, speakers), progress, 6));
         tick(progress, "delivery", 6);
         return ChainPasses.assemble(segs, inputLines.size(), profile, cleaned, speakers, scenes, delivery);
+    }
+
+    /**
+     * The sound pass: the lab's ONE request for all scenes, unless the model has a context window
+     * ({@link LlmClient#contextTokens}) and that request, with room for its reply, does not fit it
+     * ({@link ChainBudget}, checked before anything is sent). The request gives every scene the whole
+     * input lines it touches, so scenes that start inside one line each bring that line along (finding F9:
+     * a one-line chunk, about eight scenes, 15,027 prompt tokens in a 16,384 window).
+     *
+     * <p>Over the window, in this order: (1) only the scenes {@link ChainPasses#assemble} keeps are asked
+     * (it drops the cues of a scene folded into an earlier one, and the kept scenes share no line);
+     * (2) these go out in consecutive batches that fit, each the same request on fewer scenes; (3) a
+     * scene that does not fit even alone is not sent and gets no sounds. A request that fits is never
+     * changed, so it stays byte-identical with the lab's.</p>
+     */
+    private List<JsonArray> soundCues(List<String> inputLines, List<JsonObject> scenes, String genre, Progress progress)
+            throws IOException
+    {
+        int window = client.contextTokens();
+        ChainPasses.Req all = ChainPasses.sound(inputLines, scenes, genre, vocab, prod);
+        int need = window > 0 ? soundTokens(all, scenes.size()) : 0;
+        if (ChainBudget.fits(need, window))
+        {
+            return ChainPasses.soundDecode(call(all, progress, 5), scenes.size());
+        }
+        List<Integer> kept = ChainPasses.keptScenes(scenes);
+        note(progress, "sound pass: " + scenes.size() + " scenes need about " + need + " tokens, the model reads "
+                + window + ": asking the " + kept.size() + " scene(s) the app keeps, in requests that fit");
+        List<JsonArray> out = new ArrayList<>();
+        for (int k = 0; k < scenes.size(); k++) { out.add(new JsonArray()); }
+        int from = 0;
+        while (from < kept.size())
+        {
+            int to = from + 1;
+            ChainPasses.Req batch = soundOf(inputLines, scenes, kept, from, to, genre);
+            if (!ChainBudget.fits(soundTokens(batch, 1), window))
+            {
+                note(progress, "sound pass: scene " + (kept.get(from) + 1) + " alone needs about " + soundTokens(batch, 1)
+                        + " tokens, the model reads " + window + ": not sent, the scene gets no sounds");
+                from = to;
+                continue;
+            }
+            while (to < kept.size())
+            {
+                ChainPasses.Req more = soundOf(inputLines, scenes, kept, from, to + 1, genre);
+                if (!ChainBudget.fits(soundTokens(more, to + 1 - from), window)) { break; }
+                batch = more;
+                to++;
+            }
+            List<JsonArray> cues = ChainPasses.soundDecode(call(batch, progress, 5), to - from);
+            for (int k = from; k < to; k++) { out.set(kept.get(k), cues.get(k - from)); }
+            from = to;
+        }
+        return out;
+    }
+
+    /** The sound request for the kept scenes {@code from} (inclusive) to {@code to} (exclusive). */
+    private ChainPasses.Req soundOf(List<String> inputLines, List<JsonObject> scenes, List<Integer> kept, int from, int to,
+                                    String genre)
+    {
+        List<JsonObject> part = new ArrayList<>();
+        for (int k = from; k < to; k++) { part.add(scenes.get(kept.get(k))); }
+        return ChainPasses.sound(inputLines, part, genre, vocab, prod);
+    }
+
+    private static int soundTokens(ChainPasses.Req r, int sceneCount)
+    {
+        return ChainBudget.soundRequestTokens(r.system, r.user, sceneCount);
+    }
+
+    private static void note(Progress p, String note)
+    {
+        if (p != null) { p.onNote(note); }
     }
 
     private static void tick(Progress p, String pass, int done)

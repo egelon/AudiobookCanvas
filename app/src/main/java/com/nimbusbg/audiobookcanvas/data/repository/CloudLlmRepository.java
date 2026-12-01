@@ -204,6 +204,13 @@ public final class CloudLlmRepository
                             ModelActivity.stepStarted(model, pass, index, total);
                             if (progress != null) { progress.onPassStart(pass, index, total); }
                         }
+
+                        @Override
+                        public void onNote(String note)
+                        {
+                            Log.w(TAG, note);   // e.g. a request that did not fit the on-device model's window
+                            if (progress != null) { progress.onNote(note); }
+                        }
                     };
                     content = new ExtractionChain(client, SemanticVocabulary.KEYS)
                             .run(chunkText, languageCode, roster, carry, tracked).toString();

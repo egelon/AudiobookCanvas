@@ -585,6 +585,25 @@ final class ChainPasses
 
     // ---------------------------------------------------------------- assembly (chain.py assemble)
 
+    /**
+     * The scenes {@link #assemble} keeps, as indices into {@code scenes}: the app maps scenes by input line,
+     * so a scene that starts in a line an earlier kept scene already reaches is folded into that scene, and
+     * its own fields (its sound cues too) are dropped.
+     */
+    static List<Integer> keptScenes(List<JsonObject> scenes)
+    {
+        List<Integer> kept = new ArrayList<>();
+        int lastLine = -1;
+        for (int k = 0; k < scenes.size(); k++)
+        {
+            JsonObject sc = scenes.get(k);
+            if (sc.get("start_input_line").getAsInt() <= lastLine) { continue; }
+            kept.add(k);
+            lastLine = sc.get("end_input_line").getAsInt();
+        }
+        return kept;
+    }
+
     /** The production JSON object ({@code book_profile, cast, scene_breakdown, ner_block}) the app parses. */
     static JsonObject assemble(List<ChainSegment> segs, int inputLineCount, JsonObject profile, List<JsonObject> cast,
                                List<String> speakers, List<JsonObject> scenes, Map<String, JsonObject> delivery)
@@ -607,12 +626,12 @@ final class ChainPasses
             ner.add(e);
         }
         List<JsonObject> sb = new ArrayList<>();
-        int lastLine = -1;
+        Set<Integer> kept = new HashSet<>(keptScenes(scenes));
         for (int k = 0; k < scenes.size(); k++)
         {
             JsonObject sc = scenes.get(k);
             int a = sc.get("start_input_line").getAsInt(), b = sc.get("end_input_line").getAsInt();
-            if (a <= lastLine)
+            if (!kept.contains(k))
             {
                 // two scenes starting inside one input line: the app maps scenes by input line
                 if (!sb.isEmpty())
@@ -634,7 +653,6 @@ final class ChainPasses
             s.add("pov_character", sc.has("pov_character") ? sc.get("pov_character") : new JsonPrimitive(""));
             s.add("sound_cues", sc.has("sound_cues") ? sc.get("sound_cues") : new JsonArray());
             sb.add(s);
-            lastLine = b;
         }
         JsonArray sbArr = new JsonArray();
         for (int k = 0; k < sb.size(); k++)

@@ -17,4 +17,15 @@ public interface LlmClient
      */
     JsonObject call(String name, String system, String user, JsonObject schema, int seed, int maxTokens)
             throws IOException;
+
+    /**
+     * The model's context window in tokens, prompt and reply together, when the chain has to plan for it;
+     * 0 when it does not (the cloud models read far more than a chunk's requests). With a window, the
+     * chain checks a request that grows with the number of scenes against it BEFORE sending
+     * ({@link ChainBudget}).
+     */
+    default int contextTokens()
+    {
+        return 0;
+    }
 }

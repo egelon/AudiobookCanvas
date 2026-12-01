@@ -404,3 +404,41 @@ items below are what the folder layout itself still costs.
   *Why not now:* both sit in code no JVM test reaches (the engines), and what they save is
   bounded by the two scenes that can run at once.
 
+
+---
+
+## Analysis chain: the sound pass and the on-device window
+
+**Status:** deferred (2026-12-01, pre-existing-bug pass, finding F9). Current approach: the
+sound request is the lab's (`chains/best8.json`, sound v5) whenever it fits the model's context
+window; only a request that does not fit is cut down, by the app (`ExtractionChain.soundCues`,
+`ChainBudget`; data-layer contract, item (9)). The items below would change the lab's prompt
+bytes or the debug engine, so they were not done with the fix.
+
+- **Ask only the scenes the assembly keeps, always.** `assemble` drops the cues of a scene that
+  starts inside a line an earlier scene reaches, and the sound pass still asks for them whenever
+  the request fits: three scenes inside one 2,500-token line are a request of about 8,000 tokens
+  that fits the window, takes about four minutes to read on the phone, and keeps one scene's
+  cues.
+  *Way out:* build the sound request from `keptScenes` in `lab/passes2.py sound_build` /
+  `chain.py` and in `ExtractionChain` together.
+  *Why not now:* it changes lab requests, so it needs the lab's steps: a new sound variant and
+  chain config, 5 seeds x dev chunks on Gemma (`run_pass.py sound`, LM Studio), the judge
+  packet and a `LEDGER.md` row, then `export_chain_golden.py` and the replay test.
+- **Give a scene its own segments, not whole input lines.** A scene starts and ends on
+  segments, and the sound pass shows it the lines those segments lie in, so two scenes in one
+  line read the same text. Same lab steps as above; it would also let the app keep a scene that
+  starts inside a line (today the app maps scenes by input line).
+- **An exact token count before generating.** The check is an estimate (the app's cl100k count
+  with a 10% margin), calibrated on English only. The engine knows the exact count after
+  tokenizing, before it reads anything, but refuses only a prompt that leaves under 64 tokens
+  (`llama_spike_jni.cpp`), so a prompt that fits with too little room for its reply still runs
+  to `context_full` (logged as a warning by `LocalGemmaFactory`).
+  *Way out:* a `tokenCount(roles, contents)` entry in `:llamaspike`, used by the client for the
+  check; or a reply-room argument to the native guard.
+  *Why not now:* native code that only a phone run can check.
+- **The other five passes are not checked.** Each holds the chunk once, so they fit at the
+  default chunk size (about 2,400 to 2,900 prompt tokens on the phone for a 1,650-token chunk),
+  but a chunk size set near the window fails every chunk at its first request.
+  *Way out:* cap the chunk size offered while the on-device model is selected, or check it when
+  processing starts.

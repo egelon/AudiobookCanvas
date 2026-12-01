@@ -97,7 +97,9 @@ under `runs/`.
 
 **The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best8.json` (best6 + the v2 speech-tag rules, the wider speaker choice list and whole-word label
 counts: speakers v25).
-It must stay byte-identical to `chain.py`:
+It must stay byte-identical to `chain.py` (one app-side exception: a sound request too large for a model's
+context window, which the lab could not have run either, is cut down by the app; the data-layer CLAUDE.md
+has the rule):
 - `gen_java_prompts.py [chain config]` regenerates `ChainPrompts.java` from the variants; never hand-edit it.
   A variant OPTION change must also be ported in `ChainPasses`.
 - `export_chain_golden.py` runs `chain.py` against a seeded fake model and records every request and reply
