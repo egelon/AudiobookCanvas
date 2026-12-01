@@ -53,6 +53,10 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:testDebugUnitTest --co
 # Full debug APK
 JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=plain
 
+# Release gate: lint's fatal checks. assembleRelease runs it; no debug task does,
+# so a resource mistake (e.g. a dimen declared only under values-w840dp) shows up here first
+JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:lintVitalRelease --console=plain
+
 # Single instrumented test (e.g. Room MigrationTest — needs a device/emulator)
 JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew :app:connectedDebugAndroidTest --tests <ClassName>
 ```
