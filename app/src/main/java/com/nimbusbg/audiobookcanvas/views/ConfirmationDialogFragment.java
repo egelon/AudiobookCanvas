@@ -14,12 +14,17 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
  * dismissed when the host is recreated. The positive (confirm) outcome is delivered
  * back to the host through the Fragment Result API under the caller-supplied request
  * key, so the host re-receives it after recreation by re-registering its listener.
+ *
+ * <p>The message is a string resource, or a text made at run time (the delete dialogs name
+ * the projects they delete). Both travel in the fragment's arguments, so the text is the
+ * same after the host is recreated.</p>
  */
 public class ConfirmationDialogFragment extends DialogFragment
 {
     private static final String ARG_REQUEST_KEY = "request_key";
     private static final String ARG_TITLE_RES = "title_res";
     private static final String ARG_MESSAGE_RES = "message_res";
+    private static final String ARG_MESSAGE_TEXT = "message_text";
     private static final String ARG_POSITIVE_RES = "positive_res";
     private static final String ARG_NEGATIVE_RES = "negative_res";
 
@@ -41,15 +46,34 @@ public class ConfirmationDialogFragment extends DialogFragment
         return fragment;
     }
 
+    /** As the other {@code newInstance}, with a message made at run time instead of a resource. */
+    public static ConfirmationDialogFragment newInstance(String requestKey, int titleRes,
+                                                         String message, int positiveRes,
+                                                         int negativeRes)
+    {
+        ConfirmationDialogFragment fragment = newInstance(requestKey, titleRes, 0, positiveRes, negativeRes);
+        fragment.requireArguments().putString(ARG_MESSAGE_TEXT, message);
+        return fragment;
+    }
+
     @NonNull
     @Override
     public Dialog onCreateDialog(Bundle savedInstanceState)
     {
         Bundle args = requireArguments();
         final String requestKey = args.getString(ARG_REQUEST_KEY);
-        return new MaterialAlertDialogBuilder(requireContext())
+        final String messageText = args.getString(ARG_MESSAGE_TEXT);
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext());
+        if (messageText != null)
+        {
+            builder.setMessage(messageText);
+        }
+        else
+        {
+            builder.setMessage(args.getInt(ARG_MESSAGE_RES));
+        }
+        return builder
                 .setTitle(args.getInt(ARG_TITLE_RES))
-                .setMessage(args.getInt(ARG_MESSAGE_RES))
                 .setNegativeButton(args.getInt(ARG_NEGATIVE_RES), null)
                 .setPositiveButton(args.getInt(ARG_POSITIVE_RES), (dialog, which) -> {
                     Bundle result = new Bundle();
