@@ -385,7 +385,9 @@ the folder layout itself still costs.
   wipes the database, not the files). An old `N_scene_M.mp3` can then be taken for a new
   scene's existing page (not observed), and an old `baked_N_scene_M.mp3` in public Music is
   removed with the NEW project N. `PlaybackPositionStore` resume points are keyed by project
-  id in the same way.
+  id in the same way. The delete also runs, with no dialog, when an import is abandoned
+  (`TextChunkingViewModel.cleanupProject`): that project never had a page, so any
+  `N_scene_*` it removes there is an earlier generation's file.
   *Way out:* a per-install generation (or a project UUID) in the folder or the file name; or
   wipe the app's audio folders in the destructive-migration callback. It ends with the first
   release, when migrations become additive again.
