@@ -372,6 +372,8 @@ items below are what the folder layout itself still costs.
 - **Every project gets the folder name "New Audiobook".** `output_audiobook_path` is the
   default audiobook title unless the user changes it, whatever the book is called, so all
   books share one app folder and one public Music folder.
+  (The title a picked book file fills in on the New Project screen is the book's title only;
+  it does not reach this path.)
   *Why it matters:* the public folder is what the user sees in a music player: every book's
   pages mixed in one album-like folder, told apart only by project id.
   *Why not now:* a per-book folder (the book's title, or the project id) means moving the
@@ -449,18 +451,14 @@ bytes or the debug engine, so they were not done with the fix.
 
 **Status:** deferred (2026-12-01). Current approach: the delete dialogs name the projects they
 delete (card name, project name when it differs, book file, scene count; `util/DeleteDialogMessage`),
-and picking a book file names the PROJECT after it (`util/ProjectNameAutoFill`).
+and picking a book file names the project AND the book after it (`util/NewProjectAutoFill`), so
+a fresh import's shelf card reads its file's name.
 
-- **A fresh import still reads "New Audiobook" on the shelf.** The card, the project screen's
-  header and the player show the BOOK TITLE first (`BookCloth.displayTitle`) and the project
-  name only without one. The picked file fills in the project name, not the title, so three
-  untouched imports are still three "New Audiobook" cards; only the dialog and the project
-  screen's name field tell them apart.
-  *Way out:* fill the title from the file by the same rule, or show the book file's name on the
-  card.
-  *Why not now:* the title is not display-only. It is the book context of the translation
-  prompt (`SceneAudioOrchestrator.buildBookContext`) and the player's media title, so a file
-  name there is the owner's call.
+- **Projects made before that keep "New Audiobook" on their cards.** The card shows the book
+  title first (`BookCloth.displayTitle`), and nothing renames an existing project: only the
+  delete dialog (book file, scene count) and the project screen tell such cards apart.
+  *Way out:* show the book file's name on the card, or rename them once from their book file.
+  *Why not now:* a one-off for the owner's own installs; renaming them by hand does the same.
 - **Delete removes what is selected when it is confirmed, not what the dialog named.** The
   dialog opens only when the two are equal (`DeleteConfirmation.names`) and is modal, so they
   cannot drift today.
