@@ -365,9 +365,9 @@ the next one. Spec:
 **Status:** deferred (2026-12-01, pre-existing-bug pass). Current approach: a project's pages
 and line clips live in `<external files>/<output_audiobook_path>/`, its page copies in
 `Music/AudiobookCanvas/<output_audiobook_path>/`, and a page is found by its name
-(`<projectId>_scene_<sceneId>[_<lang>].mp3`). The clip sweep and the project delete are safe
-in a shared folder now (`LineClipSweeper`, `ProjectAudioCleanup`); the items below are what
-the folder layout itself still costs.
+(`<projectId>_scene_<sceneId>[_<lang>].mp3`). The clip sweep, the project delete and "Clear
+audio cache" are safe in a shared folder now (`LineClipSweeper`, `ProjectAudioCleanup`); the
+items below are what the folder layout itself still costs.
 
 - **Every project gets the folder name "New Audiobook".** `output_audiobook_path` is the
   default audiobook title unless the user changes it, whatever the book is called, so all
@@ -396,11 +396,4 @@ the folder layout itself still costs.
   itself: the rows are gone). The page then stays until the folder is cleaned by hand.
   *Way out:* check that the project still exists right before the publish, or cancel the
   project's jobs from the delete.
-- **"Clear audio cache" wipes the whole shared folder's clips.**
-  `AudiobookRepository.clearLineClipCache` deletes every clip in the project's folder, so
-  with the default name it also clears the other books' caches (the same loss the clip sweep
-  had). With `LineClipSweeper` it can become "the clips only THIS project needs": a sweep in
-  which this project keeps nothing live.
-  *Why not now:* it changes what the button does (a line whose clip another book shares
-  would no longer be made again), which is the owner's call.
 

@@ -265,7 +265,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
     <string name="clear_audio_cache_btn_label">Clear audio cache</string>
     <string name="clear_audio_cache_dialog_title">Clear audio cache?</string>
-    <string name="clear_audio_cache_dialog_message">This deletes every cached voice line for this audiobook. The next time you generate audio for any scene, ALL of its voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
+    <string name="clear_audio_cache_dialog_message">This deletes the cached voice lines of this audiobook. Your other audiobooks keep theirs. The next time you generate audio for one of its scenes, the scene\'s voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
     <string name="action_clear_cache">Clear cache</string>
     <string name="audio_cache_cleared_toast">Audio cache cleared</string>
     <string name="open_audiobook_btn_label">Open audiobook</string>

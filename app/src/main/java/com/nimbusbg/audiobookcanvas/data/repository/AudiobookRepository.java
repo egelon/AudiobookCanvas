@@ -13,7 +13,6 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithMetadataDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.ProjectWithTextBlocksDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.SceneDao;
 import com.nimbusbg.audiobookcanvas.data.local.dao.TextBlockWithDataDao;
-import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AppInfo;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
@@ -43,7 +42,6 @@ import com.nimbusbg.audiobookcanvas.util.LineSpanMapper;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.CastOp;
 import com.nimbusbg.audiobookcanvas.util.CastReconciler;
-import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.data.network.CastUpdate;
 import com.nimbusbg.audiobookcanvas.data.listeners.CastUpdateListener;
 
@@ -109,52 +107,47 @@ public class AudiobookRepository
     private File lineClipFolder(int projectId)
     {
         AudiobookProject project = textBlockWithDataDao.getProjectByIdSync(projectId);
-        if (project == null)
+        File appExternalDir = application.getExternalFilesDir(null);
+        if (project == null || project.getOutput_audiobook_path() == null || appExternalDir == null)
         {
             return null;
         }
-        return new File(application.getExternalFilesDir(null), project.getOutput_audiobook_path());
-    }
-
-    private static void deleteClip(File clip)
-    {
-        if (clip.isFile() && !clip.delete())
-        {
-            android.util.Log.w("AudiobookRepository", "Could not delete cached line clip " + clip);
-        }
+        return new File(appExternalDir, project.getOutput_audiobook_path());
     }
 
     /**
-     * User-driven "clear audio cache": delete EVERY cached per-line clip of the project
-     * — content-addressed ({@code clip_<hash>.mp3}) and any legacy block-named leftovers
-     * plus the obsolete voice-mode marker. After this, generating audio for ANY scene
-     * re-synthesizes all of its lines — full latency and, for network voices, full cost.
-     * Callers must confirm with the user first. Scene pages are kept.
+     * User-driven "clear audio cache" of ONE book: delete the cached per-line clips this
+     * project produces and no OTHER project needs
+     * ({@link ProjectAudioCleanup#sweepClipsNoOtherProjectNeeds}, the rule a project delete
+     * uses). The folder is shared by every book imported under the same audiobook name, so
+     * another book's clips stay, under every voice engine, and so does a clip both books speak.
+     * What is stale for every book goes too, as in any sweep: clips no project produces, the
+     * legacy block-named leftovers and the obsolete voice-mode marker.
+     *
+     * <p>After this, generating audio for a scene of this book re-synthesizes its lines (all
+     * but those another book shares): full latency and, for network voices, full cost. Callers
+     * must confirm with the user first. Scene pages are kept. A project that is gone has no
+     * known folder: nothing is touched, and {@code onDelete} is still reported.</p>
      */
     public void clearLineClipCache(int projectId, final DeletedItemListener onDeleteListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
-            File folder = lineClipFolder(projectId);
-            File[] files = (folder == null) ? null : folder.listFiles();
             int purged = 0;
-            if (files != null)
+            try
             {
-                for (File f : files)
+                File folder = lineClipFolder(projectId);
+                if (folder != null)
                 {
-                    boolean isMarker = VoicePreferences.CLIP_CACHE_MODE_MARKER.equals(f.getName());
-                    if (AudioFileNames.isClipFileName(f.getName())
-                            || TextBlock.isLineAudioFileName(f.getName()) || isMarker)
-                    {
-                        deleteClip(f);
-                        if (!isMarker)
-                        {
-                            purged++;
-                        }
-                    }
+                    purged = ProjectAudioCleanup.sweepClipsNoOtherProjectNeeds(database, folder, projectId);
                 }
             }
+            catch (RuntimeException e)
+            {
+                android.util.Log.w("AudiobookRepository", "clearLineClipCache: project " + projectId
+                        + " not cleared: " + e);
+            }
             android.util.Log.d("AudiobookRepository", "clearLineClipCache: project " + projectId
-                    + " — " + purged + " cached clip(s) deleted");
+                    + " — " + purged + " cached file(s) deleted");
             if (onDeleteListener != null)
             {
                 onDeleteListener.onDelete();
