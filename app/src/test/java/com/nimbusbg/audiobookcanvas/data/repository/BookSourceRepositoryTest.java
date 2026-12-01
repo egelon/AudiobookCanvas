@@ -71,13 +71,37 @@ public class BookSourceRepositoryTest {
         }
     }
 
+    // A span past the end of the file is a damaged or truncated book copy, not a caller bug:
+    // it is an IOException, so a caller that handles a failed read (a chunk fails and is
+    // retried, then the run halts) handles it, instead of the app dying.
     @Test
-    public void readSpan_endBeyondLength_throws() throws Exception {
+    public void readSpan_endBeyondLength_isAnIoException() throws Exception {
         File f = writeTempBook();
         try {
             BookSourceRepository.readSpan(f, 0, f.length() + 1);
-            fail("expected IllegalArgumentException for end > length");
-        } catch (IllegalArgumentException expected) {
+            fail("expected IOException for end > length");
+        } catch (IllegalArgumentException wrong) {
+            fail("end > length must be an IOException, not " + wrong);
+        } catch (java.io.IOException expected) {
+            // ok
+        }
+    }
+
+    // The book copy is gone (on the phone: a run crashed at Start processing with
+    // "Invalid byte span [6546, 7347) for file length 0").
+    @Test
+    public void readSpan_missingFile_isFileNotFound() throws Exception {
+        File f = writeTempBook();
+        long end = f.length();
+        if (!f.delete()) {
+            fail("could not delete the temp book");
+        }
+        try {
+            BookSourceRepository.readSpan(f, 0, end);
+            fail("expected FileNotFoundException for a missing book copy");
+        } catch (IllegalArgumentException wrong) {
+            fail("a missing file must be an IOException, not " + wrong);
+        } catch (java.io.FileNotFoundException expected) {
             // ok
         }
     }

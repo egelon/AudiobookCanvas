@@ -73,13 +73,31 @@ public class BookSourceRepository
      * @param startByte inclusive byte offset (>= 0)
      * @param endByte   exclusive byte offset (>= startByte, <= file length)
      * @return the decoded UTF-8 string for the byte range
-     * @throws IllegalArgumentException if the bounds are invalid
-     *                                  ({@code 0 <= start <= end <= length} is violated)
-     * @throws IOException              if the file cannot be read
+     * @throws IllegalArgumentException if the span itself is invalid
+     *                                  ({@code 0 <= start <= end} is violated): a caller bug
+     * @throws IOException              if the file cannot be read: missing
+     *                                  ({@link java.io.FileNotFoundException}), or shorter than
+     *                                  the span (a damaged book copy). Both are failed reads, never
+     *                                  {@code IllegalArgumentException}: callers that handle a
+     *                                  failed read must not let a missing book copy kill the app
      */
     public static String readSpan(File file, long startByte, long endByte) throws IOException
     {
+        if (startByte < 0 || startByte > endByte)
+        {
+            throw new IllegalArgumentException(
+                    "Invalid byte span [" + startByte + ", " + endByte + ")");
+        }
+        if (!file.isFile())
+        {
+            throw new java.io.FileNotFoundException("book copy missing: " + file.getPath());
+        }
         long length = file.length();
+        if (endByte > length)
+        {
+            throw new IOException("book copy shorter than the span [" + startByte + ", " + endByte
+                    + "): file length " + length);
+        }
         checkBounds(startByte, endByte, length);
 
         int count = (int) (endByte - startByte);
