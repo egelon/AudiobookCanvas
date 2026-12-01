@@ -28,13 +28,13 @@ public final class SoundGenKeys {
      * the post-processing chain changes. {@link #isCurrent} then marks every earlier sound stale, so
      * it is regenerated.
      *
-     * <p>{@code p2}: beds are generated at 65.38 s and only their steady part is looped
-     * ({@link SoundGenAudio#steadyRegion}); {@code p1} looped the whole 38.6 s clip. One change of
-     * that chain kept {@code p2} on purpose: the steady part is now measured from the plateau instead
-     * of the median, and a bed without one gets a second take. The beds the first form rejected were
-     * never stored, and those it stored are steady loops by either form.</p>
+     * <p>{@code p3}: a bed (65.38 s) loops its steady part ({@link SoundGenAudio#steadyRegion}) only
+     * when that is 20 s or longer, and its whole clip otherwise; no bed is refused or generated again
+     * for lack of one. {@code p2} looped any steady part of 12 s or more, generated a bed with less a
+     * second time with the next seed and then dropped it, which cost books their beds and left 13 s
+     * cuts repeating. {@code p1} looped the whole 38.6 s clip.</p>
      */
-    public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p2";
+    public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p3";
 
     /** The cue roles as used in keys and prompts: the cue's {@code role}, lower-cased. */
     public static final String ROLE_BED = "bed";

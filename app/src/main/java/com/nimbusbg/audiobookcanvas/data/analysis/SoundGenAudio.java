@@ -3,8 +3,8 @@ package com.nimbusbg.audiobookcanvas.data.analysis;
 import java.util.Arrays;
 
 /**
- * Post-processing for a freshly generated sound, before it is written to disk: keep the level part
- * of a bed and make it loop seamlessly, cut the dead air after a one-shot, and bring both to the
+ * Post-processing for a freshly generated sound, before it is written to disk: find the level part
+ * of a bed, make a bed loop seamlessly, cut the dead air after a one-shot, and bring both to the
  * loudness of the bundled packs.
  *
  * <p>Clips are float PCM, one array per channel ({@code [2][n]} stereo at 44.1 kHz; any channel
@@ -47,10 +47,11 @@ public final class SoundGenAudio {
      */
     public static final int STEADY_REFERENCE_PERCENT = 80;
 
-    /** A bed whose steady part is shorter than this (12 s) cannot make a loop: a failed sound. */
-    public static final int STEADY_MIN_FRAMES = 12 * 44100;
-
-    /** A steady part shorter than this (20 s) is used, but worth a warning in the log. */
+    /**
+     * A bed's steady part is looped by itself only when it is at least this long (20 s). A shorter
+     * one is too short a cut to repeat (it once was used, with a warning: hence the name): that bed
+     * loops its whole clip instead.
+     */
     public static final int STEADY_WARN_FRAMES = 20 * 44100;
 
     /** One-shot fade-out: 50 ms at 44.1 kHz. */
@@ -75,9 +76,10 @@ public final class SoundGenAudio {
      * Finds the part of a clip that holds the level of its plateau: the longest run of consecutive
      * blocks whose RMS is within {@code toleranceDb} of the REFERENCE block's, above or below.
      *
-     * <p>It is what makes a generated bed loopable. The model often fades a sound in over its first
-     * seconds and lets it die away over its last ones; looped whole, such a clip nearly vanishes
-     * once per loop.</p>
+     * <p>It is the part of a generated bed that loops without a dip. The model often fades a sound in
+     * over its first seconds and lets it die away over its last ones; looped whole, such a clip
+     * nearly vanishes once per loop. How long the part must be to be looped by itself is the
+     * caller's rule ({@link #STEADY_WARN_FRAMES}).</p>
      *
      * <p><b>The reference</b> is the block at the {@link #STEADY_REFERENCE_PERCENT}th percentile of
      * the block levels (nearest rank: the quietest block that at least 80 % of the blocks do not

@@ -144,9 +144,9 @@ Batches run by `:app`'s scene jobs, read from the engine's own log lines:
   2026-11-29 as `:app` stored them, gave five that are level over the whole loop (rain, river, fire,
   frogs, a room tone) and two with the fade-in and the falling tail (birdsong, which ends in 5 s of
   silence, and an eerie texture). A caller that loops a clip must deal with it: a 2 s tail-into-head
-  crossfade makes the wrap continuous but leaves a dip once per loop, so since 2026-11-30 `:app` asks
-  for 65.38 s and loops only the steady part of the clip (see the audio-pipeline doc's gotchas for
-  what that solves and what it does not).
+  crossfade makes the wrap continuous but leaves a dip once per loop, so `:app` asks for 65.38 s
+  and loops the steady part of the clip when that is 20 s or longer, and the whole clip otherwise
+  (see the audio-pipeline doc's gotchas for what that solves and what it does not).
 - **A longer clip does not simply have a longer level middle.** Eleven raw beds of 65.38 s were measured
   on 2026-11-30 (per-second level): six stay within about 3 dB from end to end (two room tones, rain,
   river, fire, frogs); three have a level body with a 3–5 s fade-in and a 7–12 s dying tail (a tension

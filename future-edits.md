@@ -293,19 +293,20 @@ the next one. Spec:
 [docs/superpowers/specs/2026-11-27-on-device-soundscape-generation-design.md](docs/superpowers/specs/2026-11-27-on-device-soundscape-generation-design.md).
 
 - **Remember a sound that cannot be made.** The seed of a sound is fixed
-  (`SoundGenKeys.seed(projectId, effectKey)`; a bed's second take is seed + 1), so a cue that
+  (`SoundGenKeys.seed(projectId, effectKey)`), so a cue that
   fails once fails the same way for every later scene of the book that wants it. Each of those
-  scene jobs pays for it again: for a bed, two 65 s generations under the big-model lease,
-  minutes of a hot phone, and every job queued behind it. Two ways out: a memo of failures keyed
+  scene jobs pays for it again: for a bed, a 65 s generation under the big-model lease,
+  a hotter phone, and every job queued behind it. Two ways out: a memo of failures keyed
   `project|effectKey|GENERATOR_ID` (a job that finds its cue there skips it; a new `GENERATOR_ID`
   makes every entry stale, the same rule that makes a stored sound stale), or a seed offset per
   attempt, so a later job gets a different take instead of the same failure.
   *Why it's a good fit:* the failure is deterministic by construction, so the retry can never
   succeed; the memo's key is the one the sounds already use, and the generator is the one place
   that both produces the failure and would read the memo.
-  *Why not now:* after the plateau rule and the second take, a rejected bed is rare (in the
-  offline check all eleven raw beds from the phone run kept their first take), so the cost is not
-  yet measured on a real book.
+  *Why not now:* a bed is no longer failed for its steady part (generator `p3`; that rule was
+  the one failure seen on a real book, 4 of 14 beds on 2026-12-01, each generated and dropped
+  again by every later job). What can still fail is a NaN/Inf or near-silent raw clip, a cue
+  without a prompt, or a failed write: none of them occurred in that run.
   The memo needs somewhere durable to live and a rule for what the scene shows, and the seed
   offset gives up "one seed per book and key", which the PC mirror and the parity runs rely on.
   Decide between the two with numbers from whole books.
