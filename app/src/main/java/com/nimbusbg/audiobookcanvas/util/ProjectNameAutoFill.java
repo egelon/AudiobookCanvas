@@ -2,8 +2,8 @@ package com.nimbusbg.audiobookcanvas.util;
 
 /**
  * Names a new project after its book file, so several imports do not sit on the shelf under the
- * same default name. Pure Java (JVM-tested); the New Project screen's ViewModel keeps one, so
- * what was filled in is still known after a rotation or fold.
+ * same default name. This is the rule for ONE name field; {@link NewProjectAutoFill} applies it
+ * to the project name and to the book title, each with its own default. Pure Java (JVM-tested).
  *
  * <p>Two rules:</p>
  * <ul>

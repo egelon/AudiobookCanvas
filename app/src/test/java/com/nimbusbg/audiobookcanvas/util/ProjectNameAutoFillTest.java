@@ -6,9 +6,10 @@ import static org.junit.Assert.assertNull;
 import org.junit.Test;
 
 /**
- * A new project is named after its book file, so three imports do not sit on the shelf as three
- * "New Project" cards. Two rules: what name a file gives, and when that name may replace what
- * the name field holds (never a name the user typed).
+ * A new project is named after its book file, so three imports do not sit on the shelf under
+ * the same default names. Two rules: what name a file gives, and when that name may replace what
+ * a name field holds (never a name the user typed). The rule is one field's; that it runs for the
+ * project name and the book title, each on its own, is {@link NewProjectAutoFillTest}'s.
  */
 public class ProjectNameAutoFillTest
 {

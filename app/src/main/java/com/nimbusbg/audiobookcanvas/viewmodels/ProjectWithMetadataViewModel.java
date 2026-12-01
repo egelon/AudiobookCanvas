@@ -30,7 +30,7 @@ import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.DeleteConfirmation;
-import com.nimbusbg.audiobookcanvas.util.ProjectNameAutoFill;
+import com.nimbusbg.audiobookcanvas.util.NewProjectAutoFill;
 import com.nimbusbg.audiobookcanvas.util.ProjectStats;
 
 import java.io.File;
@@ -46,9 +46,10 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
 {
     private final AudiobookRepository repository;
     private ProjectWithMetadata newProject;
-    // Which name a picked book file put into the New Project screen's name field. Kept here,
-    // not on the fragment, so a rotation or fold does not forget that the user never typed it.
-    private final ProjectNameAutoFill projectNameAutoFill;
+    // Which names a picked book file put into the New Project screen's name and title fields.
+    // Kept here, not on the fragment, so a rotation or fold does not forget that the user never
+    // typed them.
+    private final NewProjectAutoFill newProjectAutoFill;
     SharedPreferences preferences;
     
     
@@ -79,7 +80,8 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         preferences = PreferenceManager.getDefaultSharedPreferences(application.getApplicationContext());
         
         repository = new AudiobookRepository(application);
-        projectNameAutoFill = new ProjectNameAutoFill(getResourceString(R.string.defaultAudiobookProjName));
+        newProjectAutoFill = new NewProjectAutoFill(getResourceString(R.string.defaultAudiobookProjName),
+                getResourceString(R.string.defaultAudiobookTitle));
         createEmptyNewProject();
         allProjectsWithMetadata = repository.getAllProjectsWithMetadata();
     }
@@ -116,23 +118,25 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     }
     
     /**
-     * A book file was picked for the pending new project: name the project after it
-     * ({@link ProjectNameAutoFill}) unless the user has typed a name of their own.
+     * A book file was picked for the pending new project: name the project AND the book after it
+     * ({@link NewProjectAutoFill}), each unless the user has typed a name of their own. The book
+     * title is what the shelf card shows, so it is what tells two imports apart.
      *
-     * @return the name the name field must show now, or null when the field stays as it is
+     * @return what the name and title fields must show now; a null field stays as it is
      */
-    public String projectNameForPickedFile(String fileDisplayName)
+    public NewProjectAutoFill.Filled namesForPickedFile(String fileDisplayName)
     {
-        if (newProject == null)
+        NewProjectAutoFill.Filled filled = newProjectAutoFill.onFilePicked(
+                newProject.project.getProjectName(), newProject.audiobookData.getBookTitle(), fileDisplayName);
+        if (filled.projectName != null)
         {
-            return null;
+            newProject.project.setProjectName(filled.projectName);
         }
-        String name = projectNameAutoFill.onFilePicked(newProject.project.getProjectName(), fileDisplayName);
-        if (name != null)
+        if (filled.bookTitle != null)
         {
-            newProject.project.setProjectName(name);
+            newProject.audiobookData.setBookTitle(filled.bookTitle);
         }
-        return name;
+        return filled;
     }
     
     public void setBookName(String bookTitle) {

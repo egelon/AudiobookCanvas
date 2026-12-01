@@ -27,6 +27,7 @@ import android.widget.Toast;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.NewProjectFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.NewProjectAutoFill;
 import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
@@ -240,11 +241,16 @@ public class NewProjectFragment extends Fragment
             String fileName = UriDisplayName.query(requireContext().getContentResolver(), uri);
             binding.textFilePath.setText(fileName);
             projectWithMetadataViewModel.setSelectedFileUri(uri.toString());
-            // The project takes the book file's name, unless the user typed one of their own.
-            String projectName = projectWithMetadataViewModel.projectNameForPickedFile(fileName);
-            if (projectName != null)
+            // The project and the book take the file's name, each unless the user typed one of
+            // their own. The title is what the shelf card shows.
+            NewProjectAutoFill.Filled names = projectWithMetadataViewModel.namesForPickedFile(fileName);
+            if (names.projectName != null)
             {
-                binding.projName.setText(projectName);
+                binding.projName.setText(names.projectName);
+            }
+            if (names.bookTitle != null)
+            {
+                binding.bookName.setText(names.bookTitle);
             }
             
             binding.textFileBtn.setText(R.string.change_txt_file_btn_label);
