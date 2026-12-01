@@ -263,6 +263,24 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="delete_project_btn_label">Delete project</string>
     <string name="delete_project_dialog_title">Delete project?</string>
     <string name="delete_project_dialog_message">Delete this project? This permanently removes its audio and cannot be undone.</string>
+    <!-- The delete dialogs name what they delete, above the warning (util/DeleteDialogMessage). -->
+    <!-- One project: its name, its book file, its scene count -->
+    <string name="delete_dialog_project_line">“%1$s” — %2$s, %3$s</string>
+    <!-- One project whose book file is not known: its name, its scene count -->
+    <string name="delete_dialog_project_line_no_file">“%1$s” — %2$s</string>
+    <!-- Stands in for the name of a project that has none -->
+    <string name="delete_dialog_unnamed_project">Unnamed project</string>
+    <plurals name="delete_dialog_scene_count">
+        <item quantity="one">%1$d scene</item>
+        <item quantity="other">%1$d scenes</item>
+    </plurals>
+    <!-- A project's line in the list of several -->
+    <string name="delete_dialog_list_item">• %1$s</string>
+    <!-- Closes the list when more projects are selected than it shows -->
+    <plurals name="delete_dialog_more_projects">
+        <item quantity="one">and %1$d more project</item>
+        <item quantity="other">and %1$d more projects</item>
+    </plurals>
     <string name="clear_audio_cache_btn_label">Clear audio cache</string>
     <string name="clear_audio_cache_dialog_title">Clear audio cache?</string>
     <string name="clear_audio_cache_dialog_message">This deletes the cached voice lines of this audiobook. Your other audiobooks keep theirs. The next time you generate audio for one of its scenes, the scene\'s voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
