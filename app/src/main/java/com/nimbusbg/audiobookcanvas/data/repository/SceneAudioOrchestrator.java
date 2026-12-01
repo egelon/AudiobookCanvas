@@ -94,9 +94,10 @@ import okhttp3.Response;
  * is a digest of voiceMode|voice|lang|text|instructions — text/instructions exactly as the
  * engine receives them ({@link #renderFor}) — so every stale-making change simply
  * stops matching and no coupled purge is needed. {@link #gcOrphanClips} sweeps the
- * audiobook folder before each job: content-keyed clips no current line produces,
- * ALL legacy {@code textBlock_*_Line_*.mp3} clips, and the obsolete {@code .voice_mode}
- * marker are deleted.</p>
+ * audiobook folder before each job ({@link LineClipSweeper}): content-keyed clips no
+ * current line of ANY project produces (the folder is shared by every project imported
+ * under the same audiobook name), ALL legacy {@code textBlock_*_Line_*.mp3} clips, and the
+ * obsolete {@code .voice_mode} marker are deleted.</p>
  *
  * <p><b>Narrator POV redirect:</b> in a first-person scene ({@code pov_character_name}
  * set) the Narrator's lines resolve to the POV character's voice — a dynamic redirect,
@@ -147,7 +148,7 @@ public class SceneAudioOrchestrator
      * languages' clips warm (plus the original), so toggling translation or switching
      * language never loses warm clips ("switching back is free").
      */
-    private static final String[] TRANSLATION_TARGET_LANGS = {
+    static final String[] TRANSLATION_TARGET_LANGS = {
             TranslationPreferences.LANGUAGE_BULGARIAN,
             TranslationPreferences.LANGUAGE_FRENCH
     };
@@ -694,13 +695,12 @@ public class SceneAudioOrchestrator
 
         List<StoryCharacter> roster = database.projectWithTextBlocksDao()
                 .getActiveCharactersForProjectSync(projectId);
-        List<Scene> allScenes = database.sceneDao().getScenesByProjectIdSync(projectId);
 
-        // Sweep stale audio BEFORE reusing anything: orphaned content keys, all legacy
-        // block-named clips, and the obsolete voice-mode marker. The preferred engine's
-        // clips stay live too, so a temporary fallback never evicts them.
-        gcOrphanClips(projectId, folder, gcLiveModes(preferredMode, mode), bookLang, roster,
-                allScenes);
+        // Sweep stale audio BEFORE reusing anything: clips no project produces any more, all
+        // legacy block-named clips, and the obsolete voice-mode marker. The folder is shared
+        // with other books, so the live set is every project's. The preferred engine's clips
+        // stay live too, so a temporary fallback never evicts them.
+        gcOrphanClips(projectId, folder, gcLiveModes(preferredMode, mode), preferredMode, activeLang);
 
         // 1) Synthesize every line whose clip is missing (warm clips are free).
         List<File> clipsInOrder = synthesizeMissingClips(
@@ -1058,8 +1058,8 @@ public class SceneAudioOrchestrator
      * POV name falls back to the Narrator's own voice. OpenAI mode validates the stored
      * voice against the OpenAI pool exactly like the old path.
      */
-    private String resolveVoice(CharacterLine line, Scene scene,
-                                Map<String, StoryCharacter> byName, VoiceMode mode)
+    static String resolveVoice(CharacterLine line, Scene scene,
+                               Map<String, StoryCharacter> byName, VoiceMode mode)
     {
         String speaker = line.getCharacterName();
         StoryCharacter character = null;
@@ -1163,7 +1163,7 @@ public class SceneAudioOrchestrator
         return translations.get(line.getId());
     }
 
-    private static Map<String, StoryCharacter> rosterByName(List<StoryCharacter> roster)
+    static Map<String, StoryCharacter> rosterByName(List<StoryCharacter> roster)
     {
         Map<String, StoryCharacter> byName = new HashMap<>();
         if (roster != null)
@@ -1450,15 +1450,21 @@ public class SceneAudioOrchestrator
      */
     private VoiceMode effectiveMode(VoiceMode preferred, String speechLang)
     {
-        boolean localReady = preferred == VoiceMode.LOCAL_NEURAL && localTtsRepository.isReady(speechLang);
-        boolean kittenReady = preferred == VoiceMode.KITTEN && kittenTtsRepository.isReady(speechLang);
-        VoiceMode mode = resolveEffectiveMode(preferred, localReady, kittenReady);
+        VoiceMode mode = probeEffectiveMode(preferred, speechLang);
         if (mode != preferred)
         {
             Log.w(TAG, preferred + " unavailable for " + speechLang + " (unsupported device, model "
                     + "missing or language unsupported) — using the Android TTS engine for this job");
         }
         return mode;
+    }
+
+    /** {@link #effectiveMode} without the log line: also asked for OTHER projects by the clip sweep. */
+    private VoiceMode probeEffectiveMode(VoiceMode preferred, String speechLang)
+    {
+        boolean localReady = preferred == VoiceMode.LOCAL_NEURAL && localTtsRepository.isReady(speechLang);
+        boolean kittenReady = preferred == VoiceMode.KITTEN && kittenTtsRepository.isReady(speechLang);
+        return resolveEffectiveMode(preferred, localReady, kittenReady);
     }
 
     /**
@@ -1700,86 +1706,26 @@ public class SceneAudioOrchestrator
     // ------------------------------------------------------------------
 
     /**
-     * Delete every audio file in the audiobook folder that no CURRENT line produces:
-     * content-keyed clips whose key no line yields under {@code liveModes} (the job's
-     * effective AND the user's preferred mode — {@link #gcLiveModes}) and their voices
-     * (voice changes, speaker reassignments, text/direction edits, user mode flips all
-     * land here; a temporary engine fallback does not), ALL legacy block-named clips, and the obsolete {@code .voice_mode} marker.
-     * Scene pages are never touched. Runs on the job thread before each scene job —
-     * the live set is PROJECT-wide, so one scene's sweep can't eat another's clips.
-     *
-     * <p><b>Every language stays warm:</b> per line the live set holds the
-     * original-language key ({@code bookLang} + the line's own text) PLUS, for each
-     * supported translation target, the translated key whenever a translation row
-     * exists — so toggling translation or switching language never evicts the other
-     * languages' clips ("switching back is free"). Voice resolution (incl. the
-     * Narrator→POV redirect) is language-independent and shared across all keys.</p>
+     * The orphan sweep of the audiobook folder, on the job thread before each scene job
+     * ({@link LineClipSweeper#sweep}): a clip goes only when NO project produces it any more,
+     * because every project imported under the same audiobook name keeps its clips in this
+     * folder. {@code jobModes} are this job's own project's: its effective AND the user's
+     * preferred mode ({@link #gcLiveModes}), exactly as the job captured them. Every other
+     * project gets the same rule for ITS speech language (a job of that project would fall back
+     * for a language its engine cannot speak), so its clips are kept as its own jobs keep them.
      */
-    private void gcOrphanClips(int projectId, File folder, Set<VoiceMode> liveModes,
-                               String bookLang, List<StoryCharacter> roster, List<Scene> allScenes)
+    private void gcOrphanClips(int projectId, File folder, Set<VoiceMode> jobModes,
+                               VoiceMode preferredMode, @Nullable String activeLang)
     {
-        File[] files = folder.listFiles();
-        if (files == null || files.length == 0)
-        {
-            return;
-        }
-        List<CharacterLine> allLines = database.characterLineDao()
-                .getLinesInRangeSync(projectId, 0, Long.MAX_VALUE);
-        // One project-wide overlay load per supported target language (lineId → text).
-        Map<String, Map<Integer, String>> translationsByLang = new HashMap<>();
-        for (String targetLang : TRANSLATION_TARGET_LANGS)
-        {
-            translationsByLang.put(targetLang, translationRepository
-                    .getTranslationsForRangeSync(projectId, 0, Long.MAX_VALUE, targetLang));
-        }
-        Map<String, StoryCharacter> byName = rosterByName(roster);
-        Set<String> live = new HashSet<>();
-        if (allLines != null)
-        {
-            for (CharacterLine line : allLines)
-            {
-                Scene owner = sceneContaining(allScenes, line.getStartOffset());
-                Scene scene = owner != null ? owner : new Scene(projectId, 0, 0, 0);
-                for (VoiceMode mode : liveModes)
-                {
-                    String voice = resolveVoice(line, scene, byName, mode);
-                    SpokenInput orig = renderFor(mode, line, line.getLine(), false);
-                    live.add(AudioFileNames.clipFileName(
-                            clipModeKey(mode), voice, bookLang, orig.text, orig.instructions));
-                    for (String targetLang : TRANSLATION_TARGET_LANGS)
-                    {
-                        String translated = translationsByLang.get(targetLang).get(line.getId());
-                        if (translated != null)
-                        {
-                            SpokenInput tin = renderFor(mode, line, translated, true);
-                            live.add(AudioFileNames.clipFileName(
-                                    clipModeKey(mode), voice, targetLang, tin.text, tin.instructions));
-                        }
-                    }
-                }
-            }
-        }
-        int removed = 0;
-        for (File f : files)
-        {
-            String name = f.getName();
-            boolean orphanClip = AudioFileNames.isClipFileName(name) && !live.contains(name);
-            boolean legacyClip = TextBlock.isLineAudioFileName(name);
-            boolean staleMarker = VoicePreferences.CLIP_CACHE_MODE_MARKER.equals(name);
-            if ((orphanClip || legacyClip || staleMarker) && f.delete())
-            {
-                removed++;
-            }
-        }
-        if (removed > 0)
-        {
-            Log.d(TAG, "gcOrphanClips: removed " + removed + " stale file(s)");
-        }
+        LineClipSweeper.sweep(database, folder, projectId, (id, bookLang) -> id == projectId
+                ? jobModes
+                : gcLiveModes(preferredMode,
+                        probeEffectiveMode(preferredMode, activeLang != null ? activeLang : bookLang)));
     }
 
     /** The scene whose span contains {@code startByte} (the line-membership tie-break). */
     @Nullable
-    private static Scene sceneContaining(List<Scene> scenes, long startByte)
+    static Scene sceneContaining(List<Scene> scenes, long startByte)
     {
         if (scenes != null)
         {

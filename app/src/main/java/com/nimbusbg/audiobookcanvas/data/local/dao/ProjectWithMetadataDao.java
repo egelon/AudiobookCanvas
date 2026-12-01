@@ -50,6 +50,11 @@ public interface ProjectWithMetadataDao
     @Transaction
     @Query("Select * FROM audiobookProject ORDER BY id DESC")
     LiveData<List<ProjectWithMetadata>> getAllProjectWithMetadata();
+
+    /** Every project, for callers already on a background thread (the clip-folder sweep). */
+    @Transaction
+    @Query("Select * FROM audiobookProject ORDER BY id ASC")
+    List<ProjectWithMetadata> getAllProjectWithMetadataSync();
     
     @Transaction
     @Query("DELETE FROM audiobookProject WHERE id = :id")
