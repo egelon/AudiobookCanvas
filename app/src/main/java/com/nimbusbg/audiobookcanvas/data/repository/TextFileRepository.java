@@ -6,6 +6,7 @@ import android.content.Context;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileSampleListener;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
+import com.nimbusbg.audiobookcanvas.util.SegmentCutter;
 
 import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
@@ -66,10 +67,50 @@ public class TextFileRepository
         this.maxChunkSize = maxChunkSize;
     }
     
+    /**
+     * One run of the text as the chunker sees it: {@code text} is the cleaned run, which becomes
+     * a line of a chunk. A narration run also keeps what it was read from ({@code source}, line
+     * breaks intact), so a run larger than a whole chunk can be cut at its paragraphs. A speech
+     * run is a known dialogue span and is never cut.
+     */
+    private static final class Segment
+    {
+        final String text;
+        final String source;
+        final boolean speech;
+
+        private Segment(String text, String source, boolean speech)
+        {
+            this.text = text;
+            this.source = source;
+            this.speech = speech;
+        }
+
+        static Segment speech(String text)
+        {
+            return new Segment(text, text, true);
+        }
+
+        static Segment narration(String text, String source)
+        {
+            return new Segment(text, source, false);
+        }
+    }
+
     // Function to process text and extract direct speech and narration
     public ArrayList<String> processText(String text, char dialogueStartChar, char dialogueEndChar)
     {
         ArrayList<String> segments = new ArrayList<>();
+        for (Segment segment : segmentText(text, dialogueStartChar, dialogueEndChar))
+        {
+            segments.add(segment.text);
+        }
+        return segments;
+    }
+
+    private ArrayList<Segment> segmentText(String text, char dialogueStartChar, char dialogueEndChar)
+    {
+        ArrayList<Segment> segments = new ArrayList<>();
         
         if(dialogueStartChar != dialogueEndChar)
         {
@@ -78,39 +119,55 @@ public class TextFileRepository
             String speechRegex = Pattern.quote(String.valueOf(dialogueStartChar)) + "(.*?)" + Pattern.quote(String.valueOf(dialogueEndChar));
             Pattern speechPattern = Pattern.compile(speechRegex, Pattern.DOTALL);
             Matcher matcher = speechPattern.matcher(text);
+            ArrayList<int[]> speeches = new ArrayList<>();
+            while (matcher.find())
+            {
+                speeches.add(new int[]{matcher.start(), matcher.end()});
+            }
+
+            // The marks come from the book's LANGUAGE, not from its text. A text that holds
+            // none of them may be typed with straight quotes; then those are its dialogue
+            // marks. A text with at least one pair of the language's marks is never read this
+            // way, so its segments stay exactly as they were.
+            if (speeches.isEmpty())
+            {
+                speeches = straightQuoteSpeeches(text);
+            }
             
             int lastIndex = 0;
             
             // Iterate through matches of direct speech
-            while (matcher.find())
+            for (int[] speech : speeches)
             {
                 // Extract narration before direct speech
-                if (matcher.start() > lastIndex)
+                if (speech[0] > lastIndex)
                 {
-                    String narrationSegment = cleanText(text.substring(lastIndex, matcher.start()));
+                    String narrationSource = text.substring(lastIndex, speech[0]);
+                    String narrationSegment = cleanText(narrationSource);
                     if (!narrationSegment.isEmpty())
                     {
-                        segments.add(narrationSegment);
+                        segments.add(Segment.narration(narrationSegment, narrationSource));
                     }
                 }
                 
                 // Extract the direct speech
-                String speechSegment = cleanText(matcher.group());
+                String speechSegment = cleanText(text.substring(speech[0], speech[1]));
                 if (!speechSegment.isEmpty())
                 {
-                    segments.add(speechSegment);
+                    segments.add(Segment.speech(speechSegment));
                 }
                 
-                lastIndex = matcher.end();
+                lastIndex = speech[1];
             }
             
             // Extract any narration after the last speech segment
             if (lastIndex < text.length())
             {
-                String narrationSegment = cleanText(text.substring(lastIndex));
+                String narrationSource = text.substring(lastIndex);
+                String narrationSegment = cleanText(narrationSource);
                 if (!narrationSegment.isEmpty())
                 {
-                    segments.add(narrationSegment);
+                    segments.add(Segment.narration(narrationSegment, narrationSource));
                 }
             }
         }
@@ -135,7 +192,8 @@ public class TextFileRepository
                 else
                 {
                     // If it doesn't start with the dialogue marker, it's narration
-                    segments.add(cleanText(paragraph));
+                    String narrationSegment = cleanText(paragraph);
+                    segments.add(Segment.narration(narrationSegment, narrationSegment));
                 }
             }
         }
@@ -143,8 +201,49 @@ public class TextFileRepository
         return segments;
     }
     
+    /**
+     * The speeches of a text typed with straight quotes, as {@code [start, end)} spans, marks
+     * included. A straight mark opens and closes with the same character, so it is read by its
+     * place: a mark that STARTS a word opens a speech (the start of the text, whitespace, an
+     * opening bracket or a dash before it, no whitespace after it), and once a speech is open
+     * the next mark that ENDS a word (no whitespace before it) closes it, exactly as a curly
+     * opening mark is paired with the next closing one. Line breaks are whitespace like any
+     * other, so a hard-wrapped speech is still one span. Outside a speech, a mark that does not
+     * start a word (6" by 4") is ordinary text, so a stray mark cannot turn the rest of the book
+     * into speech, as it would if the marks were simply counted off in pairs.
+     */
+    private static ArrayList<int[]> straightQuoteSpeeches(String text)
+    {
+        ArrayList<int[]> speeches = new ArrayList<>();
+        int open = -1;
+        int length = text.length();
+        for (int i = text.indexOf('"'); i >= 0; i = text.indexOf('"', i + 1))
+        {
+            boolean spaceBefore = i == 0 || isSpace(text.charAt(i - 1));
+            if (open < 0)
+            {
+                boolean spaceAfter = i + 1 >= length || isSpace(text.charAt(i + 1));
+                if ((spaceBefore || "([{—–-".indexOf(text.charAt(i - 1)) >= 0) && !spaceAfter)
+                {
+                    open = i;
+                }
+            }
+            else if (!spaceBefore)
+            {
+                speeches.add(new int[]{open, i + 1});
+                open = -1;
+            }
+        }
+        return speeches;
+    }
+
+    private static boolean isSpace(char c)
+    {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
     // Function to process speech and narration within a paragraph
-    private void processSpeechAndNarration(String paragraph, String dialogueMarker, ArrayList<String> segments)
+    private void processSpeechAndNarration(String paragraph, String dialogueMarker, ArrayList<Segment> segments)
     {
         // Pattern to find any occurrences of the dialogue marker (e.g., an em dash)
         String markerRegex = Pattern.quote(dialogueMarker);
@@ -164,12 +263,12 @@ public class TextFileRepository
                 if (isSpeech)
                 {
                     // Add the marker to speech segment
-                    segments.add(dialogueMarker + " " + segment);
+                    segments.add(Segment.speech(dialogueMarker + " " + segment));
                 }
                 else
                 {
                     // Add the narration segment without the marker
-                    segments.add(segment);
+                    segments.add(Segment.narration(segment, segment));
                 }
             }
             isSpeech = !isSpeech;  // Switch between speech and narration
@@ -184,11 +283,11 @@ public class TextFileRepository
             {
                 if (isSpeech)
                 {
-                    segments.add(dialogueMarker + " " + lastSegment);  // Speech with marker
+                    segments.add(Segment.speech(dialogueMarker + " " + lastSegment));  // Speech with marker
                 }
                 else
                 {
-                    segments.add(lastSegment);  // Narration without marker
+                    segments.add(Segment.narration(lastSegment, lastSegment));  // Narration without marker
                 }
             }
         }
@@ -437,6 +536,73 @@ public class TextFileRepository
         return (int) Math.ceil(text.length() / 4.0);
     }
 
+    /**
+     * Builds the chunks of a text: its speech and narration runs become lines ("\n"-joined),
+     * and lines are collected into a chunk until the next one would pass the token budget.
+     *
+     * <p>No chunk is larger than the budget, with one exception: a line that is larger by
+     * itself and cannot be cut. A narration run larger than the budget IS cut (by
+     * {@link SegmentCutter}: at its paragraphs, then at sentence ends, then at whitespace), so a
+     * book with no dialogue marks at all does not become one chunk. A speech run (a known dialogue
+     * span) and a single word are never cut.</p>
+     *
+     * <p>A text whose runs all fit the budget gives exactly the chunks it always gave: the
+     * canonical source file is the concatenation of these strings, and every stored byte offset
+     * is derived from them.</p>
+     */
+    ArrayList<String> buildChunks(String text, int tokenBudget)
+    {
+        ArrayList<String> chunks = new ArrayList<>();
+        StringBuilder stringBuilder = new StringBuilder();
+        int currentTokens = 0;
+        for (Segment segment : segmentText(text, dialogueStartChar, dialogueEndChar))
+        {
+            ArrayList<String> lines = new ArrayList<>();
+            int segmentTokens = countTokens(segment.text);
+            if (segmentTokens > tokenBudget && !segment.speech)
+            {
+                for (String piece : SegmentCutter.cut(segment.source, tokenBudget, t -> countTokens(cleanText(t))))
+                {
+                    String line = cleanText(piece);
+                    if (!line.isEmpty())
+                    {
+                        lines.add(line);
+                    }
+                }
+            }
+            else
+            {
+                lines.add(segment.text);
+            }
+
+            for (String s : lines)
+            {
+                int lineTokens = lines.size() == 1 ? segmentTokens : countTokens(s);
+                // Flush the accumulated chunk BEFORE adding s when it would overflow the budget,
+                // but only if the chunk already has content (never produce an empty chunk).
+                if (currentTokens > 0 && currentTokens + lineTokens > tokenBudget)
+                {
+                    chunks.add(stringBuilder.toString());
+                    stringBuilder.setLength(0);
+                    currentTokens = 0;
+                }
+                // Always append the current line s (an old else branch dropped it at every
+                // boundary).
+                if (stringBuilder.length() > 0)
+                {
+                    stringBuilder.append("\n");
+                }
+                stringBuilder.append(s);
+                currentTokens += lineTokens;
+            }
+        }
+        if (stringBuilder.length() > 0)
+        {
+            chunks.add(stringBuilder.toString());
+        }
+        return chunks;
+    }
+
     public void GetSanitisedChunks(String fileContents, FileOperationListener listener)
     {
         fileOperationExecutor.execute(() -> {
@@ -445,34 +611,7 @@ public class TextFileRepository
             // Read the user-configured per-block token budget once at the start of chunk building.
             int tokenBudget = ChunkingPreferences.getChunkSizeTokens(appContext);
 
-            ArrayList<String> segments = processText(fileContents, dialogueStartChar, dialogueEndChar);
-            textChunks = new ArrayList<String>();
-            StringBuilder stringBuilder = new StringBuilder();
-            int currentTokens = 0;
-            for (String s : segments)
-            {
-                int segmentTokens = countTokens(s);
-                // Flush the accumulated chunk BEFORE adding s when it would overflow the budget,
-                // but only if the chunk already has content (never produce an empty chunk).
-                if (currentTokens > 0 && currentTokens + segmentTokens > tokenBudget)
-                {
-                    textChunks.add(stringBuilder.toString());
-                    stringBuilder.setLength(0);
-                    currentTokens = 0;
-                }
-                // BUG FIX: always append the current segment s (the old else branch dropped it
-                // at every boundary). A segment is never split internally.
-                if (stringBuilder.length() > 0)
-                {
-                    stringBuilder.append("\n");
-                }
-                stringBuilder.append(s);
-                currentTokens += segmentTokens;
-            }
-            if (stringBuilder.length() > 0)
-            {
-                textChunks.add(stringBuilder.toString());
-            }
+            textChunks = buildChunks(fileContents, tokenBudget);
 
             if (isCancelled)
             {

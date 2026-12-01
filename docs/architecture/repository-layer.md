@@ -59,9 +59,22 @@ Constructed with `Application`; obtains the singleton DB and caches the relation
 
 Owns a single‑thread `fileOperationExecutor`, a `dialogueStartChar`/`dialogueEndChar` pair, and a `volatile boolean isCancelled`. Chunk sizing is now a **token budget** (via `jtokkit`), read from `ChunkingPreferences.getChunkSizeTokens` (default 2500, clamped 500‑10000), not a raw character count.
 
-- **`processText(text, startChar, endChar)`** — the live segmentation, with the **dual strategy keyed on whether `dialogueStartChar == dialogueEndChar`**: a DOTALL quote regex for languages with distinct quotes (English `“ … ”`), or em‑dash‑per‑paragraph for same‑marker languages (Bulgarian `—`). `cleanText` collapses runs of whitespace.
+- **`processText(text, startChar, endChar)`** — the live segmentation, with the **dual strategy keyed on whether `dialogueStartChar == dialogueEndChar`**: a DOTALL quote regex for languages with distinct quotes (English `“ … ”`), or em‑dash‑per‑paragraph for same‑marker languages (Bulgarian `—`). `cleanText` collapses runs of whitespace. The marks are the LANGUAGE's (`GptLanguageIdentification`), not read from the text: in the quote branch a text with **no pair of the language's marks** is read with straight quotes `"` instead (`straightQuoteSpeeches`: a mark that starts a word opens a speech, the next mark that ends a word closes it, so a stray mark cannot flip the rest of the book); a text with at least one pair of the language's marks is never read that way.
 - **`getTextStartSample(uri, FileSampleListener)`** — reads a sample for language detection.
-- **`GetSanitisedChunks(text, FileOperationListener)`** — the live entry point: runs `processText`, combines segments into token‑budget‑bounded chunks, then fires `OnFileChunked(chunks)` (or `OnChunkingStopped`). Note it now operates on **already‑extracted text** handed in by `DocumentImportRepository`, not just a raw `.txt` read.
+- **`GetSanitisedChunks(text, FileOperationListener)`** — the live entry point: segments the text, combines the segments (as `"\n"`‑joined lines) into token‑budget‑bounded chunks (`buildChunks`), then fires `OnFileChunked(chunks)` (or `OnChunkingStopped`). Note it now operates on **already‑extracted text** handed in by `DocumentImportRepository`, not just a raw `.txt` read.
+- **The budget rule.** A segment that fits the budget is never cut, so such a text chunks byte for byte as it always did (the canonical source and every byte offset come from the chunk strings). A **narration** segment larger than the whole budget is cut by `util/SegmentCutter` from its uncleaned text (line breaks intact): every paragraph break → inside a paragraph still too large, every line break after a sentence end → sentence ends → whitespace (the last two into as few pieces as fit), never inside a word; each piece is then cleaned and becomes a line. Without it a book with none of the language's dialogue marks was ONE segment and ONE chunk at any chunk size. A **speech** segment (a known dialogue span) and a single word are never cut, so a line larger than the budget by itself is the one way a chunk can still exceed it.
+
+```mermaid
+flowchart LR
+    T[extracted text] --> S[segments: speech / narration]
+    S --> Q{narration larger<br/>than the budget?}
+    Q -- no --> L[one line]
+    Q -- yes --> C[SegmentCutter:<br/>paragraph → sentence-ending line break<br/>→ sentence end → whitespace]
+    C --> L2[several lines]
+    L --> P[collect lines until the next<br/>would pass the budget]
+    L2 --> P
+    P --> K[chunks]
+```
 
 ### `BookSourceRepository` — the immutable source of truth
 
@@ -132,7 +145,7 @@ Sound bundles are one‑time **INAPP** products ("buy forever", no subscriptions
 
 ### `util/` helpers (pure, unit‑testable)
 
-`ChunkOffsets` (byte‑span math), `SpanResolver` (previous‑block span for NER context), `MoodVocabulary` (10 valence‑arousal atmosphere families + intensity bucketing), `CastReconciler`/`CastOp`/`CastChangeEvent` (cast diff planning + UI feed), `AliasMatcher` (Jaro‑Winkler candidate clustering with a surname‑only guard — nominates, never auto‑merges), `RetryBackoff` (exponential delays), and the preference readers `ChunkingPreferences`, `SoundscapePreferences`, `VoicePreferences` (on‑device vs OpenAI voice mode + gender‑pooled voice round‑robin).
+`ChunkOffsets` (byte‑span math), `SegmentCutter` (cuts a text larger than a budget at its best boundaries; the pieces join back to the text exactly), `SpanResolver` (previous‑block span for NER context), `MoodVocabulary` (10 valence‑arousal atmosphere families + intensity bucketing), `CastReconciler`/`CastOp`/`CastChangeEvent` (cast diff planning + UI feed), `AliasMatcher` (Jaro‑Winkler candidate clustering with a surname‑only guard — nominates, never auto‑merges), `RetryBackoff` (exponential delays), and the preference readers `ChunkingPreferences`, `SoundscapePreferences`, `VoicePreferences` (on‑device vs OpenAI voice mode + gender‑pooled voice round‑robin).
 
 ## Conventions & patterns
 
@@ -156,6 +169,7 @@ Sound bundles are one‑time **INAPP** products ("buy forever", no subscriptions
 - **`TextBlock.text` is a cache, not the source of truth** — read block/scene text via `BookSourceRepository.readSpan(...)` off the main thread; call `backfillLegacyProject` first for pre‑v6 projects (it throws `IOException` if no `BookSource` row exists).
 - **`databaseWriteExecutor` is an 8‑thread pool** — chain dependent writes inside the previous listener callback (the import flow deliberately nests `insertTextBlocks` inside the `writeSource` callback so offsets and file bytes share one partition).
 - **Dead/experimental chunking code**: `chunkFileData`, `sanitiseChunk`, `sanitiseFileContents` are retained but superseded by `processText` + token‑budgeted `GetSanitisedChunks`.
+- **A chunk can still exceed the chunk size** when one dialogue span (or one word) is larger than it alone: speech is never cut. And the chunker knows only the language's marks plus the straight‑quote fallback: a book typed with another convention (single quotes, guillemets in an English book) chunks within the budget, but its dialogue stays inside narration lines there.
 - **`AmbienceGenerationRepository` endpoints/pricing are a mid‑2026 snapshot** carrying a "re‑verify before shipping" note; bundled‑asset licenses are asserted, not independently verified.
 - **No dynamic ducking of ambience under speech** — the single‑pass bake mixes the pre‑rendered ambience bus at its planned gains regardless of narration content; see [Audio Pipeline](audio-pipeline.md).
 - **Billing invariants (violating any of these loses or corrupts purchases):** automatic entitlement syncs are **grant‑only** — only the user's explicit "Restore purchases" may revoke; ownership writes must stay the targeted `setOwned` UPDATE (a whole‑row `update(row)` clobbers concurrent writers); `launchPurchase` is main‑thread‑only and must never be queued; the main‑thread `Handler` must stay lazy so plain‑JVM tests can load `BillingRepository`; bundle seeding must stay inside `runInTransaction`.
