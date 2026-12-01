@@ -209,7 +209,11 @@ public class SceneAudioOrchestrator
     private final AtomicInteger soundJobs = new AtomicInteger(0);
     /** Serializes ambience render + page bake across the job pool. */
     private final Object bakeLock = new Object();
-    /** Scene ids queued or running — a second enqueue of the same scene is a no-op. */
+    /**
+     * Scene ids queued or running — a second enqueue of the same scene is a no-op. Also what the
+     * sound generator's thread rule reads ({@link #anotherJobBusy}): a job is in here for as long
+     * as it has work left.
+     */
     private final Set<Integer> pending = new HashSet<>();
     /** Mirrors {@code pending}: jobStarted where an id is added, jobFinished where removed. */
     private final IdleNotifier idleNotifier = new IdleNotifier();
@@ -1007,32 +1011,34 @@ public class SceneAudioOrchestrator
     }
 
     /**
-     * A scene job other than {@code sceneId}'s is at work right now ({@link #anotherJobBusy}). The
-     * sound generator asks as that scene's batch starts, and takes fewer threads beside one. Any
-     * thread; no I/O.
+     * A scene job other than {@code sceneId}'s still has work to do ({@link #anotherJobBusy}, over
+     * the {@link #pending} set). The sound generator asks as that scene's batch starts, and takes
+     * fewer threads beside one. Any thread; no I/O.
      */
     private boolean anotherJobRunning(int sceneId)
     {
-        synchronized (runningStatus)
+        synchronized (pending)
         {
-            return anotherJobBusy(runningStatus, sceneId);
+            return anotherJobBusy(pending, sceneId);
         }
     }
 
     /**
-     * Pure: a running job other than {@code sceneId}'s is making voices or mixing, and is not
-     * waiting. That is the work that heats the phone beside the sound generator. A job in its own
-     * sound step does none: it only waits for the generator (queued behind this very batch, or
-     * for a model to leave memory). A job that has just started (translation, the page check)
-     * still shows the VOICES phase it starts with, and counts: its voices are about to begin.
+     * Pure: a job other than {@code sceneId}'s is queued or running. The owner's rule: "A scene is
+     * busy if there's still work to be done on it, and the work is queued." So every other job
+     * counts from the moment it is queued until it ends, done or failed: one no thread has picked
+     * up yet, one in its sound step (waiting for the generator or not), one making voices, one
+     * mixing. What a job's {@link SceneStatus} says is deliberately not asked: on the phone a
+     * batch that started right after another scene's batch read that scene as still in its sound
+     * step, took all the threads, and the scene then made its voices beside it.
+     *
+     * @param queuedOrRunning the scene ids of the jobs that have not ended ({@link #pending})
      */
-    static boolean anotherJobBusy(Map<Integer, SceneStatus> runningJobs, int sceneId)
+    static boolean anotherJobBusy(Collection<Integer> queuedOrRunning, int sceneId)
     {
-        for (Map.Entry<Integer, SceneStatus> job : runningJobs.entrySet())
+        for (int job : queuedOrRunning)
         {
-            SceneStatus status = job.getValue();
-            if (job.getKey() != sceneId && !status.waiting
-                    && (status.phase == Phase.VOICES || status.phase == Phase.MIXING))
+            if (job != sceneId)
             {
                 return true;
             }

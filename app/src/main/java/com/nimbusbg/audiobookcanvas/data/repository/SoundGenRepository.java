@@ -76,8 +76,10 @@ import java.util.function.BooleanSupplier;
  * looks again once it has the lease, and gives it back to cool if the phone got hot meanwhile. The
  * running batch looks before every unit of work and pauses there. A call cools for ten minutes at
  * most before its batch, and its batch pauses for ten minutes at most in all (both takes together);
- * after that it goes on, hot or not. The batch runs on fewer threads while another scene job makes
- * voices or mixes.</p>
+ * after that it goes on, hot or not. So the rule is "pause while severely hot", not "never hotter":
+ * the phone can still pass the floor for a short while (the unit in hand runs on, and other work
+ * heats it too). The batch runs on fewer threads when another scene job is queued or running as it
+ * starts.</p>
  *
  * <p><b>Files.</b> {@code filesDir/ambience_gen/<projectId>/<effect key with ':' as '_'>.wav},
  * 16-bit stereo 44.1 kHz, written to {@code .wav.tmp} and renamed BEFORE the row is inserted, so a
@@ -410,8 +412,8 @@ public final class SoundGenRepository
      *
      * @param wants duplicates are generated once
      * @param genre the book's genre for the prompt, or null; it never keys or invalidates a sound
-     * @param anotherJobBusy another scene job is at work beside this call's (making voices or
-     *                       mixing): the batch then runs on fewer threads
+     * @param anotherJobBusy another scene job than this call's still has work to do (it is queued
+     *                       or running, in any phase): the batch then runs on fewer threads
      *                       ({@link SoundGenPacing#threads}). Asked once, on the engine
      *                       thread, when the batch starts (a call can wait for minutes before that);
      *                       it must not block

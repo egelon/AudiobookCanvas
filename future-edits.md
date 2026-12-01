@@ -355,6 +355,7 @@ the next one. Spec:
   would show there first.
   *Why not now:* no such phone was at hand during the build. Before the feature is advertised
   for that class, run a whole book on one: watch the generator's peak beside a voice engine, the
+<<<<<<< HEAD
   low-memory killer, the thermal status over a long run, and whether 2 threads beside a voicing
   job is still the right number.
 
@@ -442,3 +443,7 @@ bytes or the debug engine, so they were not done with the fix.
   but a chunk size set near the window fails every chunk at its first request.
   *Way out:* cap the chunk size offered while the on-device model is selected, or check it when
   processing starts.
+=======
+  low-memory killer, the thermal status over a long run, and whether 2 threads beside another
+  queued or running scene job is still the right number.
+>>>>>>> feature/on-device-soundgen

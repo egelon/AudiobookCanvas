@@ -20,9 +20,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
+import java.util.Set;
 
 /** Pure statics only — the orchestrator itself is a heavy Application singleton. */
 public class SceneAudioOrchestratorModeTest
@@ -286,43 +285,59 @@ public class SceneAudioOrchestratorModeTest
         assertFalse(SceneAudioOrchestrator.synthesisStalled(60 * 60_000L, fiveMinutes, 2));
     }
 
+    // The owner's rule (2026-12-01): "A scene is busy if there's still work to be done on it, and
+    // the work is queued." The sound generator takes two threads instead of four beside one. The
+    // rule reads the ids of the jobs that are queued or running (the orchestrator's pending set: an
+    // id goes in when the job is queued and comes out when the job ends, done or failed). It never
+    // reads what a job's status says: a job no thread has picked up yet has no status, and the
+    // status of a job whose voices were about to start still said "sounds" (seen on the phone).
+
+    @Test
+    public void noOtherJobIsNotBusy()
+    {
+        assertFalse("alone", SceneAudioOrchestrator.anotherJobBusy(jobs(7), 7));
+        assertFalse("nothing queued at all", SceneAudioOrchestrator.anotherJobBusy(jobs(), 7));
+    }
+
+    /** Queued behind a full job pool: no thread has it yet, so it has no status at all. */
+    @Test
+    public void aJobThatIsQueuedButNotStartedIsBusy()
+    {
+        assertTrue(SceneAudioOrchestrator.anotherJobBusy(jobs(7, 9), 7));
+    }
+
     /**
-     * The sound generator takes two threads instead of four beside a job that is making voices or
-     * mixing. A job that is itself in its sound step only waits for the generator: it does no work.
+     * A running job stays in the same set from the moment it is queued until it ends: in its sound
+     * step (waiting for the generator, or generating), making voices or mixing, waiting or not.
+     * Its phase is not an input any more, so no phase can be read as "not busy".
      */
     @Test
-    public void anotherJobIsBusyOnlyWhileItVoicesOrMixes()
+    public void aRunningJobIsBusyInEveryPhase()
     {
-        SceneStatus mine = new SceneStatus(0.1, Phase.SOUNDS, "Creating sounds 1 of 2", false);
-
-        assertFalse("alone", SceneAudioOrchestrator.anotherJobBusy(running(7, mine), 7));
-        assertFalse(SceneAudioOrchestrator.anotherJobBusy(new HashMap<Integer, SceneStatus>(), 7));
-        assertFalse("the other job waits for the generator too", SceneAudioOrchestrator.anotherJobBusy(
-                running(7, mine, 9, new SceneStatus(0, Phase.SOUNDS, "Waiting to create sounds", true)), 7));
-        assertFalse("the other job is in its sound step", SceneAudioOrchestrator.anotherJobBusy(
-                running(7, mine, 9, new SceneStatus(0.1, Phase.SOUNDS, "Creating sounds 1 of 2", false)), 7));
-        assertTrue("voicing in parallel", SceneAudioOrchestrator.anotherJobBusy(
-                running(7, mine, 9, new SceneStatus(0.3, Phase.VOICES, "Voices 2 of 9", false)), 7));
-        assertTrue("mixing", SceneAudioOrchestrator.anotherJobBusy(
-                running(7, mine, 9, new SceneStatus(0.8, Phase.MIXING, "Mixing", false)), 7));
-        assertFalse("a job that waits does no work, whatever its phase", SceneAudioOrchestrator.anotherJobBusy(
-                running(7, mine, 9, new SceneStatus(0.3, Phase.VOICES, null, true)), 7));
-        assertFalse("this scene's own status never counts", SceneAudioOrchestrator.anotherJobBusy(
-                running(7, new SceneStatus(0.3, Phase.VOICES, null, false)), 7));
+        assertTrue(SceneAudioOrchestrator.anotherJobBusy(jobs(9, 7), 7));
+        assertTrue("several others", SceneAudioOrchestrator.anotherJobBusy(jobs(3, 7, 9), 7));
     }
 
-    private static Map<Integer, SceneStatus> running(int sceneId, SceneStatus status)
+    /** A job that ended, with a page or with an error, has left the set: its id is not there. */
+    @Test
+    public void aFinishedOrFailedJobIsNotBusy()
     {
-        Map<Integer, SceneStatus> map = new HashMap<>();
-        map.put(sceneId, status);
-        return map;
+        Set<Integer> jobs = jobs(7, 9);
+        assertTrue(SceneAudioOrchestrator.anotherJobBusy(jobs, 7));
+        jobs.remove(9);
+        assertFalse(SceneAudioOrchestrator.anotherJobBusy(jobs, 7));
     }
 
-    private static Map<Integer, SceneStatus> running(int sceneId, SceneStatus status, int otherId, SceneStatus other)
+    @Test
+    public void theBatchsOwnJobNeverCounts()
     {
-        Map<Integer, SceneStatus> map = running(sceneId, status);
-        map.put(otherId, other);
-        return map;
+        assertFalse(SceneAudioOrchestrator.anotherJobBusy(jobs(7), 7));
+        assertTrue("it does count for another scene's batch", SceneAudioOrchestrator.anotherJobBusy(jobs(7), 9));
+    }
+
+    private static Set<Integer> jobs(Integer... sceneIds)
+    {
+        return new HashSet<>(Arrays.asList(sceneIds));
     }
 
     private static SoundCue cue(String key, String role, int intensity, int prominence)
