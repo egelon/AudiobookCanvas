@@ -11,6 +11,7 @@ import androidx.lifecycle.LiveData;
 import androidx.preference.PreferenceManager;
 
 import androidx.lifecycle.MediatorLiveData;
+import androidx.lifecycle.MutableLiveData;
 
 import com.nimbusbg.audiobookcanvas.BuildConfig;
 import com.nimbusbg.audiobookcanvas.R;
@@ -28,10 +29,13 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
+import com.nimbusbg.audiobookcanvas.util.DeleteConfirmation;
 import com.nimbusbg.audiobookcanvas.util.ProjectNameAutoFill;
 import com.nimbusbg.audiobookcanvas.util.ProjectStats;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -172,6 +176,55 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         return getApplication().getResources().getString(resourceID);
     }
     
+    // ---- confirming a delete --------------------------------------------------------------------
+    // The delete dialog names the projects it deletes (name, book file, scene count). Those are
+    // read off the main thread, so a screen ASKS for a confirmation here and opens its dialog when
+    // the answer arrives. The answer is a one-shot: the screen consumes it as it takes it, so a
+    // rotation does not reopen a dialog the user has closed. This ViewModel is shared by the
+    // shelf and the project screen, so each has an answer of its own (util/DeleteConfirmation).
+
+    private final MutableLiveData<DeleteConfirmation> projectDeleteConfirmation = new MutableLiveData<>();
+    private final MutableLiveData<DeleteConfirmation> shelfDeleteConfirmation = new MutableLiveData<>();
+
+    /** The project screen asks to confirm deleting its project. */
+    public void requestProjectDeleteConfirmation(int projectId)
+    {
+        requestDeleteConfirmation(Collections.singletonList(projectId), projectDeleteConfirmation);
+    }
+
+    public LiveData<DeleteConfirmation> getProjectDeleteConfirmation()
+    {
+        return projectDeleteConfirmation;
+    }
+
+    public void consumeProjectDeleteConfirmation()
+    {
+        projectDeleteConfirmation.setValue(null);
+    }
+
+    /** The shelf asks to confirm deleting its selected projects, named in the order of {@code projectIds}. */
+    public void requestShelfDeleteConfirmation(List<Integer> projectIds)
+    {
+        requestDeleteConfirmation(projectIds, shelfDeleteConfirmation);
+    }
+
+    public LiveData<DeleteConfirmation> getShelfDeleteConfirmation()
+    {
+        return shelfDeleteConfirmation;
+    }
+
+    public void consumeShelfDeleteConfirmation()
+    {
+        shelfDeleteConfirmation.setValue(null);
+    }
+
+    private void requestDeleteConfirmation(List<Integer> projectIds, MutableLiveData<DeleteConfirmation> answer)
+    {
+        final List<Integer> ids = new ArrayList<>(projectIds);
+        repository.loadProjectDeleteSummaries(ids,
+                summaries -> answer.postValue(new DeleteConfirmation(ids, summaries)));
+    }
+
     public void deleteProjectWithMetadataById(int id, DeletedItemListener onDeleteListener)
     {
         repository.deleteProjectWithMetadataById(id, onDeleteListener);

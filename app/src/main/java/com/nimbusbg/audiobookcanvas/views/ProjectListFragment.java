@@ -30,10 +30,13 @@ import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectListFragmentBinding;
+import com.nimbusbg.audiobookcanvas.util.DeleteConfirmation;
+import com.nimbusbg.audiobookcanvas.util.DeleteDialogMessage;
 import com.nimbusbg.audiobookcanvas.util.ShelfStatus;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class ProjectListFragment extends Fragment
@@ -48,6 +51,7 @@ public class ProjectListFragment extends Fragment
     private ActionMode selectionActionMode;
     private static final String KEY_SELECTED_PROJECT_IDS = "selected_project_ids";
     private static final String DELETE_PROJECTS_REQUEST_KEY = "delete_projects_request";
+    private static final String DELETE_PROJECTS_DIALOG_TAG = "confirm_delete_projects";
     
     
     @Override
@@ -243,6 +247,9 @@ public class ProjectListFragment extends Fragment
                         }
                     });
 
+            projectWithMetadataViewModel.getShelfDeleteConfirmation()
+                    .observe(getViewLifecycleOwner(), this::showDeleteProjectsDialog);
+
             restoreSelectionState(savedInstanceState);
         }
     }
@@ -339,19 +346,53 @@ public class ProjectListFragment extends Fragment
         }
     };
 
+    /**
+     * The dialog names the projects it deletes (name, book file, scene count), so it is asked
+     * for here and opened by {@link #showDeleteProjectsDialog} when those have been read.
+     */
     private void confirmDeleteSelectedProjects()
     {
         if (projectAdapter == null || projectAdapter.getSelectedIds().isEmpty())
         {
             return;
         }
+        // Named in shelf order (newest first), so the lines read as the cards do.
+        List<Integer> ids = projectAdapter.getSelectedIds();
+        Collections.sort(ids, Collections.reverseOrder());
+        projectWithMetadataViewModel.requestShelfDeleteConfirmation(ids);
+    }
+
+    private void showDeleteProjectsDialog(@Nullable DeleteConfirmation confirmation)
+    {
+        if (confirmation == null)
+        {
+            return;
+        }
+        // One-shot: taken here, so a rotation does not reopen a dialog the user has closed.
+        projectWithMetadataViewModel.consumeShelfDeleteConfirmation();
+        if (projectAdapter == null || projectAdapter.getSelectedIds().isEmpty())
+        {
+            return;
+        }
+        // Delete removes what is selected when it is confirmed, so the dialog must name exactly
+        // that: a selection that changed while the names were read is asked for again.
+        if (!confirmation.names(projectAdapter.getSelectedIds()))
+        {
+            confirmDeleteSelectedProjects();
+            return;
+        }
+        if (getChildFragmentManager().findFragmentByTag(DELETE_PROJECTS_DIALOG_TAG) != null)
+        {
+            return;
+        }
         ConfirmationDialogFragment.newInstance(
                 DELETE_PROJECTS_REQUEST_KEY,
                 R.string.delete_projects_dialog_title,
-                R.string.delete_projects_dialog_message,
+                DeleteDialogMessage.build(getResources(), confirmation.summaries,
+                        R.string.delete_projects_dialog_message),
                 R.string.action_delete,
                 R.string.action_cancel
-        ).show(getChildFragmentManager(), "confirm_delete_projects");
+        ).show(getChildFragmentManager(), DELETE_PROJECTS_DIALOG_TAG);
     }
 
     private void renderShelfSummary()

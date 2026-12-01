@@ -24,10 +24,13 @@ import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectSetupFragmentBinding;
 import com.nimbusbg.audiobookcanvas.util.BookCloth;
+import com.nimbusbg.audiobookcanvas.util.DeleteConfirmation;
+import com.nimbusbg.audiobookcanvas.util.DeleteDialogMessage;
 import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 import java.text.DateFormat;
+import java.util.Collections;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Objects;
@@ -52,6 +55,7 @@ public class ProjectSetupFragment extends Fragment
     private ProjectWithMetadataViewModel projectWithMetadataViewModel;
 
     private static final String DELETE_PROJECT_REQUEST_KEY = "delete_project_request";
+    private static final String DELETE_PROJECT_DIALOG_TAG = "confirm_delete_project";
     private static final String CLEAR_AUDIO_CACHE_REQUEST_KEY = "clear_audio_cache_request";
     
     /*
@@ -110,15 +114,42 @@ public class ProjectSetupFragment extends Fragment
         return super.onOptionsItemSelected(item);
     }
     
+    /**
+     * The dialog names the project it deletes (name, book file, scene count), so it is asked
+     * for here and opened by {@link #showDeleteProjectDialog} when those have been read.
+     */
     private void confirmDeleteProject()
     {
+        if (getArguments() == null)
+        {
+            return;
+        }
+        projectWithMetadataViewModel.requestProjectDeleteConfirmation(getArguments().getInt("projectID"));
+    }
+
+    private void showDeleteProjectDialog(@Nullable DeleteConfirmation confirmation)
+    {
+        if (confirmation == null)
+        {
+            return;
+        }
+        // One-shot: taken here, so a rotation does not reopen a dialog the user has closed.
+        projectWithMetadataViewModel.consumeProjectDeleteConfirmation();
+        // Delete removes THIS screen's project, so only a dialog that names it may open.
+        if (getArguments() == null
+                || !confirmation.names(Collections.singletonList(getArguments().getInt("projectID")))
+                || getChildFragmentManager().findFragmentByTag(DELETE_PROJECT_DIALOG_TAG) != null)
+        {
+            return;
+        }
         ConfirmationDialogFragment.newInstance(
                 DELETE_PROJECT_REQUEST_KEY,
                 R.string.delete_project_dialog_title,
-                R.string.delete_project_dialog_message,
+                DeleteDialogMessage.build(getResources(), confirmation.summaries,
+                        R.string.delete_project_dialog_message),
                 R.string.action_delete,
                 R.string.action_cancel
-        ).show(getChildFragmentManager(), "confirm_delete_project");
+        ).show(getChildFragmentManager(), DELETE_PROJECT_DIALOG_TAG);
     }
 
     private void confirmClearAudioCache()
@@ -251,6 +282,15 @@ public class ProjectSetupFragment extends Fragment
                         deleteProject();
                     }
                 });
+
+        // A confirmation asked for on an earlier visit to this screen is not this visit's:
+        // only a rebuilt view (rotation, fold) takes over one that is still on its way.
+        if (savedInstanceState == null)
+        {
+            projectWithMetadataViewModel.consumeProjectDeleteConfirmation();
+        }
+        projectWithMetadataViewModel.getProjectDeleteConfirmation()
+                .observe(getViewLifecycleOwner(), this::showDeleteProjectDialog);
 
         getChildFragmentManager().setFragmentResultListener(CLEAR_AUDIO_CACHE_REQUEST_KEY,
                 getViewLifecycleOwner(), (requestKey, result) -> {
