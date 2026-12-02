@@ -144,8 +144,8 @@ public final class ElevenLabsSoundRepository
         this(ctx, AudiobookProjectDatabase.getInstance(ctx.getApplicationContext()));
     }
 
-    /** Over a given database (the scene job's own). */
-    ElevenLabsSoundRepository(Context ctx, AudiobookProjectDatabase db)
+    /** Over a given database (the scene job's own, or a test's). */
+    public ElevenLabsSoundRepository(Context ctx, AudiobookProjectDatabase db)
     {
         this(ctx, db, PremiumHttp.client(), BASE_URL, null, ElevenLabsSoundRepository::decodeMp3, Thread::sleep);
     }

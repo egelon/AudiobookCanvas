@@ -291,6 +291,11 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="clear_audio_cache_dialog_message">This deletes the cached voice lines of this audiobook. Your other audiobooks keep theirs. The next time you generate audio for one of its scenes, the scene\'s voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
     <string name="action_clear_cache">Clear cache</string>
     <string name="audio_cache_cleared_toast">Audio cache cleared</string>
+    <string name="elevenlabs_regenerate_btn_label">Regenerate ElevenLabs sounds</string>
+    <string name="elevenlabs_regenerate_title">Regenerate ElevenLabs sounds?</string>
+    <string name="elevenlabs_regenerate_confirm">Delete this book\'s %1$d ElevenLabs sounds? The next scene audio buys them again (about 1,200 credits per background sound).</string>
+    <string name="elevenlabs_regenerate_action">Delete sounds</string>
+    <string name="elevenlabs_regenerate_done">ElevenLabs sounds deleted</string>
     <string name="open_audiobook_btn_label">Open audiobook</string>
     <!-- Audiobook player -->
     <string name="player_fragment_label">Listen</string>

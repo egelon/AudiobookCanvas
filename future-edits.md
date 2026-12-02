@@ -470,6 +470,22 @@ bytes or the debug engine, so they were not done with the fix.
 
 ---
 
+## OpenAI speech models shut down 2027-01-06: the OpenAI voice engine
+
+**Status:** deferred (2026-12-02, premium cloud voices Task 10). Current approach: the OpenAI voice
+engine still calls the speech endpoint (`openai_speech_endpoint`) with its current models.
+
+- **OpenAI's speech models shut down on 2027-01-06.** After that date the "OpenAI" entry of Voice
+  engine stops voicing scenes. The replacement, `gpt-realtime-2.1-mini`, is Realtime-API only (a
+  WebSocket/WebRTC session, not a request that returns a file), so it is not a drop-in change of
+  model id.
+  *Way out:* either a Realtime client that streams one line per session into a clip file, or
+  point the OpenAI engine's users at Soniox / ElevenLabs (already shipped as premium engines).
+  *Why not now:* migrating the OpenAI speech path was a non-goal of the premium-voices spec; the
+  two premium engines cover cloud voices, and a Realtime client is a project of its own.
+
+---
+
 ## Telling projects apart, and deleting the right one: deferred follow-ups
 
 **Status:** deferred (2026-12-01). Current approach: the delete dialogs name the projects they
