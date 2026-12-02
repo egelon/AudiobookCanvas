@@ -3,6 +3,8 @@ package com.nimbusbg.audiobookcanvas;
 import android.app.Application;
 import android.content.res.Configuration;
 
+import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -12,7 +14,8 @@ public class MyAudiobookCanvasApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        // Required initialization logic here!
+        // Moves any plain API key into the Keystore vault before a backup can take it.
+        SecureKeyStore.get(this);
     }
 
     // Called by the system when the device configuration changes while your component is running.
