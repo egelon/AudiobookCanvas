@@ -26,9 +26,12 @@ import android.widget.Toast;
 import com.google.android.material.chip.Chip;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
+import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenActivity;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
+import com.nimbusbg.audiobookcanvas.util.PremiumFailureText;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SoundGenActivityText;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
@@ -259,12 +262,16 @@ public class TextPreparationFragment extends Fragment
             sceneAdapter.setScenes(latestScenes);
             binding.scenesEmptyText.setVisibility(latestScenes.isEmpty() ? View.VISIBLE : View.GONE);
             recomputeSceneReadiness();
+            // A failed scene stores its error here, after an account-level failure paused its provider.
+            renderPremiumPause();
         });
 
         // 3b) Per-row audio status: what each scene actively running on the audio chain is
         //     doing (bar + caption), and which ones wait for something else to finish.
-        processTextFileViewModel.getSceneStatus().observe(getViewLifecycleOwner(),
-                status -> sceneAdapter.setSceneStatus(status));
+        processTextFileViewModel.getSceneStatus().observe(getViewLifecycleOwner(), status -> {
+            sceneAdapter.setSceneStatus(status);
+            renderPremiumPause();
+        });
 
         // 3c) Automatic audio held back until the book's genre settles: READY rows say so,
         //     with the header's chunk count (pushed again from renderProgress as it moves).
@@ -298,6 +305,34 @@ public class TextPreparationFragment extends Fragment
                 binding.haltBanner.setVisibility(View.GONE);
             }
         });
+    }
+
+    @Override
+    public void onResume()
+    {
+        super.onResume();
+        // The key may have been fixed (or the engine changed) in Settings meanwhile.
+        renderPremiumPause();
+    }
+
+    /**
+     * The premium pause banner: shown while a premium provider the current settings need is
+     * paused for automatic generation ({@code SceneAudioOrchestrator.pausedProviderInUse}), saying
+     * why and how it ends. A paused provider this book's settings do not use shows nothing.
+     */
+    private void renderPremiumPause()
+    {
+        if (binding == null) { return; }
+        Context ctx = requireContext();
+        PremiumKeys.Provider paused = SceneAudioOrchestrator.pausedProviderInUse(ctx);
+        String reason = paused != null ? PremiumKeys.pausedReason(ctx, paused) : null;
+        if (paused == null || reason == null)
+        {
+            binding.premiumPauseBanner.setVisibility(View.GONE);
+            return;
+        }
+        binding.premiumPauseText.setText(PremiumFailureText.banner(ctx, paused, reason));
+        binding.premiumPauseBanner.setVisibility(View.VISIBLE);
     }
 
     /** Header count from persisted chunk states: NOT_REVIEWED/REVIEWED both mean "done". */

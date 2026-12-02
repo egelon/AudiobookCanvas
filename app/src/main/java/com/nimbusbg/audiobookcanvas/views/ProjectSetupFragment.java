@@ -53,6 +53,7 @@ public class ProjectSetupFragment extends Fragment
     private boolean isProjectLoaded;
     
     private ProjectWithMetadataViewModel projectWithMetadataViewModel;
+    private RegenerateElevenLabsSection regenerateElevenLabs;
 
     private static final String DELETE_PROJECT_REQUEST_KEY = "delete_project_request";
     private static final String DELETE_PROJECT_DIALOG_TAG = "confirm_delete_project";
@@ -272,6 +273,14 @@ public class ProjectSetupFragment extends Fragment
                 confirmClearAudioCache();
             }
         });
+
+        // Next to "Clear audio cache": shown only while the book has stored ElevenLabs sounds (the
+        // ViewModel counts them; the button follows its count).
+        if (getArguments() != null)
+        {
+            regenerateElevenLabs = new RegenerateElevenLabsSection(this, binding.regenerateElevenLabsSoundsBtn,
+                    getArguments().getInt("projectID"), projectWithMetadataViewModel);
+        }
 
         // Re-registered on every view (re)creation so the confirmation dialogs can deliver
         // their result back even after the screen was rotated while one was showing.
@@ -507,6 +516,17 @@ public class ProjectSetupFragment extends Fragment
     }
     
     @Override
+    public void onResume()
+    {
+        super.onResume();
+        // Scene jobs may have bought (or the user deleted) sounds since the screen was last shown.
+        if (regenerateElevenLabs != null)
+        {
+            regenerateElevenLabs.refresh();
+        }
+    }
+
+    @Override
     public void onPause()
     {
         super.onPause();
@@ -522,6 +542,7 @@ public class ProjectSetupFragment extends Fragment
     public void onDestroyView()
     {
         super.onDestroyView();
+        regenerateElevenLabs = null;
         binding = null;
     }
 }

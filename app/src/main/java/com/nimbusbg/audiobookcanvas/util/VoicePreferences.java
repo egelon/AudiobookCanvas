@@ -28,16 +28,22 @@ public final class VoicePreferences {
         /** Synthesize on the device with the downloaded Supertonic 3 neural model (sherpa-onnx). */
         LOCAL_NEURAL,
         /** Synthesize on the device with the downloaded KittenTTS 2 expressive model (English only). */
-        KITTEN
+        KITTEN,
+        /** Synthesize through Soniox's cloud TTS on the user's own key (premium; never falls back). */
+        SONIOX,
+        /** Synthesize through ElevenLabs' cloud TTS on the user's own key (premium; never falls back). */
+        ELEVENLABS
     }
 
-    /** Preference key for the "Voice engine" choice (ListPreference: system / local_neural / kitten / openai). */
+    /** Preference key for the "Voice engine" choice (ListPreference: system / local_neural / kitten / openai / soniox / elevenlabs). */
     public static final String KEY_VOICE_ENGINE = "voice_engine";
 
     public static final String ENGINE_SYSTEM = "system";
     public static final String ENGINE_LOCAL_NEURAL = "local_neural";
     public static final String ENGINE_OPENAI = "openai";
     public static final String ENGINE_KITTEN = "kitten";
+    public static final String ENGINE_SONIOX = "soniox";
+    public static final String ENGINE_ELEVENLABS = "elevenlabs";
 
     /**
      * LEGACY preference key of the old "use high quality (network) voices" switch, replaced by
@@ -107,6 +113,12 @@ public final class VoicePreferences {
         if (ENGINE_OPENAI.equals(engine)) {
             return VoiceMode.OPENAI;
         }
+        if (ENGINE_SONIOX.equals(engine)) {
+            return VoiceMode.SONIOX;
+        }
+        if (ENGINE_ELEVENLABS.equals(engine)) {
+            return VoiceMode.ELEVENLABS;
+        }
         if (ENGINE_SYSTEM.equals(engine)) {
             return VoiceMode.ON_DEVICE;
         }
@@ -122,9 +134,21 @@ public final class VoicePreferences {
                 return ENGINE_KITTEN;
             case OPENAI:
                 return ENGINE_OPENAI;
+            case SONIOX:
+                return ENGINE_SONIOX;
+            case ELEVENLABS:
+                return ENGINE_ELEVENLABS;
             default:
                 return ENGINE_SYSTEM;
         }
+    }
+
+    /**
+     * True for the cloud engines that run on the user's own premium key (Soniox, ElevenLabs): a
+     * failure there fails the scene, it never falls back to another engine.
+     */
+    public static boolean isPremium(VoiceMode mode) {
+        return mode == VoiceMode.SONIOX || mode == VoiceMode.ELEVENLABS;
     }
 
     /**

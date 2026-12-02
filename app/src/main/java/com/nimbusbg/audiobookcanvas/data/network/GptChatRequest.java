@@ -7,7 +7,7 @@ public class GptChatRequest
     String model;
     private List<GptChatMessage> messages;
 
-    // Reasoning models (e.g. gpt-5.4) use these instead of the classic sampling
+    // Reasoning models (e.g. gpt-6.2-sol) use these instead of the classic sampling
     // params: they reject temperature/top_p/frequency_penalty/presence_penalty and
     // require max_completion_tokens in place of max_tokens. Both are nullable so Gson
     // omits them from the JSON when unset.

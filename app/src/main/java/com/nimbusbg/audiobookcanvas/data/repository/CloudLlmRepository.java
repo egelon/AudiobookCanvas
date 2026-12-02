@@ -151,7 +151,7 @@ public final class CloudLlmRepository
             case LOCAL:
                 LocalLlm.Factory f = LocalLlm.get();
                 return f != null ? f.displayName() : "On-device model";
-            default: return "OpenAI gpt-5.4";
+            default: return "OpenAI gpt-6.2-sol";
         }
     }
 

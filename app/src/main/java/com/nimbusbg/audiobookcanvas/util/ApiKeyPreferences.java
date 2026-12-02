@@ -82,11 +82,9 @@ public final class ApiKeyPreferences {
         return hash != null && hash.equals(storedHash);
     }
 
-    /** The configured key, trimmed ("" when unset). */
+    /** The configured key, read from the vault ({@link SecureKeyStore}), trimmed ("" when unset or unreadable). */
     public static String getApiKey(Context ctx) {
-        String key = PreferenceManager.getDefaultSharedPreferences(ctx)
-                .getString(KEY_OPENAI_API_KEY, "");
-        return key == null ? "" : key.trim();
+        return SecureKeyStore.get(ctx).read(KEY_OPENAI_API_KEY);
     }
 
     /** Whether any key has been entered (validated or not). */

@@ -8,6 +8,8 @@ import androidx.annotation.Nullable;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenKeys;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
+import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector.AssetLookup;
@@ -22,8 +24,10 @@ import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Outcome;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
 import com.nimbusbg.soundgen.Sa3Engine;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,8 +36,9 @@ import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 
 /**
- * Where one scene job's sounds come from: the pre-made packs, or sounds generated on the phone for
- * this book. It is {@link SceneAudioOrchestrator}'s sound step, kept apart from the job chain.
+ * Where one scene job's sounds come from: the pre-made packs, sounds generated on the phone for
+ * this book, or sounds bought from ElevenLabs for this book ({@link #prepareElevenLabs}). It is
+ * {@link SceneAudioOrchestrator}'s sound step, kept apart from the job chain.
  *
  * <p><b>Layers are derived data.</b> Every job writes its scene's {@code sceneLayer} rows again for
  * the source it uses ({@link #writeLayersForSource}): packs through
@@ -47,6 +52,12 @@ import java.util.function.Supplier;
  * <p><b>Generation never costs the page.</b> {@link #prepare} does not throw. When nothing at all
  * could be generated (model missing, unsupported phone, the engine failed) the scene falls back to
  * the packs; a single failed sound just has no layer in this job.</p>
+ *
+ * <p><b>ElevenLabs sounds never fall back (owner decision).</b> {@link #prepareElevenLabs} buys what
+ * the book lacks through {@link ElevenLabsSoundRepository} and throws when that fails: the job then
+ * bakes no page. Its plan is a generation plan, so the layers and the render are the same, except
+ * that both of its layer writes are checked ({@link #writeElevenLabsLayers}): a sound forgotten
+ * ("Regenerate ElevenLabs sounds") since it was handed out fails the job too.</p>
  *
  * <p>Synchronous, for a scene-job thread: never the main thread, and never Kitten's engine thread or
  * the cloud thread (see {@link SoundGenRepository#ensureGeneratedSync}).</p>
@@ -83,34 +94,47 @@ final class SceneSoundSource
         final Outcome outcome;
         /** The engine worked for this job, so its progress bar spent the sounds share. */
         final boolean generatedSounds;
+        /** The sounds were bought from ElevenLabs ({@link #prepareElevenLabs}): never on-phone generation. */
+        final boolean elevenLabs;
 
-        Plan(boolean useGeneration, @Nullable Outcome outcome, boolean generatedSounds)
+        Plan(boolean useGeneration, @Nullable Outcome outcome, boolean generatedSounds, boolean elevenLabs)
         {
             this.useGeneration = useGeneration;
             this.outcome = outcome;
             this.generatedSounds = generatedSounds;
+            this.elevenLabs = elevenLabs;
         }
     }
 
     private final Context context;
     private final AudiobookProjectDatabase database;
     private final Supplier<SoundGenRepository> generator;
+    private final Supplier<ElevenLabsSoundRepository> elevenLabs;
     private final IntPredicate anotherJobBusy;
+
+    /** With the real ElevenLabs sounds over {@code database}. */
+    SceneSoundSource(Context context, AudiobookProjectDatabase database, Supplier<SoundGenRepository> generator,
+                     IntPredicate anotherJobBusy)
+    {
+        this(context, database, generator, () -> new ElevenLabsSoundRepository(context, database), anotherJobBusy);
+    }
 
     /**
      * @param generator      asked only when a job really generates, so a phone that never does never
      *                       builds the generator
+     * @param elevenLabs     asked only when a job buys its sounds from ElevenLabs
      * @param anotherJobBusy scene id -> a scene job other than that scene's is queued or running
      *                       (it still has work to do). The generator asks on its engine thread as
      *                       the scene's batch starts (it then takes fewer threads), so it must not
      *                       block
      */
     SceneSoundSource(Context context, AudiobookProjectDatabase database, Supplier<SoundGenRepository> generator,
-                     IntPredicate anotherJobBusy)
+                     Supplier<ElevenLabsSoundRepository> elevenLabs, IntPredicate anotherJobBusy)
     {
         this.context = context.getApplicationContext();
         this.database = database;
         this.generator = generator;
+        this.elevenLabs = elevenLabs;
         this.anotherJobBusy = anotherJobBusy;
     }
 
@@ -184,7 +208,67 @@ final class SceneSoundSource
             // the render then plays whatever layers the scene has.
             Log.e(TAG, "scene " + scene.getId() + ": could not write its sound layers", e);
         }
-        return new Plan(useGeneration, outcome, generatedSounds);
+        return new Plan(useGeneration, outcome, generatedSounds, false);
+    }
+
+    /**
+     * The ElevenLabs source: like {@link #prepare} in generation mode, but the sounds the book lacks
+     * are bought ({@link ElevenLabsSoundRepository#ensureSync}) and nothing falls back to the packs.
+     * Blocks while it buys (one request after the other, each retried while the service is busy) and
+     * while another job buys; reports the buying, and the wait for another job, through
+     * {@code progress}. A scene whose sounds the book already has waits for nothing and reports
+     * nothing. A scene without a usable cue asks for nothing and gets no layers.
+     *
+     * @return a generation plan ({@code useGeneration} true), so the layers and the render are the
+     *         generated sounds' own
+     * @throws PremiumFailureException a sound could not be bought or stored, or was forgotten before
+     *                                  the layer write ({@code ONE_OFF}): the job bakes no page. The
+     *                                  scene's layers are left as they were
+     * @throws InterruptedException     the job thread was interrupted while it waited or bought
+     */
+    Plan prepareElevenLabs(int projectId, Scene scene, Progress progress)
+            throws PremiumFailureException, InterruptedException
+    {
+        List<Want> wants = new ArrayList<>(
+                new LinkedHashSet<>(wantedCues(SoundscapeSelector.parseCues(scene.getSoundCuesJson())).values()));
+        if (!SoundscapePreferences.areOneShotsEnabled(context))
+        {
+            // The render drops one-shots when Settings has them off: buying one would be paid for
+            // and never heard, and its failure would fail the scene for nothing.
+            wants.removeIf(w -> SoundGenKeys.ROLE_ONESHOT.equals(w.role));
+        }
+        Outcome outcome = null;
+        if (!wants.isEmpty())
+        {
+            outcome = elevenLabs.get().ensureSync(projectId, wants, genreOf(projectId),
+                    new ElevenLabsSoundRepository.Listener()
+                    {
+                        @Override
+                        public void onWaiting()
+                        {
+                            progress.onSounds(0, context.getString(R.string.scene_caption_wait_sounds), true);
+                        }
+
+                        @Override
+                        public void onBuying(int done, int total, Want current)
+                        {
+                            progress.onSounds(total > 0 ? done / (double) total : 0,
+                                    context.getString(R.string.scene_caption_sounds, done + 1, total,
+                                            cueName(current)), false);
+                        }
+                    });
+        }
+        try
+        {
+            // Checked: a sound handed out above may have been forgotten (Regenerate) since.
+            writeElevenLabsLayers(projectId, scene, outcome);
+        }
+        catch (RuntimeException e)
+        {
+            // As in prepare: the render writes the layers again (checked) before it mixes them.
+            Log.e(TAG, "scene " + scene.getId() + ": could not write its sound layers", e);
+        }
+        return new Plan(true, outcome, outcome != null && outcome.generated > 0, true);
     }
 
     /** Only a batch that produced nothing at all sends the scene back to the packs. */
@@ -212,6 +296,15 @@ final class SceneSoundSource
     List<SceneLayer> writeLayersForSource(int projectId, Scene scene, boolean useGeneration,
                                           @Nullable Outcome outcome)
     {
+        List<SceneLayer> rows = layersForSource(projectId, scene, useGeneration, outcome);
+        database.sceneLayerDao().replaceLayersForScene(scene.getId(), rows);
+        return rows;
+    }
+
+    /** The rows {@link #writeLayersForSource} writes, without writing them. */
+    private List<SceneLayer> layersForSource(int projectId, Scene scene, boolean useGeneration,
+                                             @Nullable Outcome outcome)
+    {
         List<SoundCue> cues = SoundscapeSelector.parseCues(scene.getSoundCuesJson());
         final AssetLookup lookup;
         if (useGeneration)
@@ -231,10 +324,54 @@ final class SceneSoundSource
             lookup = SoundscapeSelector.packLookup(genreOf(projectId),
                     database.ambienceAssetDao().getOwnedBundledAssets());
         }
-        List<SceneLayer> rows = SoundscapeResolutionRepository.layerRows(scene.getId(),
+        return SoundscapeResolutionRepository.layerRows(scene.getId(),
                 SoundscapeSelector.resolveLayers(cues, lookup).getLayers());
-        database.sceneLayerDao().replaceLayersForScene(scene.getId(), rows);
-        return rows;
+    }
+
+    /**
+     * The ElevenLabs layer write: {@link #writeLayersForSource} for a generation plan, but first, with
+     * the sounds' lock held ({@link ElevenLabsSoundRepository#holdSounds}, so no Regenerate runs
+     * between the check and the write), checks that every sound the new layers point at is still
+     * stored: its row and a non-empty file. "Regenerate ElevenLabs sounds" may have deleted one since
+     * the sound step handed it out (the job voices for minutes in between); writing over it would fail
+     * on the foreign key, or leave the page without it. A sound that is gone fails the job instead: a
+     * {@code ONE_OFF} ElevenLabs failure (no page; the next round buys the sound again), and the
+     * layers are left as they are.
+     *
+     * @return the rows as written (without their new ids)
+     * @throws PremiumFailureException {@code ONE_OFF} for ElevenLabs: a sound the layers would point at
+     *                                  is gone
+     */
+    List<SceneLayer> writeElevenLabsLayers(int projectId, Scene scene, @Nullable Outcome outcome)
+            throws PremiumFailureException
+    {
+        List<SceneLayer> rows = layersForSource(projectId, scene, true, outcome);
+        ElevenLabsSoundRepository.holdSounds();
+        try
+        {
+            Map<Integer, AmbienceAsset> stored = new HashMap<>();
+            for (AmbienceAsset asset : database.ambienceAssetDao().getForProject(projectId))
+            {
+                stored.put(asset.getId(), asset);
+            }
+            for (SceneLayer row : rows)
+            {
+                AmbienceAsset asset = stored.get(row.getAssetId());
+                File file = asset == null || asset.getFilePath() == null ? null : new File(asset.getFilePath());
+                if (file == null || !file.isFile() || file.length() == 0)
+                {
+                    Log.w(TAG, "scene " + scene.getId() + ": ElevenLabs sound " + row.getAssetId()
+                            + " is gone since the sound step - no page, it is bought again next time");
+                    throw new PremiumFailureException(PremiumFailure.oneOff(PremiumKeys.Provider.ELEVENLABS, 0));
+                }
+            }
+            database.sceneLayerDao().replaceLayersForScene(scene.getId(), rows);
+            return rows;
+        }
+        finally
+        {
+            ElevenLabsSoundRepository.releaseSounds();
+        }
     }
 
     /**

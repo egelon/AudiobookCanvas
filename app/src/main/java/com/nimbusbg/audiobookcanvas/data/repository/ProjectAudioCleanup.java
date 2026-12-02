@@ -71,8 +71,9 @@ final class ProjectAudioCleanup
 
     /**
      * Remove everything the DELETED projects {@code ids} left on the device: each one's baked
-     * pages ({@link #removePages}), its generated sounds
-     * ({@link SoundGenRepository#deleteProjectFiles}) and, once per folder, the line clips no
+     * pages ({@link #removePages}), its generated and ElevenLabs sounds
+     * ({@link SoundGenRepository#deleteProjectFiles}, {@link ElevenLabsSoundRepository#deleteProjectFiles})
+     * and, once per folder, the line clips no
      * remaining project needs ({@link #sweepClips}). The copy of the imported book stays.
      *
      * <p>Call it AFTER the rows are gone. It has two callers, and may run twice for one project,
@@ -83,7 +84,7 @@ final class ProjectAudioCleanup
      *
      * @param folderNames each project's {@code output_audiobook_path}, read while its row was
      *                    still there. A project without an entry has no known folder: only its
-     *                    generated sounds are removed, nothing is guessed for the rest
+     *                    generated and ElevenLabs sounds are removed, nothing is guessed for the rest
      */
     static void removeAudioOfDeletedProjects(Context context, AudiobookProjectDatabase database,
                                              PublicMusic music, List<Integer> ids,
@@ -103,6 +104,7 @@ final class ProjectAudioCleanup
                     clipFolders.add(folderName);
                 }
                 SoundGenRepository.deleteProjectFiles(context, id);
+                ElevenLabsSoundRepository.deleteProjectFiles(context, id);
             }
             for (String folderName : clipFolders)
             {

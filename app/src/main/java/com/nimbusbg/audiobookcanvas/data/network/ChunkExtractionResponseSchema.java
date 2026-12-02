@@ -3,7 +3,7 @@ package com.nimbusbg.audiobookcanvas.data.network;
 /**
  * Strict response schema for the UNIFIED per-chunk extraction call.
  *
- * <p>This single gpt-5.4 reasoning response replaces what used to be several
+ * <p>This single gpt-6.2-sol reasoning response replaces what used to be several
  * separate LLM round-trips (book profiling, cast building, scene detection, and
  * NER). For each processed chunk the model returns all four sections at once:
  *

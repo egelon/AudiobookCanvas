@@ -29,7 +29,10 @@ public final class SoundscapePreferences {
     /** One-shot sample volume, 0..100 (SeekBarPreference). */
     public static final String KEY_ONESHOT_VOLUME = "oneshot_volume";
 
-    /** Where a scene's sounds come from (ListPreference): {@link #SOURCE_PACKS} or {@link #SOURCE_GENERATE}. */
+    /**
+     * Where a scene's sounds come from (ListPreference): {@link #SOURCE_PACKS},
+     * {@link #SOURCE_GENERATE} or {@link #SOURCE_ELEVENLABS}.
+     */
     public static final String KEY_SOUND_SOURCE = "sound_source";
 
     /** The bundled / downloaded ambience packs. */
@@ -37,6 +40,12 @@ public final class SoundscapePreferences {
 
     /** Sounds generated on the phone by the downloaded sound model. */
     public static final String SOURCE_GENERATE = "generate";
+
+    /**
+     * Sounds bought from ElevenLabs on the user's own key (premium; chosen only on a validated key,
+     * and a job without one fails rather than falling back to the packs).
+     */
+    public static final String SOURCE_ELEVENLABS = "elevenlabs";
 
     /** Default for {@link #KEY_SOUND_SOURCE} — matches the XML {@code android:defaultValue}. */
     public static final String DEFAULT_SOUND_SOURCE = SOURCE_PACKS;
@@ -88,6 +97,21 @@ public final class SoundscapePreferences {
     public static boolean prefersGeneration(Context ctx) {
         return SOURCE_GENERATE.equals(PreferenceManager.getDefaultSharedPreferences(ctx)
                 .getString(KEY_SOUND_SOURCE, DEFAULT_SOUND_SOURCE));
+    }
+
+    /**
+     * The stored sound source: {@link #SOURCE_PACKS}, {@link #SOURCE_GENERATE} or
+     * {@link #SOURCE_ELEVENLABS}; an unset or unknown value gives {@link #SOURCE_PACKS}. Like
+     * {@link #prefersGeneration}, the stored choice only: whoever acts on it checks the device, the
+     * model or the key.
+     */
+    public static String getSoundSource(Context ctx) {
+        String stored = PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getString(KEY_SOUND_SOURCE, DEFAULT_SOUND_SOURCE);
+        if (SOURCE_GENERATE.equals(stored) || SOURCE_ELEVENLABS.equals(stored)) {
+            return stored;
+        }
+        return SOURCE_PACKS;
     }
 
     /** Per-scene bed volume, clamped to {@code [0, 100]}. */

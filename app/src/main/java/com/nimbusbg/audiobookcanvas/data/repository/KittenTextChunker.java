@@ -13,14 +13,19 @@ import java.util.regex.Pattern;
  *
  * <p>Cut preference: the last sentence end ({@code .!?…} + space) that fits, else the last
  * clause break ({@code ,;:} + space), else the last space, else a hard cut. A cut never lands
- * inside a {@code <…>} event tag or a {@code (((…)))} emphasis span. A leading
+ * inside a {@code <…>} event tag, a {@code (((…)))} emphasis span or a {@code [word]} tag
+ * (Soniox's and ElevenLabs' events; a hard cut is pushed past it, a few characters over the limit). A leading
  * {@code [mood] } (one of {@link PerformanceTags#MOODS}) is removed first and re-prefixed to every piece, so each piece keeps the
  * line's emotion.</p>
+ *
+ * <p>{@link SonioxTtsRepository#pieces} uses it too (Soniox cuts a request's audio at 2 minutes):
+ * Soniox's mood tags are not all Kitten's mood words, so it takes its own tag off first and puts it
+ * back on each piece itself. Its {@code [event]} tags are markup to the cut, so none is split.</p>
  */
 final class KittenTextChunker
 {
     private static final Pattern MOOD = Pattern.compile("^\\[([A-Za-z]+)\\]\\s+");
-    private static final Pattern MARKUP = Pattern.compile("<[^<>]*>|\\(\\(\\(.*?\\)\\)\\)");
+    private static final Pattern MARKUP = Pattern.compile("<[^<>]*>|\\(\\(\\(.*?\\)\\)\\)|\\[[A-Za-z][A-Za-z ]{0,30}\\]");
     private static final Pattern WS = Pattern.compile("\\s+");
 
     private KittenTextChunker()

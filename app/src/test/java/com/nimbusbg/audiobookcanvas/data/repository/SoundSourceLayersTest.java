@@ -23,6 +23,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SoundBundle;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Outcome;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.soundgen.Sa3Engine;
 
 import org.junit.After;
@@ -53,6 +54,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntConsumer;
+
+import okhttp3.OkHttpClient;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
 
 /**
  * {@link SceneSoundSource} over an in-memory Room database: which assets a scene's layers point at
@@ -731,6 +736,244 @@ public class SoundSourceLayersTest
         double noSteps = SceneSoundSource.soundsProgress(Sa3Engine.Stage.DIFFUSION, 1, 2, 0, 0);
         assertTrue(noSteps > 0 && noSteps < 1);
         assertEquals(1, SceneSoundSource.soundNumber(Sa3Engine.Stage.DIFFUSION, 0, 0));
+    }
+
+    // ---- ElevenLabs ------------------------------------------------------------------------------
+
+    /**
+     * The ElevenLabs source buys the scene's missing sounds and writes a generation plan's layers
+     * over them; a job whose sounds are all stored buys nothing and shows nothing.
+     */
+    @Test
+    public void prepareElevenLabs_layersPointAtTheBoughtSounds() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+
+            assertTrue("a generation plan: the layers and the render are the bought sounds'", plan.useGeneration);
+            assertTrue(plan.generatedSounds);
+            assertNotNull(plan.outcome);
+            assertEquals(2, plan.outcome.generated);
+            assertEquals(2, server.getRequestCount());
+            List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
+            assertEquals(2, layers.size());
+            AmbienceAsset bed = plan.outcome.assets.get(DESERT_BED);
+            AmbienceAsset step = plan.outcome.assets.get(FOOTSTEPS);
+            assertEquals("el:bed:desert:3", bed.getEffectKey());
+            assertEquals("el:oneshot:footsteps:2", step.getEffectKey());
+            assertEquals(bed.getId(), layerOf(layers, "BED").getAssetId());
+            assertEquals(step.getId(), layerOf(layers, "ONESHOT").getAssetId());
+            // "Creating sounds 1 of 2", then 2 of 2, and never the phone generator's card.
+            assertEquals(2, shown.size());
+            assertEquals(context.getString(R.string.scene_caption_sounds, 1, 2, "desert bed"), shown.get(0).caption);
+            assertEquals(context.getString(R.string.scene_caption_sounds, 2, 2, "footsteps one-shot"),
+                    shown.get(1).caption);
+            assertEquals(0.5, shown.get(1).within, 1e-9);
+            assertFalse(shown.get(0).waiting);
+            assertEquals(SoundGenActivity.Phase.IDLE, SoundGenActivity.current().phase);
+
+            shown.clear();
+            SceneSoundSource.Plan again = paid.prepareElevenLabs(projectId, scene, progress);
+
+            assertEquals("nothing is bought twice", 2, server.getRequestCount());
+            assertEquals(2, again.outcome.reused);
+            assertFalse(again.generatedSounds);
+            assertTrue("a job that only reuses shows nothing", shown.isEmpty());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** One-shots switched off in Settings: none is bought (they would be paid for and never heard). */
+    @Test
+    public void prepareElevenLabs_oneShotsOff_buysNoOneShot() throws Exception
+    {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(com.nimbusbg.audiobookcanvas.util.SoundscapePreferences.KEY_ONESHOTS_ENABLED, false)
+                .commit();
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            SceneSoundSource paid = elevenLabsSource(server);
+
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+
+            assertEquals("only the bed is bought", 1, server.getRequestCount());
+            assertEquals(1, plan.outcome.generated);
+            assertNotNull(plan.outcome.assets.get(DESERT_BED));
+            assertNull(plan.outcome.assets.get(FOOTSTEPS));
+            List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
+            assertEquals(1, layers.size());
+            assertEquals("BED", layers.get(0).getRole());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** No fallback: a failed purchase throws, and the scene keeps the layers it had. */
+    @Test
+    public void prepareElevenLabs_failure_throwsAndLeavesTheLayers() throws Exception
+    {
+        AmbienceAsset packBed = bundledRow("desert", "BED");
+        bundledRow("footsteps", "ONESHOT");
+        source.writeLayersForSource(projectId, scene, false, null);
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setResponseCode(401)
+                    .setBody("{\"detail\":{\"status\":\"quota_exceeded\"}}"));
+
+            try
+            {
+                elevenLabsSource(server).prepareElevenLabs(projectId, scene, progress);
+                throw new AssertionError("expected a PremiumFailureException");
+            }
+            catch (PremiumFailureException e)
+            {
+                assertEquals(PremiumFailure.Kind.OUT_OF_CREDITS, e.failure.kind);
+            }
+
+            List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
+            assertEquals(2, layers.size());
+            assertEquals(packBed.getId(), layerOf(layers, "BED").getAssetId());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /**
+     * A Regenerate (forgetProjectSounds) between the sound step and the layer write: the write checks,
+     * under the sounds' lock, that every sound it would point at is still stored, and fails ONE_OFF
+     * for ElevenLabs instead of writing layers over deleted rows (or dropping them).
+     */
+    @Test
+    public void writeElevenLabsLayers_soundForgotten_failsOneOffAndWritesNothing() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+            assertTrue("an ElevenLabs plan", plan.elevenLabs);
+            assertEquals(2, db.sceneLayerDao().getLayersForScene(scene.getId()).size());
+
+            new ElevenLabsSoundRepository(context, db).forgetProjectSounds(projectId);
+            assertTrue("the forget took the layers with it (CASCADE)",
+                    db.sceneLayerDao().getLayersForScene(scene.getId()).isEmpty());
+
+            try
+            {
+                paid.writeElevenLabsLayers(projectId, scene, plan.outcome);
+                throw new AssertionError("expected a PremiumFailureException");
+            }
+            catch (PremiumFailureException e)
+            {
+                assertEquals(PremiumKeys.Provider.ELEVENLABS, e.failure.provider);
+                assertEquals(PremiumFailure.Kind.ONE_OFF, e.failure.kind);
+                assertFalse("the auto path retries it", e.failure.isAccountLevel());
+            }
+            assertTrue("no layer is written over a forgotten sound",
+                    db.sceneLayerDao().getLayersForScene(scene.getId()).isEmpty());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** The same check with the sounds still stored writes the layers over them. */
+    @Test
+    public void writeElevenLabsLayers_soundsStored_writesTheLayers() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+            db.sceneLayerDao().replaceLayersForScene(scene.getId(), Collections.<SceneLayer>emptyList());
+
+            List<SceneLayer> written = paid.writeElevenLabsLayers(projectId, scene, plan.outcome);
+
+            assertEquals(2, written.size());
+            List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
+            assertEquals(plan.outcome.assets.get(DESERT_BED).getId(), layerOf(layers, "BED").getAssetId());
+            assertEquals(plan.outcome.assets.get(FOOTSTEPS).getId(), layerOf(layers, "ONESHOT").getAssetId());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** A sound whose FILE is gone is gone too: the retry buys it again, a page without it is never baked. */
+    @Test
+    public void writeElevenLabsLayers_soundFileGone_failsOneOff() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+            assertTrue(new File(plan.outcome.assets.get(FOOTSTEPS).getFilePath()).delete());
+
+            try
+            {
+                paid.writeElevenLabsLayers(projectId, scene, plan.outcome);
+                throw new AssertionError("expected a PremiumFailureException");
+            }
+            catch (PremiumFailureException e)
+            {
+                assertEquals(PremiumFailure.Kind.ONE_OFF, e.failure.kind);
+            }
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** The ElevenLabs source over a local server, a fake decoder (one second of noise) and no waits. */
+    private SceneSoundSource elevenLabsSource(MockWebServer server)
+    {
+        ElevenLabsSoundRepository repo = new ElevenLabsSoundRepository(context, db, new OkHttpClient(),
+                server.url("/").toString(), () -> "k", mp3 -> {
+                    Random r = new Random(3);
+                    float[][] clip = new float[2][44100];
+                    for (int c = 0; c < 2; c++)
+                    {
+                        for (int i = 0; i < clip[c].length; i++)
+                        {
+                            clip[c][i] = (float) (r.nextGaussian() * 0.1);
+                        }
+                    }
+                    return clip;
+                }, millis -> { });
+        return new SceneSoundSource(context, db, () -> generator, () -> repo, sceneId -> false);
     }
 
     // ---- helpers -------------------------------------------------------------------------------

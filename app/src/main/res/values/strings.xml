@@ -107,6 +107,7 @@
     <string name="sound_source_title">Sound source</string>
     <string name="sound_source_option_packs">Pre-made audio packs</string>
     <string name="sound_source_option_generate">On-device generation</string>
+    <string name="sound_source_option_elevenlabs">ElevenLabs (premium, your key; about 1,200 credits per background sound)</string>
     <string name="soundgen_toast_not_downloaded">Pre-made packs will be used until the sound model is downloaded</string>
     <string name="soundgen_model_title">Sound generation model</string>
     <string name="soundgen_model_summary_missing">Not downloaded (~1.2 GB)</string>
@@ -290,6 +291,11 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="clear_audio_cache_dialog_message">This deletes the cached voice lines of this audiobook. Your other audiobooks keep theirs. The next time you generate audio for one of its scenes, the scene\'s voice lines will be requested again — processing will take longer and, with network voices, cost more. This cannot be undone.</string>
     <string name="action_clear_cache">Clear cache</string>
     <string name="audio_cache_cleared_toast">Audio cache cleared</string>
+    <string name="elevenlabs_regenerate_btn_label">Regenerate ElevenLabs sounds</string>
+    <string name="elevenlabs_regenerate_title">Regenerate ElevenLabs sounds?</string>
+    <string name="elevenlabs_regenerate_confirm">Delete this book\'s %1$d ElevenLabs sounds? The next scene audio buys them again (about 1,200 credits per background sound).</string>
+    <string name="elevenlabs_regenerate_action">Delete sounds</string>
+    <string name="elevenlabs_regenerate_done">ElevenLabs sounds deleted</string>
     <string name="open_audiobook_btn_label">Open audiobook</string>
     <!-- Audiobook player -->
     <string name="player_fragment_label">Listen</string>
@@ -402,7 +408,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <!-- Settings: Book analysis (which model reads the book; LlmProviderPreferences) -->
     <string name="analysis_header">Book analysis</string>
     <string name="llm_provider_title">Analysis model</string>
-    <string name="llm_provider_option_openai">OpenAI gpt-5.4 (your OpenAI key, paid)</string>
+    <string name="llm_provider_option_openai">OpenAI GPT-6.2 Sol (your OpenAI key, paid)</string>
     <string name="llm_provider_option_openrouter">Nemotron on OpenRouter (free, your OpenRouter account)</string>
     <string name="llm_provider_option_gemini">Gemini Flash-Lite (free, your Google AI Studio key)</string>
     <string name="cloud_note_openai">One request per chunk, billed to your OpenAI key.</string>
@@ -507,4 +513,32 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="model_activity_cooling_hot">Phone is warm: waiting for it to cool… %1$s</string>
     <string name="model_activity_cooling_temp">Battery %1$s °C: waiting until %2$s °C… %3$s</string>
     <string name="processing_notification_step">Step %1$d of %2$d: %3$s</string>
+    <string name="premium_provider_soniox">Soniox</string>
+    <string name="premium_provider_elevenlabs">ElevenLabs</string>
+    <string name="premium_key_credits_left">%1$,d credits left</string>
+    <string name="premium_key_no_account_read">Key accepted; it can\'t read your account, so credits aren\'t shown</string>
+    <string name="premium_category_title">Premium voices and sounds (your own key)</string>
+    <string name="soniox_key_title">Soniox API key</string>
+    <string name="elevenlabs_key_title">ElevenLabs API key</string>
+    <string name="premium_key_summary">Paste your own key. It is kept encrypted on this phone</string>
+    <string name="voice_engine_option_soniox">Soniox (premium, your key)</string>
+    <string name="voice_engine_option_elevenlabs">ElevenLabs (premium, your key)</string>
+    <string name="premium_needs_validated_key">Validate your %1$s key first</string>
+    <string name="premium_engine_switch_note">Switching voice engine later voices the book again (paid).</string>
+    <string name="premium_validate_title">Validate %1$s key</string>
+    <string name="premium_key_summary_valid">Key is valid</string>
+    <string name="premium_key_summary_valid_detail">Key is valid. %1$s</string>
+    <string name="premium_key_unverified_no_answer">no answer</string>
+    <!-- Why a premium scene was not baked (PremiumFailureText): "<provider>: <reason>". -->
+    <string name="premium_scene_error">%1$s: %2$s</string>
+    <string name="premium_reason_key_missing">no validated key</string>
+    <string name="premium_reason_key_rejected">key rejected</string>
+    <string name="premium_reason_no_credits">out of credits</string>
+    <string name="premium_reason_missing_permission">the key lacks a permission</string>
+    <string name="premium_reason_server">the service failed (HTTP %1$d)</string>
+    <string name="premium_reason_failed">the request failed</string>
+    <!-- The scene list's banner and the processing notification's line while a provider is paused
+         (PremiumFailureText.banner): "<provider> is paused: <reason>. …" -->
+    <string name="premium_paused_banner">%1$s is paused: %2$s. Fix it, then validate the key again or press Generate.</string>
+    <string name="premium_preview_failed">The voice sample could not be made. Check your key in Settings.</string>
 </resources>

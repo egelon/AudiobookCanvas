@@ -1,6 +1,6 @@
 # Network Layer (OpenAI + ElevenLabs)
 
-All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiRepository` builds five kinds of OpenAI request — Named‑Entity‑Recognition (NER) chat completion, **scene detection**, **cast update**, language identification, and text‑to‑speech — serializes them with Gson, and dispatches them async; responses return on OkHttp's callback thread via `ApiResponseListener`, and the calling ViewModel parses the body. A separate ElevenLabs path (`AmbienceGenerationRepository`) generates ambience for BYO‑key users. This document covers the client, the request/response POJOs, and the strict JSON‑Schema mechanism that forces structured model output.
+All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiRepository` builds five kinds of OpenAI request — Named‑Entity‑Recognition (NER) chat completion, **scene detection**, **cast update**, language identification, and text‑to‑speech — serializes them with Gson, and dispatches them async; responses return on OkHttp's callback thread via `ApiResponseListener`, and the calling ViewModel parses the body. A separate ElevenLabs path (`ElevenLabsSoundRepository`) buys scene sounds for BYO‑key users. This document covers the client, the request/response POJOs, and the strict JSON‑Schema mechanism that forces structured model output.
 
 ## Responsibilities
 
@@ -37,7 +37,7 @@ All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiR
 
 ### Client & auth (`OkHttpSingleton`)
 
-A lazy singleton holding one `OkHttpClient`, configured with: a `Dispatcher` whose `maxRequestsPerHost = availableProcessors()`, a matching `ConnectionPool`, **`readTimeout` 180 s** (the `gpt-5.4` reasoning model — especially scene‑aware analysis — can think well past a minute), `writeTimeout` 60 s, `connectTimeout` **15 s**, `retryOnConnectionFailure(true)`, and a 1 MB disk cache under `cacheDir/okhttp`. `createRequest(url, jsonBody, apiKey)` builds a `POST` with `Content-Type: application/json; charset=utf-8` and `Authorization: Bearer <apiKey>`. `cancelAllRequests()` calls `dispatcher().cancelAll()` (used to abort a run).
+A lazy singleton holding one `OkHttpClient`, configured with: a `Dispatcher` whose `maxRequestsPerHost = availableProcessors()`, a matching `ConnectionPool`, **`readTimeout` 180 s** (the `gpt-6.2-sol` reasoning model — especially scene‑aware analysis — can think well past a minute), `writeTimeout` 60 s, `connectTimeout` **15 s**, `retryOnConnectionFailure(true)`, and a 1 MB disk cache under `cacheDir/okhttp`. `createRequest(url, jsonBody, apiKey)` builds a `POST` with `Content-Type: application/json; charset=utf-8` and `Authorization: Bearer <apiKey>`. `cancelAllRequests()` calls `dispatcher().cancelAll()` (used to abort a run).
 
 In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the request method/URL/body and the response status/timing/body, splitting long bodies into ~3500‑char chunks to dodge logcat truncation. It deliberately **does not log headers**, so the API key never reaches the log.
 
@@ -47,23 +47,23 @@ In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the reque
 - **Endpoints**: `R.string.openai_completions_endpoint` (`…/v1/chat/completions` — used by NER, scene detection, cast update, **and** language ID) and `R.string.openai_speech_endpoint` (`…/v1/audio/speech`), from `res/values/strings.xml`.
 - **Key validation**: `GptApiRepository.validateApiKey(key, listener)` issues an auth-only `GET` to `R.string.openai_models_endpoint` (`…/v1/models`) via `OkHttpSingleton.createGetRequest`, which forces `CacheControl.FORCE_NETWORK` (the client has an HTTP cache — a cached 200 must never vouch for a key). The key is passed in, not read from the constructor snapshot. `util/ApiKeyPreferences.classifyStatus` maps 2xx→valid, 401→invalid, else unverified; the validated key's SHA-256 gates project creation (see `app/CLAUDE.md`).
 - **Model IDs** (hardcoded in `GptApiRepository`):
-  - NER, scene detection, language ID, cast update → **`gpt-5.4`** (a *reasoning* model).
+  - NER, scene detection, language ID, cast update, translation → **`gpt-6.2-sol`** (`GptApiRepository.TEXT_MODEL`; a *reasoning* model).
   - TTS → **`gpt-4o-mini-tts`** (response format `mp3`, speed `1.0`, optional `instructions` — a per‑line performance direction; the model was chosen over `tts-1`/`tts-1-hd` because those reject `instructions`).
 
 ### The OpenAI requests
 
 | Method | Model | `reasoning_effort` | `max_completion_tokens` | Response format |
 |--------|-------|--------------------|-------------------------|-----------------|
-| `extractChunk(prevChunk, currChunk, roster, carryState, tag, listener)` — **the active analysis path** (book profile + cast + scenes + NER in one call) | `gpt-5.4` | `low` | 32000 | `ChunkExtractionResponseSchema` |
-| `getCompletion(text, roster, prev, tag, listener)` — legacy standalone NER, no live callers | `gpt-5.4` | `low` | 32000 | `CharacterLinesResponseSchema` |
-| `detectScenes(text, prev, openHint, tag, listener)` | `gpt-5.4` | `low` | 16000 | `SceneDetectionResponseSchema` |
-| `updateCast(prevChunk, currChunk, roster, tag, listener)` | `gpt-5.4` | `low` | 8000 | `CastUpdateResponseSchema` |
-| `getTextLanguage(sample, tag, listener)` | `gpt-5.4` | `low` | 4000 | `TextLanguageResponseSchema` |
+| `extractChunk(prevChunk, currChunk, roster, carryState, tag, listener)` — **the active analysis path** (book profile + cast + scenes + NER in one call) | `gpt-6.2-sol` | `low` | 32000 | `ChunkExtractionResponseSchema` |
+| `getCompletion(text, roster, prev, tag, listener)` — legacy standalone NER, no live callers | `gpt-6.2-sol` | `low` | 32000 | `CharacterLinesResponseSchema` |
+| `detectScenes(text, prev, openHint, tag, listener)` | `gpt-6.2-sol` | `low` | 16000 | `SceneDetectionResponseSchema` |
+| `updateCast(prevChunk, currChunk, roster, tag, listener)` | `gpt-6.2-sol` | `low` | 8000 | `CastUpdateResponseSchema` |
+| `getTextLanguage(sample, tag, listener)` | `gpt-6.2-sol` | `low` | 4000 | `TextLanguageResponseSchema` |
 | `getSpeech(input, voice, [instructions,] tag, listener)` | `gpt-4o-mini-tts` | n/a | n/a | n/a (audio bytes) |
 
 `getSpeech` has two overloads: the 4‑arg form sends no direction; the 5‑arg form sets the request's `instructions` field to a short voice‑acting direction (emotion/pacing/tone) when non‑blank — this is how per‑line dialogue emotion (stored on `CharacterLine.emotion` by the NER persist) reaches the synthesized clip.
 
-Because `gpt-5.4` is a reasoning model it **rejects** the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`); `GptChatRequest` therefore carries `reasoning_effort` + `max_completion_tokens` instead (both nullable, omitted for TTS). The NER system prompt is structured for **prompt caching** (a fixed instruction prefix + roster, then the variable block as a separate user message) and the headroom (32k) accounts for line‑by‑line output expanding 2–2.5× over the input.
+Because `gpt-6.2-sol` is a reasoning model it **rejects** the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`); `GptChatRequest` therefore carries `reasoning_effort` + `max_completion_tokens` instead (both nullable, omitted for TTS). The NER system prompt is structured for **prompt caching** (a fixed instruction prefix + roster, then the variable block as a separate user message) and the headroom (32k) accounts for line‑by‑line output expanding 2–2.5× over the input.
 
 ### Strict structured output
 
@@ -122,16 +122,16 @@ When start == end (pt_PT, bg_BG), the chunker uses the em‑dash‑per‑paragra
 
 ### Free cloud analysis models (OpenRouter / Gemini, BYO account)
 
-Settings → Book analysis (`util/LlmProviderPreferences`) can replace gpt‑5.4 with Nemotron on OpenRouter's free tier (key via "Connect OpenRouter", OAuth PKCE, callback `audiobookcanvas://openrouter-auth` → `views/OpenRouterCallbackActivity` → `data/repository/OpenRouterConnect`) or Gemini Flash‑Lite on the user's own AI Studio key. These never touch `OkHttpSingleton`: `data/extraction/OpenRouterClient` and `GeminiClient` share one plain OkHttp client and run synchronously on `CloudLlmRepository`'s single background thread.
+Settings → Book analysis (`util/LlmProviderPreferences`) can replace gpt-6.2-sol with Nemotron on OpenRouter's free tier (key via "Connect OpenRouter", OAuth PKCE, callback `audiobookcanvas://openrouter-auth` → `views/OpenRouterCallbackActivity` → `data/repository/OpenRouterConnect`) or Gemini Flash‑Lite on the user's own AI Studio key. These never touch `OkHttpSingleton`: `data/extraction/OpenRouterClient` and `GeminiClient` share one plain OkHttp client and run synchronously on `CloudLlmRepository`'s single background thread.
 
-- **Chunk extraction** runs `data/extraction/ExtractionChain`: six structured requests per chunk (the PC lab's `best8` chain, byte-identical prompts generated from the lab) that assemble the same `book_profile / cast / scene_breakdown / ner_block` JSON as the single gpt‑5.4 call. `ProcessTextFileViewModel` branches before the roster step and both paths meet in `onExtractedContent`.
+- **Chunk extraction** runs `data/extraction/ExtractionChain`: six structured requests per chunk (the PC lab's `best8` chain, byte-identical prompts generated from the lab) that assemble the same `book_profile / cast / scene_breakdown / ner_block` JSON as the single gpt-6.2-sol call. `ProcessTextFileViewModel` branches before the roster step and both paths meet in `onExtractedContent`.
 - **A model with a context window** (the debug-only on-device Gemma: 16,384 tokens for prompt and reply together) tells the chain so through `LlmClient.contextTokens()`; the cloud clients answer 0. Five of the six requests hold the chunk once. The sound request gives every scene the whole input lines it touches, so it grows with the number of scenes that share a line: `ExtractionChain.soundCues` estimates it first (`ChainBudget`: the app's cl100k count × 1.10 + 64, plus 260 reply tokens per scene). When it does not fit, the chain asks only the scenes the assembly keeps, in batches that fit, and sends nothing for a scene that cannot fit alone. A request that fits is the lab's request, byte for byte. Contract and numbers: the data-layer CLAUDE.md, item (9) of the analysis-models contract.
 - **Language detection and scene translation** keep their callers. `GptApiRepository.enqueueCompletion` sends the same prompt and schema to the cloud provider and returns a synthetic chat‑completions response. TTS stays OpenAI.
 - **Quotas** are per user account: OpenRouter's free tier allows about 50 requests a day (about 8 chunks), or 1,000 a day once $10 of credits are bought. Gemini's free daily quota counts failed requests too.
 
-### ElevenLabs ambience generation (BYO‑key)
+### ElevenLabs scene sounds (BYO‑key)
 
-`AmbienceGenerationRepository` ([Repository Layer](repository-layer.md)) uses the same `OkHttpSingleton` to call ElevenLabs for users who supply a key: `ElevenSfxRequest` → `…/v1/sound-generation` (ambience SFX, `prompt_influence` 0.3) and `ElevenMusicComposeRequest` → `…/v1/music/compose` (`model_id "music_v1"`, `force_instrumental true`). These are gated, cached as `AmbienceAsset` rows, and deduplicated per `(effect_key, intensity_level)`. Endpoints/pricing in those POJOs are a mid‑2026 snapshot and carry a "re‑verify before shipping" note.
+`ElevenLabsSoundRepository` (the `elevenlabs` sound source; map in [Audio Pipeline](audio-pipeline.md), contract in the data-layer CLAUDE.md) never touches `OkHttpSingleton`: like the premium voices it runs on `PremiumHttp`'s plain client with the user's key only in the `xi-api-key` header, synchronously on the scene-job thread (`PremiumHttp.downloadSync`). It sends `ElevenLabsSoundRequest` (`model_id` `eleven_text_to_sound_v3`, `text`, and `duration_seconds` 30.0 for a bed only; never `loop`) to `POST /v1/sound-generation?output_format=mp3_44100_128`. Failures are classified by `PremiumFailure.classify` and retried while `RETRYABLE` (3 attempts); anything else fails the scene. The older `ElevenSfxRequest` / `ElevenMusicComposeRequest` POJOs are no longer sent by anything.
 
 ## Conventions & patterns
 
@@ -159,7 +159,7 @@ Settings → Book analysis (`util/LlmProviderPreferences`) can replace gpt‑5.4
 
 ## Related docs
 
-- [Repository Layer](repository-layer.md) — `GptApiRepository`/`AmbienceGenerationRepository` among the repositories.
+- [Repository Layer](repository-layer.md) — `GptApiRepository`/`ElevenLabsSoundRepository` among the repositories.
 - [Audio Pipeline (TTS, Mixing, Storage)](audio-pipeline.md) — consumes `getSpeech` output.
 - [ViewModel Layer](viewmodel-layer.md) — parses responses, drives the calls.
 - [Concurrency & Async Model](concurrency-and-async.md)

@@ -227,12 +227,22 @@ public class ProjectDeleteCleanupTest
         File othersSounds = new File(new File(app.getFilesDir(), "ambience_gen"), "1");
         assertTrue(othersSounds.mkdirs());
         File rain = file(othersSounds, "gen_bed_rain_1.wav");
+        // And the ElevenLabs sounds, which live in a folder of their own.
+        File paid = new File(new File(app.getFilesDir(), "ambience_el"), "13");
+        assertTrue(paid.mkdirs());
+        File paidWind = file(paid, "el_bed_desert_3.wav");
+        File othersPaid = new File(new File(app.getFilesDir(), "ambience_el"), "1");
+        assertTrue(othersPaid.mkdirs());
+        File paidRain = file(othersPaid, "el_bed_rain_1.wav");
 
         delete(13);
 
         assertFalse(wind.exists());
         assertFalse(sounds.exists());
         assertTrue(rain.exists());
+        assertFalse(paidWind.exists());
+        assertFalse(paid.exists());
+        assertTrue(paidRain.exists());
     }
 
     // ---- every way a project is deleted --------------------------------------------------------

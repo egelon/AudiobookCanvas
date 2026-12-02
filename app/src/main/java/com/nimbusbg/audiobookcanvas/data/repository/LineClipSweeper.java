@@ -59,10 +59,25 @@ final class LineClipSweeper
     {
     }
 
+    /** A premium clip's staging file this old was left by a killed process, never by a live write. */
+    static final long STALE_TEMP_MILLIS = 60L * 60 * 1000;
+
+    /**
+     * Pure: whether {@code name} is a premium clip's unique staging file ({@code premium-*.tmp},
+     * {@code soniox-*.tmp}, see {@code PremiumHttp}) last written more than
+     * {@link #STALE_TEMP_MILLIS} before {@code now}.
+     */
+    static boolean isStalePremiumTemp(String name, long lastModified, long now)
+    {
+        return name.endsWith(".tmp") && (name.startsWith("premium-") || name.startsWith("soniox-"))
+                && now - lastModified > STALE_TEMP_MILLIS;
+    }
+
     /**
      * Delete every audio file in {@code folder} that no CURRENT line of ANY project produces:
-     * content-keyed clips no project claims, ALL legacy block-named clips, and the obsolete
-     * {@code .voice_mode} marker. Scene pages are never touched.
+     * content-keyed clips no project claims, ALL legacy block-named clips, the obsolete
+     * {@code .voice_mode} marker, and premium staging files a killed download left behind
+     * ({@link #isStalePremiumTemp}). Scene pages are never touched.
      *
      * @param startWithProjectId the project to read first (a scene job's own), or
      *                           {@link #NO_PROJECT}; it only orders the work, never the result
@@ -100,13 +115,15 @@ final class LineClipSweeper
             }
         }
         int removed = 0;
+        long now = System.currentTimeMillis();
         for (File f : files)
         {
             String name = f.getName();
             boolean orphanClip = unclaimed.contains(name);
             boolean legacyClip = TextBlock.isLineAudioFileName(name);
             boolean staleMarker = VoicePreferences.CLIP_CACHE_MODE_MARKER.equals(name);
-            if ((orphanClip || legacyClip || staleMarker) && f.delete())
+            boolean staleTemp = isStalePremiumTemp(name, f.lastModified(), now);
+            if ((orphanClip || legacyClip || staleMarker || staleTemp) && f.delete())
             {
                 removed++;
             }

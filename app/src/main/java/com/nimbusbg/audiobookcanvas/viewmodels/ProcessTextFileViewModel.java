@@ -61,7 +61,9 @@ import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.SpanResolver;
+import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
@@ -237,8 +239,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         soundscapeResolutionRepository = new SoundscapeResolutionRepository(application);
         soundGenModelRepository = new SoundGenModelRepository(application);
         // Auto-assign a gender-appropriate voice from the ACTIVE engine's catalog (OpenAI,
-        // Supertonic or Kitten, round-robin so same-gender characters differ); the Android engine
-        // falls back to a random on-device voice.
+        // Supertonic, Kitten, Soniox or ElevenLabs, round-robin so same-gender characters
+        // differ); the Android engine falls back to a random on-device voice.
         voiceNameProvider = (gender) ->
         {
             VoiceMode mode = VoicePreferences.getVoiceMode(application);
@@ -254,6 +256,15 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             {
                 return KittenVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
             }
+            if (mode == VoiceMode.SONIOX)
+            {
+                return SonioxVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            if (mode == VoiceMode.ELEVENLABS)
+            {
+                return ElevenLabsVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            // ON_DEVICE.
             return ttsRepository.getRandomVoiceName();
         };
         ttsInitStatus.postValue(false);
@@ -573,7 +584,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         }
 
         // A free cloud model (Settings -> Book analysis): the multi-pass chain replaces the single
-        // gpt-5.4 call. It needs the roster WITH aliases, and returns the same production JSON, so
+        // gpt-6.2-sol call. It needs the roster WITH aliases, and returns the same production JSON, so
         // parsing and persistence below are shared.
         if (LlmProviderPreferences.usesChain(getApplication()))
         {
@@ -656,7 +667,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         });
     }
 
-    /** One chunk's production JSON (gpt-5.4's single call or the cloud chain): parse, then persist. */
+    /** One chunk's production JSON (gpt-6.2-sol's single call or the cloud chain): parse, then persist. */
     private void onExtractedContent(final List<TextBlock> blocks, final int i, final TextBlock block,
                                     final String blockText, final List<String> lines, final String tag,
                                     final String content)
@@ -1035,16 +1046,17 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /**
-     * Whether automatic scene audio must still wait for the genre: the scene jobs' own
-     * source decision ({@link SceneAudioOrchestrator#resolveUseGeneration}) says generation,
+     * Whether automatic scene audio must still wait for the genre: the scene jobs' sounds
+     * wait for it ({@link SceneAudioOrchestrator#soundsWaitForGenre}: on-phone generation
+     * exactly when the jobs would generate, ElevenLabs sounds whenever the soundscape is on),
      * and fewer than {@link SoundGenPolicy#SETTLE_CHUNKS} chunks are processed. Reads the
      * stored chunk cursor, so it runs on the write executor (never the main thread).
      */
     private boolean soundsWaitForGenre(Application app, boolean extractionFinished)
     {
-        boolean useGeneration = SceneAudioOrchestrator.resolveUseGeneration(
+        boolean useGeneration = SceneAudioOrchestrator.soundsWaitForGenre(
                 SoundscapePreferences.isEnabled(app),
-                SoundscapePreferences.prefersGeneration(app),
+                SoundscapePreferences.getSoundSource(app),
                 SoundGenSupport.isDeviceSupported(app),
                 soundGenModelRepository.isInstalled());
         int lastProcessedChunkIndex = -1; // none

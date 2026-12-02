@@ -233,6 +233,17 @@
                     app:iconGravity="textStart" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/regenerateElevenLabsSoundsBtn"
+                    style="@style/Widget.Audiobook.Button.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:text="@string/elevenlabs_regenerate_btn_label"
+                    android:visibility="gone"
+                    app:icon="@drawable/ic_clear_cache"
+                    app:iconGravity="textStart" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/deleteProjectBtn"
                     style="@style/Widget.Audiobook.Button.Outlined"
                     android:layout_width="match_parent"

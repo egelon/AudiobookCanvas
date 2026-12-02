@@ -58,6 +58,9 @@ public class CharacterLinesViewModel extends AndroidViewModel
     // sounds when they are generated, then voices, then the bake); the stage label rides
     // generationStage.
     private final MutableLiveData<Double> sceneAudioProgress = new MutableLiveData<>();
+    // Why this screen's last job baked no page (its error message, e.g. "ElevenLabs: out of
+    // credits"); null while a job runs and after one that baked. Shown under the stage label.
+    private final MutableLiveData<String> generationError = new MutableLiveData<>();
 
     /**
      * The audio-generation pipeline's user-visible stage, in pipeline order. Owned by
@@ -188,6 +191,15 @@ public class CharacterLinesViewModel extends AndroidViewModel
         return generationStage;
     }
 
+    /**
+     * Why this screen's last audio job baked no page, in the job's own words (a premium failure
+     * names the provider and the reason), or null: cleared when a job starts and when one bakes.
+     */
+    public LiveData<String> getGenerationError()
+    {
+        return generationError;
+    }
+
     /** 0..1 end-to-end progress of the running per-scene audio job. */
     public LiveData<Double> getSceneAudioProgress()
     {
@@ -206,6 +218,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
         // The label until the job reports its first phase (it may wait in the queue).
         generationStage.postValue(GenerationStage.GENERATING_LINES);
         sceneAudioProgress.postValue(0.0);
+        generationError.postValue(null);
         sceneJobActive = true;
         sceneAudioOrchestrator.enqueueScene(currentProjectId, currentSceneId, true,
                 new SceneAudioOrchestrator.SceneAudioListener()
@@ -223,6 +236,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
                 // First, so that no status still on its way can put a running stage back.
                 sceneJobActive = false;
                 sceneAudioProgress.postValue(1.0);
+                generationError.postValue(null);
                 generationStage.postValue(GenerationStage.DONE);
             }
 
@@ -231,6 +245,7 @@ public class CharacterLinesViewModel extends AndroidViewModel
             {
                 Log.e("CharacterLinesViewModel", "generateSceneAudio failed: " + message);
                 sceneJobActive = false;
+                generationError.postValue(message);
                 generationStage.postValue(GenerationStage.FAILED);
             }
         });

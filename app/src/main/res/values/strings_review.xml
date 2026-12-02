@@ -7,4 +7,5 @@
     <string name="review_scene_status_reviewed">Reviewed</string>
     <string name="review_scene_status_generating">Generating audio</string>
     <string name="review_scene_status_waiting">Waiting</string>
+    <string name="review_scene_status_failed">Failed</string>
 </resources>

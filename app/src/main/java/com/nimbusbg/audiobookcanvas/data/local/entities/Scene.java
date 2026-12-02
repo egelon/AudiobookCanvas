@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.data.local.entities;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.ForeignKey;
@@ -87,6 +88,14 @@ public class Scene implements Serializable {
     // see the 2026-07-04 scene-anchored plan, amendment C).
     @ColumnInfo(name = "pov_character_name")
     private String povCharacterName;
+
+    // NULLABLE (v15): why this scene's last premium job baked no page, in words ("ElevenLabs:
+    // out of credits"). Set and cleared by SceneAudioOrchestrator through SceneDao.setLastError
+    // (set by a premium failure, cleared when a page is published); the scene list shows it.
+    // Whole-row writes (SceneRepository.tileScenesSync) carry it back as they read it.
+    @Nullable
+    @ColumnInfo(name = "last_error")
+    private String lastError;
 
     public Scene(int projectId, int bookSourceId, long startOffset, long endOffset) {
         this.projectId = projectId;
@@ -222,5 +231,14 @@ public class Scene implements Serializable {
 
     public void setPovCharacterName(String povCharacterName) {
         this.povCharacterName = povCharacterName;
+    }
+
+    @Nullable
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void setLastError(@Nullable String lastError) {
+        this.lastError = lastError;
     }
 }

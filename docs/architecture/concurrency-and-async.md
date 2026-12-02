@@ -77,7 +77,7 @@ A ViewModel method takes a listener, calls a repository, and the repository subm
 
 ### Singletons
 
-Both `OkHttpSingleton` and `TtsSingleton` use lazy, `synchronized getInstance(Context)` and hold static state. `TtsSingleton` wraps one `TextToSpeech`; `getTts()` throws `IllegalStateException` until `onInit` reports success, so all synthesis is gated on `TtsInitListener`. `OkHttpSingleton` holds one tuned `OkHttpClient`: dispatcher/connection‑pool sized to CPU count, **read timeout 180 s** (the `gpt-5.4` reasoning model can think for a long time, especially scene‑aware NER), 15 s connect, 60 s write, and a 1 MB disk cache. In **debug builds** it installs a `BodyLoggingInterceptor` that logs request + response bodies in chunks. See [Network Layer](network-layer.md) and [Audio Pipeline](audio-pipeline.md).
+Both `OkHttpSingleton` and `TtsSingleton` use lazy, `synchronized getInstance(Context)` and hold static state. `TtsSingleton` wraps one `TextToSpeech`; `getTts()` throws `IllegalStateException` until `onInit` reports success, so all synthesis is gated on `TtsInitListener`. `OkHttpSingleton` holds one tuned `OkHttpClient`: dispatcher/connection‑pool sized to CPU count, **read timeout 180 s** (the `gpt-6.2-sol` reasoning model can think for a long time, especially scene‑aware NER), 15 s connect, 60 s write, and a 1 MB disk cache. In **debug builds** it installs a `BodyLoggingInterceptor` that logs request + response bodies in chunks. See [Network Layer](network-layer.md) and [Audio Pipeline](audio-pipeline.md).
 
 ### `LiveData` usage
 

@@ -250,6 +250,16 @@ public class CharacterLinesFragment extends Fragment
             binding.generationStageLabel.setVisibility(View.VISIBLE);
         });
 
+        // Why the last job baked no page ("ElevenLabs: out of credits"), under the stage label.
+        characterLinesViewModel.getGenerationError().observe(getViewLifecycleOwner(), error -> {
+            if (binding == null)
+            {
+                return;
+            }
+            binding.generationErrorText.setText(error);
+            binding.generationErrorText.setVisibility(error != null ? View.VISIBLE : View.GONE);
+        });
+
     }
 
     private static int stageLabelRes(CharacterLinesViewModel.GenerationStage stage)

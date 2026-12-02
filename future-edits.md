@@ -448,6 +448,44 @@ bytes or the debug engine, so they were not done with the fix.
 
 ---
 
+## Premium failures: deferred follow-ups
+
+**Status:** deferred (2026-12-02, premium cloud voices Task 8).
+
+- **The scene tiler writes whole `scene` rows back.** `SceneRepository.tileScenesSync` reads a
+  book's scenes, repairs their offsets and `update`s the changed rows whole, `last_error`
+  included. A scene job that stores or clears that column in the milliseconds between the read
+  and the write is undone: a cleared error comes back (the row shows Failed over a baked page) or
+  a new one is lost (the pause still holds, the row does not say why).
+  *Way out:* an offsets-only `UPDATE scene SET start_offset, end_offset WHERE id` in the tiler,
+  like the column writes of `projectProcessingState`.
+  *Why not now:* the window is milliseconds and the next job of that scene puts it right; the
+  tiler belongs to the analysis pass and has no test of its own yet to change it under.
+- **Jobs resumed after extraction run without the processing service.** A key validated after
+  the run ended resumes the failed and held-back books' scene jobs (`resumeAfterPauseCleared`) with no foreground
+  service or wake lock, like a manual Generate; with the screen off they may stall.
+  *Way out:* start the processing service (or a small audio-only one) while resumed jobs run.
+  *Why not now:* the same holds for every manual Generate today; it belongs to a wider look at
+  audio work outside a processing run.
+
+---
+
+## OpenAI speech models shut down 2027-01-06: the OpenAI voice engine
+
+**Status:** deferred (2026-12-02, premium cloud voices Task 10). Current approach: the OpenAI voice
+engine still calls the speech endpoint (`openai_speech_endpoint`) with its current models.
+
+- **OpenAI's speech models shut down on 2027-01-06.** After that date the "OpenAI" entry of Voice
+  engine stops voicing scenes. The replacement, `gpt-realtime-2.1-mini`, is Realtime-API only (a
+  WebSocket/WebRTC session, not a request that returns a file), so it is not a drop-in change of
+  model id.
+  *Way out:* either a Realtime client that streams one line per session into a clip file, or
+  point the OpenAI engine's users at Soniox / ElevenLabs (already shipped as premium engines).
+  *Why not now:* migrating the OpenAI speech path was a non-goal of the premium-voices spec; the
+  two premium engines cover cloud voices, and a Realtime client is a project of its own.
+
+---
+
 ## Telling projects apart, and deleting the right one: deferred follow-ups
 
 **Status:** deferred (2026-12-01). Current approach: the delete dialogs name the projects they

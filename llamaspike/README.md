@@ -6,7 +6,7 @@ Module contract for `:llamaspike` (namespace `com.nimbusbg.llamaspike`). Rail: r
 ## Purpose
 
 Answer one question on a real phone: can a small local chat model (Gemma 4 E4B, Qwen 3.5 4B, any
-GGUF) do the book extraction that currently needs `gpt-5.4`? It is test equipment, not a feature.
+GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equipment, not a feature.
 
 ## Contracts
 

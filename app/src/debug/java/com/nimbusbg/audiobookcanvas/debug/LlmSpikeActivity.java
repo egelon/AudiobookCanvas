@@ -50,7 +50,7 @@ import java.util.concurrent.Executors;
 
 /**
  * DEBUG-ONLY spike: can a small on-device LLM (Gemma 4 E4B, Qwen 3.5 4B, any chat GGUF) do the
- * book extraction that currently needs gpt-5.4? It sends the app's REAL extraction request
+ * book extraction that currently needs gpt-6.2-sol? It sends the app's REAL extraction request
  * ({@link GptApiRepository#buildExtractChunkRequest} - same prompt, same strict schema) to
  * llama.cpp via {@code :llamaspike}, with the schema compiled to a grammar, and reports speed,
  * memory and how well the reply holds up (valid JSON, scene coverage, verbatim lines).

@@ -31,6 +31,9 @@ import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
+import com.nimbusbg.audiobookcanvas.util.SecureKeyDataStore;
+import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
@@ -59,8 +62,21 @@ public class SettingsFragment extends PreferenceFragmentCompat
         //this sets the values of the Shared Preferences object
         setPreferencesFromResource(R.xml.root_preferences, rootKey);
 
-        settingsViewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
+        // An explicit factory over THIS activity's application: the default AndroidViewModelFactory keeps the
+        // first application it saw in a static, which is wrong whenever a test process builds a second one.
+        settingsViewModel = new ViewModelProvider(this, new ViewModelProvider.Factory()
+        {
+            @NonNull
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T extends androidx.lifecycle.ViewModel> T create(@NonNull Class<T> modelClass)
+            {
+                return (T) new SettingsViewModel(requireActivity().getApplication());
+            }
+        }).get(SettingsViewModel.class);
+        bindKeyFieldsToVault();
         setUpAnalysis();
+        setUpPremiumKeys();
         setUpVoiceEngine();
         setUpSoundSource();
 
@@ -140,6 +156,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
         super.onResume();
         // Back from the browser (OpenRouter sign-in, AI Studio) or after a key change elsewhere.
         settingsViewModel.refreshCloudKeyState();
+        for (PremiumKeys.Provider p : PremiumKeys.Provider.values()) { settingsViewModel.refreshPremiumKeyState(p); }
     }
 
     /**
@@ -460,6 +477,28 @@ public class SettingsFragment extends PreferenceFragmentCompat
         return best;
     }
 
+    /**
+     * Every API-key field reads and writes the vault ({@link SecureKeyStore}), never the default preferences.
+     * Inflating the XML already took each field's initial value from the (now empty) default preferences, so
+     * the stored key is loaded into it explicitly: without that the field would show empty and pressing OK
+     * would wipe the stored key.
+     */
+    private void bindKeyFieldsToVault()
+    {
+        SecureKeyStore vault = SecureKeyStore.get(requireContext());
+        for (String name : new String[]{ApiKeyPreferences.KEY_OPENAI_API_KEY, LlmProviderPreferences.KEY_OPENROUTER_KEY,
+                LlmProviderPreferences.KEY_GEMINI_KEY, PremiumKeys.keyName(PremiumKeys.Provider.SONIOX),
+                PremiumKeys.keyName(PremiumKeys.Provider.ELEVENLABS)})
+        {
+            EditTextPreference field = findPreference(name);
+            if (field != null)
+            {
+                field.setPreferenceDataStore(new SecureKeyDataStore(requireContext()));
+                field.setText(vault.read(name));
+            }
+        }
+    }
+
     private boolean isOpenRouterConnected()
     {
         String key = LlmProviderPreferences.getKey(requireContext(), Provider.OPENROUTER);
@@ -475,6 +514,70 @@ public class SettingsFragment extends PreferenceFragmentCompat
         catch (ActivityNotFoundException e)
         {
             Toast.makeText(requireContext(), R.string.no_browser_toast, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * The Soniox and ElevenLabs rows: the key field (its value lives in the vault, see
+     * {@link #bindKeyFieldsToVault}) and a validate row each. An edit ends the old key's validation and
+     * pause at once ({@code onPremiumKeyEdited}), so the engine list refuses the provider until the new
+     * key is validated.
+     */
+    private void setUpPremiumKeys()
+    {
+        for (PremiumKeys.Provider p : PremiumKeys.Provider.values())
+        {
+            EditTextPreference field = findPreference(PremiumKeys.keyName(p));
+            Preference validate = findPreference(p == PremiumKeys.Provider.SONIOX
+                    ? "validate_soniox_key" : "validate_elevenlabs_key");
+            if (field == null || validate == null)
+            {
+                continue;
+            }
+            validate.setTitle(getString(R.string.premium_validate_title, PremiumKeys.displayName(requireContext(), p)));
+            field.setOnPreferenceChangeListener((preference, newValue) ->
+            {
+                settingsViewModel.onPremiumKeyEdited(p, (String) newValue);
+                return true;
+            });
+            validate.setOnPreferenceClickListener(preference ->
+            {
+                settingsViewModel.validatePremiumKey(p);
+                return true;
+            });
+            settingsViewModel.getPremiumKeyState(p).observe(this, state ->
+            {
+                switch (state.status)
+                {
+                    case MISSING:
+                        validate.setEnabled(false);
+                        validate.setSummary(R.string.validate_cloud_key_summary_missing);
+                        break;
+                    case CHECKING:
+                        validate.setEnabled(false);
+                        validate.setSummary(R.string.validate_cloud_key_summary_checking);
+                        break;
+                    case VALID:
+                        validate.setEnabled(true);
+                        validate.setSummary(state.detail != null
+                                ? getString(R.string.premium_key_summary_valid_detail, state.detail)
+                                : getString(R.string.premium_key_summary_valid));
+                        break;
+                    case INVALID:
+                        validate.setEnabled(true);
+                        validate.setSummary(R.string.validate_cloud_key_summary_invalid);
+                        break;
+                    case UNVERIFIED:
+                        validate.setEnabled(true);
+                        validate.setSummary(getString(R.string.validate_cloud_key_summary_unverified,
+                                state.detail != null ? state.detail : getString(R.string.premium_key_unverified_no_answer)));
+                        break;
+                    default:
+                        validate.setEnabled(true);
+                        validate.setSummary(R.string.validate_cloud_key_summary_unvalidated);
+                        break;
+                }
+            });
         }
     }
 
@@ -497,6 +600,19 @@ public class SettingsFragment extends PreferenceFragmentCompat
         }
         // Without the model the orchestrator silently uses Android voices — say so at pick time.
         enginePreference.setOnPreferenceChangeListener((preference, newValue) -> {
+            // A premium engine is paid and sends the book's lines off the phone: only on a validated key.
+            PremiumKeys.Provider premium = VoicePreferences.ENGINE_SONIOX.equals(newValue) ? PremiumKeys.Provider.SONIOX
+                    : VoicePreferences.ENGINE_ELEVENLABS.equals(newValue) ? PremiumKeys.Provider.ELEVENLABS : null;
+            if (premium != null)
+            {
+                if (!PremiumKeys.isReady(requireContext(), premium))
+                {
+                    Toast.makeText(requireContext(), getString(R.string.premium_needs_validated_key,
+                            PremiumKeys.displayName(requireContext(), premium)), Toast.LENGTH_LONG).show();
+                    return false;
+                }
+                Toast.makeText(requireContext(), R.string.premium_engine_switch_note, Toast.LENGTH_LONG).show();
+            }
             if (VoicePreferences.ENGINE_LOCAL_NEURAL.equals(newValue))
             {
                 SupertonicModelRepository.State state = settingsViewModel.getSupertonicModelState().getValue();
@@ -735,9 +851,11 @@ public class SettingsFragment extends PreferenceFragmentCompat
     /**
      * Sound source list + the sound model's download/remove row and its licence row. On devices
      * that fail the CPU/RAM gate the "generate" choice is removed, the two model rows are hidden
-     * and a stored "generate" is rewritten to packs. Until this screen opens,
-     * {@code SoundscapePreferences.prefersGeneration} still returns true there, so whoever starts
-     * generation must check {@code SoundGenSupport.isDeviceSupported} itself.
+     * and a stored "generate" is rewritten to packs; the ElevenLabs choice stays (it runs on any
+     * phone). Until this screen opens, {@code SoundscapePreferences.prefersGeneration} still returns
+     * true there, so whoever starts generation must check {@code SoundGenSupport.isDeviceSupported}
+     * itself. ElevenLabs sounds are paid: like a premium voice engine, they are chosen only on a
+     * validated ElevenLabs key.
      */
     private void setUpSoundSource()
     {
@@ -748,6 +866,24 @@ public class SettingsFragment extends PreferenceFragmentCompat
         {
             return;
         }
+        sourcePreference.setOnPreferenceChangeListener((preference, newValue) -> {
+            if (SoundscapePreferences.SOURCE_ELEVENLABS.equals(newValue)
+                    && !PremiumKeys.isReady(requireContext(), PremiumKeys.Provider.ELEVENLABS))
+            {
+                Toast.makeText(requireContext(), getString(R.string.premium_needs_validated_key,
+                        PremiumKeys.displayName(requireContext(), PremiumKeys.Provider.ELEVENLABS)),
+                        Toast.LENGTH_LONG).show();
+                return false;
+            }
+            // Without the model the scene job silently uses packs: say so at pick time.
+            SoundGenModelRepository.State state = settingsViewModel.getSoundGenModelState().getValue();
+            if (SoundscapePreferences.SOURCE_GENERATE.equals(newValue)
+                    && (state == null || state.status != SoundGenModelRepository.Status.INSTALLED))
+            {
+                Toast.makeText(requireContext(), R.string.soundgen_toast_not_downloaded, Toast.LENGTH_LONG).show();
+            }
+            return true;
+        });
         if (!settingsViewModel.isSoundGenSupported())
         {
             removeEntry(sourcePreference, SoundscapePreferences.SOURCE_GENERATE);
@@ -759,17 +895,6 @@ public class SettingsFragment extends PreferenceFragmentCompat
             licencePreference.setVisible(false);
             return;
         }
-
-        // Without the model the scene job silently uses packs: say so at pick time.
-        sourcePreference.setOnPreferenceChangeListener((preference, newValue) -> {
-            SoundGenModelRepository.State state = settingsViewModel.getSoundGenModelState().getValue();
-            if (SoundscapePreferences.SOURCE_GENERATE.equals(newValue)
-                    && (state == null || state.status != SoundGenModelRepository.Status.INSTALLED))
-            {
-                Toast.makeText(requireContext(), R.string.soundgen_toast_not_downloaded, Toast.LENGTH_LONG).show();
-            }
-            return true;
-        });
 
         settingsViewModel.getSoundGenModelState().observe(this, state -> {
             switch (state.status)
