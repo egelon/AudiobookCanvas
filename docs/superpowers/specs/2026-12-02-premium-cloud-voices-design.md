@@ -82,6 +82,16 @@ The owner chose approach 1 with an own Keystore wrapper.
 
 ### Voice engines
 
+- **One repository per provider (owner decision, 2026-12-02): stick to the architecture.** Each
+  engine gets its own dedicated repository in `data/repository/`, the way the other engines do
+  (`GptApiRepository` for OpenAI, `LocalTtsRepository` for Supertonic, `KittenTtsRepository` for
+  Kitten): suggested `SonioxTtsRepository` and `ElevenLabsTtsRepository`. Each owns its provider's
+  HTTP calls through `OkHttpSingleton`, runs off the caller's thread and reports through a listener
+  (`data/listeners`), and also owns its key check (like `GptApiRepository.validateApiKey`).
+  `SceneAudioOrchestrator` only dispatches to them per mode; no provider HTTP code lives in the
+  orchestrator, the view models or the views. Their request/response POJOs go in `data/network/`.
+  The ElevenLabs sound effects calls are not part of the TTS repository: see "ElevenLabs scene
+  sounds".
 - **Selection.** `voice_engine` gains two values (suggested `soniox`, `elevenlabs`), shown in the
   Voice engine list as premium options, e.g. "Soniox (premium, your key)". The resolver
   (`VoicePreferences.resolveMode` / `engineValueFor`) gains the two modes.
@@ -138,9 +148,12 @@ The owner chose approach 1 with an own Keystore wrapper.
 - **Flow.** Same as on-phone generation (`SoundGenRepository` / `SceneSoundSource`): one sound per
   book and cue key, reused by every scene; prompts from `SoundGenPrompts` (including the p4
   no-voice-words rule); automatic scene audio waits for the genre exactly as for on-phone
-  generation (`SoundGenPolicy`, `ProcessTextFileViewModel.autoEnqueueSceneAudio`). Builder decides
-  whether this is a second generator behind the same repository or a sibling repository; either way
-  the ownership rules of the data-layer contract apply.
+  generation (`SoundGenPolicy`, `ProcessTextFileViewModel.autoEnqueueSceneAudio`). Following the
+  same one-repository-per-provider rule, the ElevenLabs sound calls get their own repository
+  (suggested `ElevenLabsSoundRepository`, replacing the unused `AmbienceGenerationRepository`),
+  which owns the HTTP call, the post-processing hand-off, its rows and files; `SceneSoundSource`
+  dispatches to it the way it dispatches to `SoundGenRepository`. The ownership rules of the
+  data-layer contract apply.
 - **Stored separately.** ElevenLabs sounds are their own rows (`GENERATED`, their own license and
   effect-key prefix, their own provenance naming the model and recipe), so switching sources never
   deletes or regenerates the other source's sounds, and neither generator touches the other's rows
@@ -284,11 +297,10 @@ again. Instead:
 - Exact request/response fields, audio formats, character limits and concurrency of both providers
   (from the official API references).
 - The curated voice pools and the mood/event → tag tables (from the official voice and tag lists).
-- Whether ElevenLabs sounds live in `SoundGenRepository` or a sibling class.
 - UI wording, how a stored key is shown, and how the scene error reads, within the existing
   feedback contracts (`SceneAdapter` row states, the generator card / notification wording rules).
-- Whether to delete or rewrite the unused `AmbienceGenerationRepository` (its endpoints and prompts
-  are a mid-2026 snapshot; the new source should not depend on it).
+- What to keep from the unused `AmbienceGenerationRepository` when `ElevenLabsSoundRepository`
+  replaces it (its endpoints and prompts are a mid-2026 snapshot; re-check everything).
 
 ## Calls made by the designer (not discussed with the owner; check while reading)
 
