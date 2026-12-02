@@ -86,11 +86,13 @@ public class ElevenLabsTtsRepository {
                 .addQueryParameter("output_format", OUTPUT_FORMAT)
                 .build();
         ElevenLabsTtsRequest body = new ElevenLabsTtsRequest(text, MODEL, PremiumHttp.languageOf(appLang));
-        Request request = new Request.Builder()
+        Request request = PremiumHttp.withKeyHeader(new Request.Builder()
                 .url(url)
-                .post(RequestBody.create(GSON.toJson(body), JSON))
-                .header("xi-api-key", apiKey)
-                .build();
+                .post(RequestBody.create(GSON.toJson(body), JSON)), "xi-api-key", apiKey);
+        if (request == null) {
+            l.onFailed(PremiumFailure.keyRejected(PremiumKeys.Provider.ELEVENLABS));
+            return;
+        }
         PremiumHttp.downloadClip(http, PremiumKeys.Provider.ELEVENLABS, request, out, l);
     }
 
@@ -105,12 +107,14 @@ public class ElevenLabsTtsRepository {
             l.onVerdict(ApiKeyPreferences.Verdict.UNVERIFIED, null);
             return;
         }
-        Request request = new Request.Builder()
+        Request request = PremiumHttp.withKeyHeader(new Request.Builder()
                 .url(base.newBuilder().addPathSegments("v1/user/subscription").build())
                 .get()
-                .cacheControl(CacheControl.FORCE_NETWORK)
-                .header("xi-api-key", key.trim())
-                .build();
+                .cacheControl(CacheControl.FORCE_NETWORK), "xi-api-key", key.trim());
+        if (request == null) {
+            l.onVerdict(ApiKeyPreferences.Verdict.INVALID, null);
+            return;
+        }
         PremiumHttp.checkKey(http, request, this::creditsLeft,
                 app.getString(R.string.premium_key_no_account_read), l);
     }

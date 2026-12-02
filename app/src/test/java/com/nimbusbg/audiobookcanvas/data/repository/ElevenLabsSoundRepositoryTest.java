@@ -423,6 +423,33 @@ public class ElevenLabsSoundRepositoryTest
         });
     }
 
+    @Test
+    public void ensureSync_keyOutsideAscii_isKeyRejected_nothingSent() throws Exception
+    {
+        repo = repo("k\u00e9y");
+
+        PremiumFailure f = expectFailure(Collections.singletonList(RAIN_BED));
+
+        assertEquals(PremiumFailure.Kind.KEY_REJECTED, f.kind);
+        assertEquals(0, server.getRequestCount());
+        assertTrue(db.ambienceAssetDao().getForProject(projectId).isEmpty());
+    }
+
+    @Test
+    public void ensureSync_answerCutMidStream_isOneOff_notRetried() throws Exception
+    {
+        server.enqueue(new MockResponse().setBody(new okio.Buffer().write(new byte[200_000]))
+                .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY));
+        repo = new ElevenLabsSoundRepository(context, db, PremiumHttp.client(), server.url("/").toString(),
+                () -> "k", decoder, sleeps::add);
+
+        PremiumFailure f = expectFailure(Collections.singletonList(RAIN_BED));
+
+        assertEquals(PremiumFailure.Kind.ONE_OFF, f.kind);
+        assertEquals("a paid answer is not bought again", 1, server.getRequestCount());
+        assertTrue(sleeps.isEmpty());
+    }
+
     private PremiumFailure expectFailure(List<Want> wants) throws InterruptedException
     {
         try

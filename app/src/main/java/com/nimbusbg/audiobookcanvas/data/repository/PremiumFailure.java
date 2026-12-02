@@ -60,6 +60,11 @@ public final class PremiumFailure {
         return new PremiumFailure(p, Kind.KEY_MISSING, 0, 0);
     }
 
+    /** The key cannot be sent at all (a character a header may not carry): the same as a rejected key. */
+    public static PremiumFailure keyRejected(PremiumKeys.Provider p) {
+        return new PremiumFailure(p, Kind.KEY_REJECTED, 0, 0);
+    }
+
     /** A failure that retrying will not fix and that is not about the account (a refused voice, an empty answer). */
     public static PremiumFailure oneOff(PremiumKeys.Provider p, int httpCode) {
         return new PremiumFailure(p, Kind.ONE_OFF, httpCode, 0);

@@ -47,9 +47,26 @@ final class PremiumHttp {
                     .connectTimeout(30, TimeUnit.SECONDS)
                     .readTimeout(120, TimeUnit.SECONDS)
                     .callTimeout(120, TimeUnit.SECONDS)
+                    // A redirect strips only Authorization: xi-api-key would follow it to wherever it points.
+                    .followRedirects(false)
+                    .followSslRedirects(false)
                     .build();
         }
         return client;
+    }
+
+    /**
+     * Adds the key header and builds. Null when the key has a character a header cannot carry
+     * (outside printable ASCII): OkHttp's {@code IllegalArgumentException} names the offending
+     * value, the key, so it is swallowed here, never logged or rethrown. Nothing has been sent then.
+     */
+    @Nullable
+    static Request withKeyHeader(Request.Builder builder, String name, String value) {
+        try {
+            return builder.header(name, value).build();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** A 4 KB-capped string of an error answer; "" when it cannot be read. */
@@ -62,8 +79,8 @@ final class PremiumHttp {
     }
 
     /**
-     * Sends {@code request} on {@code http} and, on 2xx, writes the body to {@code out + ".tmp"} then renames it
-     * over {@code out}. A non-2xx answer is classified and nothing is written; a failure at any
+     * Sends {@code request} on {@code http} and, on 2xx, writes the body to a temp file of its own
+     * beside {@code out} then renames it over {@code out}. A non-2xx answer is classified and nothing is written; a failure at any
      * point deletes the partial file. Exactly one listener call.
      */
     static void downloadClip(OkHttpClient http, PremiumKeys.Provider provider, Request request, File out,
@@ -105,26 +122,33 @@ final class PremiumHttp {
     }
 
     /**
-     * A non-2xx answer is classified and nothing is written; a 2xx body goes to {@code out + ".tmp"}
-     * and is renamed over {@code out}. An empty body is a failure; a failed write deletes the
-     * partial file. Null when {@code out} holds the body.
+     * A non-2xx answer (a redirect included: the client does not follow) is classified and nothing is
+     * written; a 2xx body goes to a UNIQUE temp file in {@code out}'s directory (two requests for
+     * one content-addressed clip never share it) and is renamed atomically over {@code out}.
+     * Every failure after the 2xx (an empty body, a cut stream, a failed write or rename) is
+     * {@code ONE_OFF}, never {@code RETRYABLE}: the answer was paid for, and the automatic path
+     * retries the scene on its next round. A failed write deletes the partial file. Null when
+     * {@code out} holds the body.
      */
     @Nullable
     private static PremiumFailure save(PremiumKeys.Provider provider, Response r, File out) {
         if (!r.isSuccessful()) {
             return PremiumFailure.classify(provider, r.code(), errorBody(r), r.header("Retry-After"));
         }
-        File tmp = new File(out.getPath() + ".tmp");
+        File tmp = null;
         try {
+            tmp = File.createTempFile("premium-", ".tmp", out.getAbsoluteFile().getParentFile());
             if (writeBody(r.body(), tmp) <= 0) {
                 tmp.delete();
                 return PremiumFailure.oneOff(provider, r.code());
             }
-            Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.ATOMIC_MOVE);
             return null;
         } catch (IOException | RuntimeException e) {
-            tmp.delete();
-            return PremiumFailure.network(provider);
+            if (tmp != null) {
+                tmp.delete();
+            }
+            return PremiumFailure.oneOff(provider, r.code());
         }
     }
 

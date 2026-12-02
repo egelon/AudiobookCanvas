@@ -475,11 +475,15 @@ public final class ElevenLabsSoundRepository
                 .addQueryParameter("output_format", OUTPUT_FORMAT)
                 .build();
         ElevenLabsSoundRequest body = new ElevenLabsSoundRequest(prompt, MODEL, bed ? BED_SECONDS : null);
-        return new Request.Builder()
+        Request request = PremiumHttp.withKeyHeader(new Request.Builder()
                 .url(url)
-                .post(RequestBody.create(GSON.toJson(body), JSON))
-                .header("xi-api-key", apiKey)
-                .build();
+                .post(RequestBody.create(GSON.toJson(body), JSON)), "xi-api-key", apiKey);
+        if (request == null)
+        {
+            // A key a header cannot carry: nothing is sent, and the key is never reported.
+            throw new PremiumFailureException(PremiumFailure.keyRejected(PROVIDER));
+        }
+        return request;
     }
 
     /** Sends {@code request} until it succeeds (the 2xx body is then in {@code mp3}) or fails for good. */

@@ -9,6 +9,7 @@ import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.data.listeners.CloudTtsListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.KeyVerdictListener;
 import com.nimbusbg.audiobookcanvas.data.network.SonioxTtsRequest;
+import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 
@@ -80,11 +81,13 @@ public class SonioxTtsRepository {
         }
         SonioxTtsRequest body = new SonioxTtsRequest(MODEL, PremiumHttp.languageOf(appLang),
                 SonioxVoices.voiceName(voiceId), AUDIO_FORMAT, text);
-        Request request = new Request.Builder()
+        Request request = PremiumHttp.withKeyHeader(new Request.Builder()
                 .url(ttsUrl)
-                .post(RequestBody.create(GSON.toJson(body), JSON))
-                .header("Authorization", "Bearer " + apiKey)
-                .build();
+                .post(RequestBody.create(GSON.toJson(body), JSON)), "Authorization", "Bearer " + apiKey);
+        if (request == null) {
+            l.onFailed(PremiumFailure.keyRejected(PremiumKeys.Provider.SONIOX));
+            return;
+        }
         PremiumHttp.downloadClip(http, PremiumKeys.Provider.SONIOX, request, out, l);
     }
 
@@ -93,12 +96,14 @@ public class SonioxTtsRepository {
      * anything else (and no answer) UNVERIFIED.
      */
     public void validateKey(@NonNull String key, @NonNull KeyVerdictListener l) {
-        Request request = new Request.Builder()
+        Request request = PremiumHttp.withKeyHeader(new Request.Builder()
                 .url(modelsUrl)
                 .get()
-                .cacheControl(CacheControl.FORCE_NETWORK)
-                .header("Authorization", "Bearer " + key.trim())
-                .build();
+                .cacheControl(CacheControl.FORCE_NETWORK), "Authorization", "Bearer " + key.trim());
+        if (request == null) {
+            l.onVerdict(ApiKeyPreferences.Verdict.INVALID, null);
+            return;
+        }
         PremiumHttp.checkKey(http, request, body -> null, null, l);
     }
 
