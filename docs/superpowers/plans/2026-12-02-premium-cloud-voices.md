@@ -38,6 +38,9 @@
   - ElevenLabs validation: `GET https://api.elevenlabs.io/v1/user/subscription`.
   - OpenAI analysis model: `gpt-6.2-sol`. It supports Chat Completions with `reasoning_effort`; the app's `low` stays.
 - **No silent fallback.** A premium voice or ElevenLabs sound failure means the scene is not baked, with an error that names the provider.
+- **The vault never falls back to plaintext.** Where the Keystore is unavailable (the JVM test host included), production reads `""` and writes fail; tests install a fake `Crypto` through the static seam (Task 1).
+- **Premium concurrency (planner's call):** ElevenLabs allows 2 concurrent requests on Free and 3 on Starter. Each premium provider therefore gets its OWN fair semaphore of `PREMIUM_CONCURRENCY = 2` permits (not OpenAI's `ttsPermits`) and `PREMIUM_MAX_ATTEMPTS = 5`. A 429 at the cap fails the scene, so rate limits get more room than OpenAI's 3 attempts.
+- **Find code by symbol, not by the line numbers in this plan.** They are from the 2026-12-02 tree and drift after Task 1.
 - **DOX:** each task updates the contract docs it names, in the same commit.
 - **Commit trailer:**
   ```
@@ -59,6 +62,7 @@
 
 **Files:**
 - Create: `app/src/main/java/com/nimbusbg/audiobookcanvas/util/SecureKeyStore.java`
+- Modify: `app/src/main/java/com/nimbusbg/audiobookcanvas/MyAudiobookCanvasApplication.java`: `onCreate` calls `SecureKeyStore.get(this)`, so the migration runs at app start, before a backup can take plain keys.
 - Test: `app/src/test/java/com/nimbusbg/audiobookcanvas/util/SecureKeyStoreTest.java` (Robolectric)
 
 **Interfaces:**
@@ -74,6 +78,7 @@
   - `public static final String[] KEY_NAMES = {"openai_API_key", "openrouter_API_key", "gemini_API_key", "soniox_API_key", "elevenlabs_API_key"}`
   - `interface Crypto { byte[] encrypt(byte[] plain) throws GeneralSecurityException; byte[] decrypt(byte[] blob) throws GeneralSecurityException; }`: blob = 12-byte IV followed by the GCM ciphertext and tag.
   - `static SecureKeyStore forTest(Context ctx, Crypto crypto)`: a test seam, no singleton.
+  - `@VisibleForTesting public static void installCryptoForTest(@Nullable Crypto crypto)`: replaces the crypto that `get(ctx)` uses and drops the singleton; null means back to the Keystore. **Every Robolectric test that stores or reads a key calls it in `setUp`, and calls `installCryptoForTest(null)` in `tearDown`.**
 
 - [ ] **Step 1: Write the failing tests.** Use a `FakeCrypto` (AES/GCM/NoPadding with a software `SecretKeySpec`) and a `BrokenCrypto` whose `decrypt` throws `AEADBadTagException`.
   - `write_thenRead_roundTrips`: write `"sk-abc"`, then read gives `"sk-abc"`.
@@ -84,12 +89,15 @@
   - `migration_movesPlainKeysAndWipesThem`: seed the default prefs with `openai_API_key="sk-1"` and `gemini_API_key="g-2"`; after `forTest(...)`, `read` returns both, the default prefs no longer contain either key, and the flag `secure_keys_migrated` is true.
   - `migration_keepsPlainKeyWhenWriteFails`: with a Crypto whose `encrypt` throws, the default prefs still hold `openai_API_key` and the flag is false.
   - `migration_runsOnce`: after the migration, a plain `openai_API_key` put back into the default prefs is not migrated by a second `forTest` on the same context, because the flag is set.
+  - `keystoreUnavailable_neverPlaintext`: with a Crypto whose `encrypt` and `decrypt` throw `GeneralSecurityException`, `write` returns false, `read` returns `""`, and neither prefs file holds the value.
+  - `get_usesInstalledCrypto`: after `installCryptoForTest(fake)`, `get(ctx).write("openai_API_key", "k")` then `get(ctx).read(...)` gives `"k"`.
 - [ ] **Step 2: Run them and see them fail.** `./gradlew :app:testDebugUnitTest --tests '*SecureKeyStoreTest' --console=plain`. Expected: compile failure, because `SecureKeyStore` does not exist.
 - [ ] **Step 3: Implement `SecureKeyStore`.**
   - **Production Crypto:** `KeyGenerator.getInstance("AES", "AndroidKeyStore")` with `KeyGenParameterSpec.Builder(KEYSTORE_ALIAS, PURPOSE_ENCRYPT|PURPOSE_DECRYPT).setBlockModes(GCM).setEncryptionPaddings(NONE).setKeySize(256)`. It is not user-authentication-bound. It is created on first use, via `KeyStore.getInstance("AndroidKeyStore")`.
   - **Storage:** values are Base64 (`NO_WRAP`) in private prefs `FILE`.
   - **Migration:** reads `KEY_NAMES` from `PreferenceManager.getDefaultSharedPreferences`. For each non-blank value it writes, reads back, and only then removes the plain value. It sets `secure_keys_migrated` in the default prefs once every non-blank key has moved.
   - All methods are `synchronized`. Never log values.
+  - Any `GeneralSecurityException` or `KeyStoreException` is caught: read returns `""`, write returns false and logs without the value. **There is never a plaintext fallback.**
 - [ ] **Step 4: Run the tests.** Same command. Expected: all PASS.
 - [ ] **Step 5: Commit.** `git add` both files, then `git commit -m "feat(keys): AndroidKeyStore AES-GCM key vault"` with the trailer.
 
@@ -104,11 +112,10 @@
   - The singleton orchestrator must see a changed key.
 - Modify: `data/repository/AmbienceGenerationRepository.java:77` (reads the vault; Task 9 deletes this class)
 - Create: `util/SecureKeyDataStore.java`: `public final class SecureKeyDataStore extends androidx.preference.PreferenceDataStore`, overriding `getString(key, def)` and `putString(key, value)` against `SecureKeyStore`.
-- Modify: `views/SettingsFragment.java`. Every key `EditTextPreference` (`openai_API_key` :67, `openrouter_API_key` :154, `gemini_API_key` :156) gets `setPreferenceDataStore(new SecureKeyDataStore(ctx))` before any `setText`.
+- Modify: `views/SettingsFragment.java`. Every key `EditTextPreference` (`openai_API_key`, `openrouter_API_key`, `gemini_API_key`) gets `setPreferenceDataStore(new SecureKeyDataStore(ctx))`, then an explicit `setText(SecureKeyStore.get(ctx).read(<key name>))`. XML inflation read the initial value from the default prefs, which are empty after the migration, before the data store was set. Without the explicit load the field shows empty, and pressing OK would wipe the stored key.
 - Modify: `res/xml/backup_rules.xml`. Under `<full-backup-content>`:
-  - `<exclude domain="sharedpref" path="secure_keys.xml"/>`
-  - `<exclude domain="sharedpref" path="com.nimbusbg.audiobookcanvas_preferences.xml"/>` (the plain prefs may still hold a key before migration; settings are cheap to redo).
-- Modify: `res/xml/data_extraction_rules.xml`: the same two excludes in both `<cloud-backup>` and `<device-transfer>`.
+  - `<exclude domain="sharedpref" path="secure_keys.xml"/>` only. The default prefs stay backed up: the migration at app start empties their key entries, and settings should survive a restore.
+- Modify: `res/xml/data_extraction_rules.xml`: the same exclude in both `<cloud-backup>` and `<device-transfer>`.
 - Test: `app/src/test/java/com/nimbusbg/audiobookcanvas/util/SecureKeyDataStoreTest.java` (Robolectric)
 
 **Interfaces:**
@@ -119,6 +126,11 @@
   - `putString_writesVaultNotDefaultPrefs`: `new SecureKeyDataStore(ctx).putString("openai_API_key", "sk-x")`. `SecureKeyStore.get(ctx).read(...)` gives `"sk-x"`, and the default prefs do not contain `openai_API_key`.
   - `apiKeyPreferences_readsVault`: write `"sk-y"` to the vault; `ApiKeyPreferences.getApiKey(ctx)` gives `"sk-y"`.
   - `llmProviderSetKey_writesVault`: `LlmProviderPreferences.setKey(ctx, GEMINI, "g")`; the vault reads `"g"`.
+  - `settingsField_showsStoredKey_andUnchangedOkKeepsIt`:
+    - store `"sk-z"` in the vault;
+    - open `SettingsFragment` (fragment scenario as in `SettingsFragmentSoundSourceTest`);
+    - the `openai_API_key` field's `getText()` gives `"sk-z"`;
+    - after `callChangeListener("sk-z")` and `setText("sk-z")`, the vault still holds `"sk-z"`.
   - `backupRules_excludeVault`: parse both XML resources with `ctx.getResources().getXml(R.xml.backup_rules)` and `R.xml.data_extraction_rules`. Assert an `exclude` with path `secure_keys.xml` appears under `full-backup-content`, `cloud-backup` and `device-transfer`.
 - [ ] **Step 2: Run them and see them fail.** `--tests '*SecureKeyDataStoreTest'`. Expected: FAIL.
 - [ ] **Step 3: Implement the changes in the Files list.** Use `grep -rn "openai_API_key\|openrouter_API_key\|gemini_API_key\|elevenlabs_API_key" app/src/main` to confirm no other plain read is left. The only allowed hits are constants, the XML `android:key`, and `SecureKeyStore.KEY_NAMES`.
@@ -285,26 +297,29 @@
   - Body `{text, model_id, language_code}`; voice id in the path; `output_format=mp3_44100_128` in the query; `xi-api-key` header.
   - `validateKey` GETs `/v1/user/subscription`. On 2xx the detail is the remaining credits (`character_limit - character_count`) formatted with string `premium_key_credits_left` "%1$,d credits left".
 
-**Classification table (decided; the test pins every row):**
+**Classification table (decided; the test pins every row). The body's status wins over the HTTP code.**
+- ElevenLabs answers with `{"detail":{"status":"…","message":"…"}}`. It uses 401 for a bad key, for `quota_exceeded` and for `missing_permissions`; the last has been seen with both 401 and 403.
+- Parse `detail.status` tolerantly with Gson: a non-JSON body or a missing field means no status.
+- Soniox bodies carry no such status, so only the code applies.
 
-| condition | kind |
+| condition (first match wins) | kind |
 |---|---|
-| 401, body contains `quota_exceeded` (ElevenLabs) | OUT_OF_CREDITS |
-| 401 | KEY_REJECTED |
+| status `quota_exceeded` | OUT_OF_CREDITS |
+| status `missing_permissions` or `insufficient_permissions` | MISSING_PERMISSION |
+| status `invalid_api_key` | KEY_REJECTED |
 | 402 | OUT_OF_CREDITS |
-| 403, body contains `missing_permissions` | MISSING_PERMISSION |
-| 403 | KEY_REJECTED (Soniox: temp-key expiry) |
+| 401 or 403 | KEY_REJECTED (Soniox 403: temp-key expiry) |
 | 408, 429, ≥ 500 | RETRYABLE (`retryAfterSeconds` = numeric header clamped 1..60, else 0) |
 | any other non-2xx | ONE_OFF |
 
 **Validation verdicts:**
 - 2xx: VALID.
-- 401: INVALID.
-- 403 with `missing_permissions` (ElevenLabs): VALID, with detail string `premium_key_no_account_read` ("Key accepted; it can't read your account, so credits aren't shown"). The key authenticates; a missing TTS or sound permission surfaces at use time as MISSING_PERMISSION.
+- Status `missing_permissions` or `insufficient_permissions`, with any code: VALID, with detail string `premium_key_no_account_read` ("Key accepted; it can't read your account, so credits aren't shown"). The key authenticates; a missing TTS or sound permission surfaces at use time as MISSING_PERMISSION.
+- Otherwise 401 or 403: INVALID.
 - Anything else: UNVERIFIED with the HTTP code.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `PremiumFailureTest`: one test per table row, e.g. `classify_elevenLabs401QuotaExceeded_isOutOfCredits`, `classify_soniox402_isOutOfCredits`, `classify_429_retryAfterClamped` (header "120" gives 60), `classify_422_isOneOff`, `accountLevel_onlyFirstFourKinds`.
+  - `PremiumFailureTest`: one test per table row, e.g. `classify_elevenLabs401QuotaExceeded_isOutOfCredits` (body `{"detail":{"status":"quota_exceeded"}}`), `classify_elevenLabs401MissingPermissions_isMissingPermission`, `classify_nonJsonBody_fallsBackToCode`, `classify_soniox402_isOutOfCredits`, `classify_429_retryAfterClamped` (header "120" gives 60), `classify_422_isOneOff`, `accountLevel_onlyFirstFourKinds`.
   - `PremiumKeysTest`:
     - `setKey_clearsValidationAndPause`;
     - `markValidated_thenIsReady`;
@@ -318,7 +333,8 @@
   - `ElevenLabsTtsRepositoryTest`:
     - `synthesize_pathQueryHeaderBody`: path `/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128`, header `xi-api-key: k`, body `model_id=eleven_v4`, `language_code=en`.
     - `validate_2xx_reportsCreditsLeft`: body `{"character_count":1000,"character_limit":10000}` gives VALID with a detail containing `9,000`.
-    - `validate_403MissingPermissions_isValid`
+    - `validate_401MissingPermissions_isValid` (body `{"detail":{"status":"missing_permissions"}}`)
+    - `validate_401InvalidKey_isInvalid`
     - `synthesize_500_reportsRetryable`
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement.**
@@ -368,12 +384,14 @@
   - `renderFor` (:1289): SONIOX gives `new SpokenInput(PerformanceTags.sonioxText(line.getMood(), line.getPerformance(), spokenText, translated), null)`; ELEVENLABS likewise with `elevenLabsText`.
   - `clipModeKey` (:1666): `mode.name() + "/" + SonioxTtsRepository.CLIP_KEY` and `mode.name() + "/" + ElevenLabsTtsRepository.CLIP_KEY`.
   - `resolveVoice` (:1221): SONIOX gives the stored voice if `SonioxVoices.isSonioxVoice`, else `SonioxVoices.defaultVoiceFor(name, gender, isNarrator)`; ELEVENLABS the same with `ElevenLabsVoices`. The first-person Narrator redirect applies as for the other engines.
-  - **Readiness** (with the gates at :1109–1129): a premium mode without `PremiumKeys.isReady` fails the job with a KEY_MISSING `PremiumFailure` before any request.
+  - **Readiness** (with the per-mode gates, after the missing-clip scan): a premium mode without `PremiumKeys.isReady` fails the job with a KEY_MISSING `PremiumFailure` before any request. This applies **only when at least one line needs voicing**; a scene whose clips are all cached bakes without a key.
   - **Dispatch** (:1159–1179): add explicit SONIOX and ELEVENLABS branches before the `else`, calling `dispatchPremiumWithBudget(VoiceMode mode, SpokenInput in, String voice, String lang, File folder, String clipName, int attempt, Runnable advance, JobFailure jobFailure)`.
-    - It uses the same `ttsPermits`, `PER_LINE_TIMEOUT_SECONDS`, `MAX_TTS_ATTEMPTS`, `retryScheduler` and `retryAfterSeconds` rule.
+    - It uses the provider's own fair semaphore (`premiumPermits`, an `EnumMap<VoiceMode, Semaphore>` of `PREMIUM_CONCURRENCY = 2` each), plus `PER_LINE_TIMEOUT_SECONDS`, `PREMIUM_MAX_ATTEMPTS = 5`, `retryScheduler` and the `retryAfterSeconds` rule.
+    - A permit timeout records a ONE_OFF failure (code 0) instead of silently skipping the line.
     - RETRYABLE below the attempt cap retries. `retryAfterSeconds > 0` wins, else back-off `Math.min(2L << (attempt - 1), 30)`.
     - Any other failure, or RETRYABLE at the cap, is recorded in the job's `JobFailure`; the line advances.
     - Once `JobFailure` holds an account-level failure, every not-yet-sent line of the job advances without a request.
+  - **Positive invariant for premium modes:** after the wait, ANY line whose clip is still missing or empty means no page, even with no recorded failure. Record a ONE_OFF (code 0), then fail as below. The "bake from what exists" rule never applies to premium modes.
   - **Job end:** after `awaitWhileSynthesisProgresses`, a non-empty `JobFailure` makes `synthesizeMissingClips` return null with the failure kept. `runSceneJob` then `fireError`s with `PremiumFailureText.sceneError(ctx, failure)` and hands the failure to Task 8's `onPremiumFailure(projectId, sceneId, failure)`. Add it here as a package-private no-op hook that Task 8 fills in. There is no page and no bake.
   - `JobFailure`: `static final class JobFailure { synchronized void record(PremiumFailure f) /* keeps the first account-level one, else the first */; synchronized @Nullable PremiumFailure get(); }`
   - `resolveEffectiveMode` is unchanged: premium modes never fall back.
@@ -404,6 +422,8 @@
     - `retryable_thenOk_bakes`: RETRYABLE once with `retryAfterSeconds` 1, then ok. The page is baked and the fake was called twice for that line.
     - `oneOffAfterRetries_bakesNothing`: RETRYABLE three times gives `onError`.
     - `noValidatedKey_failsBeforeAnyRequest`: the fake call count is 0 and the error carries the KEY_MISSING words.
+    - `noValidatedKey_allClipsCached_stillBakes`: every clip is pre-written and there is no key; the listener gets `onEnd`.
+    - `callbackOkButNoFile_bakesNothing`: the fake calls `onDone` without writing the file; the listener gets `onError` and there is no page (the positive invariant).
   - `PremiumFailureTextTest`: every `Kind` has non-empty words (loop over `Kind.values()`).
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement.** Afterwards, `grep -n "else$" ` around the old fall-throughs listed in the code map (SAO 1175, 1266, 1302, 1674; `VoicePreferences` 125; `CharacterSettingsViewModel` 193; `ProcessTextFileViewModel` 257; `CharacterSettingsFragment` 344). Each must either have explicit premium branches or provably not see premium modes.
@@ -418,13 +438,17 @@
 
 **Files:**
 - Modify: `data/local/entities/Scene.java`: `@ColumnInfo(name = "last_error") @Nullable String lastError` with a getter and setter.
-- Modify: `AudiobookProjectDatabase.java:71`: `version = 15`, plus a history comment ("v15: scene.last_error, no migration (pre-release)").
+- Modify: `AudiobookProjectDatabase.java`: `version = 15`, plus a history comment ("v15: scene.last_error, no migration (pre-release)"). The build writes the v15 schema JSON under `app/schemas/` (`exportSchema = true`); `git add` it in this task's commit.
 - Modify: `data/local/dao/SceneDao.java`: `@Query("UPDATE scene SET last_error = :error WHERE id = :sceneId") void setLastError(int sceneId, @Nullable String error);`
 - Modify: `SceneAudioOrchestrator`:
   - `onPremiumFailure` writes `setLastError(sceneId, PremiumFailureText.sceneError(...))` on the job thread. An account-level failure also calls `PremiumKeys.setPaused(ctx, f.provider, PremiumFailureText.reason(ctx, f))`.
   - A successful publish calls `setLastError(sceneId, null)`.
   - `enqueueReadyScenes` returns early when `autoBlockedBy(...) != null`.
   - `enqueueScene(..., force=true, ...)` clears the pause of every provider in `providersNeeded(...)` before queueing.
+  - New `public void resumeAfterPauseCleared()`, run on a background executor:
+    - for every project id in `SceneDao.getProjectIdsWithErrors()` (`SELECT DISTINCT project_id FROM scene WHERE last_error IS NOT NULL`) with auto-generate on (`GenerationPreferences.isAutoGenerateAudio`), call `enqueueReadyScenes(projectId)`.
+    - Without it, re-validating a key after extraction has finished would resume nothing.
+    - `PremiumKeys` cannot call the orchestrator (util must not depend on data). Instead `SettingsViewModel` calls `resumeAfterPauseCleared()` when a premium verdict is VALID, or a premium key is edited, while a pause was set.
   - Pure helpers:
     - `static Set<PremiumKeys.Provider> providersNeeded(VoiceMode preferred, boolean soundscapeEnabled, String soundSource)`: ELEVENLABS if the mode is ELEVENLABS or the source is `elevenlabs` with soundscape on; SONIOX if the mode is SONIOX.
     - `static @Nullable PremiumKeys.Provider autoBlockedBy(Set<PremiumKeys.Provider> needed, Set<PremiumKeys.Provider> paused)`: the first needed provider that is paused, in enum order.
@@ -451,6 +475,7 @@
     - `manualGenerate_clearsPauseAndTries`: `enqueueScene(force=true)` calls the fake.
     - `oneOffFailure_noPause`.
     - `successfulBake_clearsLastError`.
+    - `resumeAfterPauseCleared_requeuesFailedScenesProject`: a project with a stored error and auto-generate on gives `getPendingSceneCount() > 0` after the pause is cleared and the method runs.
   - `notificationText_premiumPausedIsExpandedLine`.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement.**
