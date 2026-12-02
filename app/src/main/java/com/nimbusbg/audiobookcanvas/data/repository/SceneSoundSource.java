@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenKeys;
+import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundGenPrompts;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector.AssetLookup;
@@ -221,6 +222,12 @@ final class SceneSoundSource
     {
         List<Want> wants = new ArrayList<>(
                 new LinkedHashSet<>(wantedCues(SoundscapeSelector.parseCues(scene.getSoundCuesJson())).values()));
+        if (!SoundscapePreferences.areOneShotsEnabled(context))
+        {
+            // The render drops one-shots when Settings has them off: buying one would be paid for
+            // and never heard, and its failure would fail the scene for nothing.
+            wants.removeIf(w -> SoundGenKeys.ROLE_ONESHOT.equals(w.role));
+        }
         Outcome outcome = null;
         if (!wants.isEmpty())
         {

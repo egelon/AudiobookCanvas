@@ -187,8 +187,9 @@ public final class PerformanceTags
 
     /**
      * The performance markup as plain text: each {@code <event>} becomes its tag in
-     * {@code events} (removed when the tag is empty), emphasis delimiters go, whitespace is
-     * normalised. A removed event takes its leading space with it when punctuation follows.
+     * {@code events} (a single space when the tag is empty), emphasis delimiters go, whitespace
+     * is normalised. A tag is a word break, so a kept one is set off by single spaces and a
+     * removed one leaves one; punctuation right after a tag takes no space before it.
      */
     private static String renderInline(String performance, Map<String, String> events)
     {
@@ -205,12 +206,18 @@ public final class PerformanceTags
                 continue; // an emphasis delimiter
             }
             String tag = events.get(m.group(1));
+            boolean punctFollows = pos < markup.length()
+                    && PUNCT_AT_START.matcher(markup.substring(pos, pos + 1)).find();
             if (tag != null && !tag.isEmpty())
             {
-                out.append(tag);
+                // A tag is a word break: it stands alone between single spaces.
+                out.append(' ').append(tag);
+                if (!punctFollows)
+                {
+                    out.append(' ');
+                }
             }
-            else if (pos < markup.length()
-                    && PUNCT_AT_START.matcher(markup.substring(pos, pos + 1)).find())
+            else if (punctFollows)
             {
                 int end = out.length();
                 while (end > 0 && WS.matcher(out.substring(end - 1, end)).matches())
@@ -218,6 +225,10 @@ public final class PerformanceTags
                     end--;
                 }
                 out.setLength(end);
+            }
+            else
+            {
+                out.append(' '); // a dropped tag still breaks the words around it
             }
         }
         out.append(markup, pos, markup.length());

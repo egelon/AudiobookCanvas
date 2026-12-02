@@ -792,6 +792,36 @@ public class SoundSourceLayersTest
         }
     }
 
+    /** One-shots switched off in Settings: none is bought (they would be paid for and never heard). */
+    @Test
+    public void prepareElevenLabs_oneShotsOff_buysNoOneShot() throws Exception
+    {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(com.nimbusbg.audiobookcanvas.util.SoundscapePreferences.KEY_ONESHOTS_ENABLED, false)
+                .commit();
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            SceneSoundSource paid = elevenLabsSource(server);
+
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+
+            assertEquals("only the bed is bought", 1, server.getRequestCount());
+            assertEquals(1, plan.outcome.generated);
+            assertNotNull(plan.outcome.assets.get(DESERT_BED));
+            assertNull(plan.outcome.assets.get(FOOTSTEPS));
+            List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
+            assertEquals(1, layers.size());
+            assertEquals("BED", layers.get(0).getRole());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
     /** No fallback: a failed purchase throws, and the scene keeps the layers it had. */
     @Test
     public void prepareElevenLabs_failure_throwsAndLeavesTheLayers() throws Exception

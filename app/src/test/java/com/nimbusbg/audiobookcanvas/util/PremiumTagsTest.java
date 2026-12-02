@@ -25,6 +25,16 @@ public class PremiumTagsTest
     }
 
     @Test
+    public void tagBetweenWordsWithNoSpaces_isAWordBreak()
+    {
+        assertEquals("Stop it", PerformanceTags.sonioxText(null, "Stop<scoff>it", "Stop it", false));
+        assertEquals("Stop [gasps] it",
+                PerformanceTags.elevenLabsText(null, "Stop<gasp>it", "Stop it", false));
+        assertEquals("Stop [gasps] it.",
+                PerformanceTags.elevenLabsText(null, "Stop<gasp>it.", "Stop it.", false));
+    }
+
+    @Test
     public void elevenLabsText_emphasisRemoved()
     {
         assertEquals("[warmly] I love you [sighs]",
