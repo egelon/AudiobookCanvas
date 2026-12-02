@@ -21,6 +21,9 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import okhttp3.CacheControl;
@@ -39,16 +42,18 @@ import okhttp3.RequestBody;
  * cuts; a leading Soniox mood tag goes onto every piece, {@link #pieces}); the pieces are voiced
  * one after the other with the same key, voice and language, and joined with {@link #GAP_MS} of
  * silence. A piece longer than {@link #MAX_PIECE_SECONDS} was cut by that cap and fails
- * ({@code ONE_OFF}). Any piece failing fails the line with that piece's {@link PremiumFailure}
- * and nothing is written; the clip goes through a unique temp file and one atomic rename.</p>
+ * ({@code ONE_OFF}). A piece failing fails the line and nothing is written, except that a
+ * {@code RETRYABLE} failure after a piece has arrived is retried here, that piece only, so a paid
+ * piece is never bought again ({@code PieceChain}); the clip goes through a unique temp file and
+ * one atomic rename.</p>
  *
  * <p>Runs on {@link PremiumHttp}'s own plain client (never the OpenAI client or key). The key is
  * read from the vault at call time and goes only in the Authorization header; it is never logged
  * and never in a body, URL or exception. Results come back through {@link CloudTtsListener} on
  * the OkHttp dispatcher, except a missing key or a voice outside {@link SonioxVoices}, which are
  * reported at once on the caller's thread with nothing sent. This class also owns the key check.
- * Concurrency and retries are the caller's (the scene orchestrator); a retried line is sent again
- * whole.</p>
+ * Concurrency and line retries are the caller's (the scene orchestrator): only a line none of
+ * whose pieces has arrived comes back {@code RETRYABLE}, so a retried line was never paid for.</p>
  */
 public class SonioxTtsRepository {
 
@@ -63,6 +68,14 @@ public class SonioxTtsRepository {
     /** Soniox cuts at 120 s and still answers 200: a piece longer than this was cut. */
     static final int MAX_PIECE_SECONDS = 115;
     static final long MAX_PIECE_BYTES = (long) MAX_PIECE_SECONDS * SAMPLE_RATE * 2;
+    /** Tries of one later piece of a split line (the pieces before it are already paid). */
+    static final int PIECE_MAX_ATTEMPTS = 5;
+    /** Timer for a later piece's retry; daemon, so it never holds the process. */
+    private static final ScheduledExecutorService PIECE_RETRY = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "soniox-piece-retry");
+        t.setDaemon(true);
+        return t;
+    });
 
     /**
      * The model component of the clip key, with everything else that changes how a clip sounds
@@ -80,6 +93,8 @@ public class SonioxTtsRepository {
     private final String ttsUrl;
     private final String modelsUrl;
     private final Supplier<String> key;
+    /** First back-off of a later piece's retry; doubles per try. A test makes it short. */
+    long pieceRetryBaseMillis = 2000;
 
     public SonioxTtsRepository(Context ctx) {
         this(PremiumHttp.client(), TTS_URL, MODELS_URL,
@@ -201,15 +216,25 @@ public class SonioxTtsRepository {
 
     /**
      * One line's pieces, sent one after the other: each piece is asked for only once the one before
-     * it has arrived whole. The first failure ends the line; after the last piece the clip is written.
-     * Exactly one listener call.
+     * it has arrived whole. After the last piece the clip is written. Exactly one listener call,
+     * with {@link CloudTtsListener#onProgress} after each piece that is not the last and before each
+     * piece retry.
+     *
+     * <p><b>Paid pieces are never bought again.</b> A {@code RETRYABLE} failure of the FIRST piece
+     * goes to the caller as it is (nothing was paid; the caller retries the line). Once a piece has
+     * arrived, a {@code RETRYABLE} failure of a later piece is retried HERE, that piece only, up to
+     * {@link #PIECE_MAX_ATTEMPTS} times (Retry-After, else {@code 2^n} x {@link #pieceRetryBaseMillis});
+     * if it still fails the line fails {@code ONE_OFF}, so the caller does not send the whole line
+     * (and its paid pieces) again. Any other failure ends the line at once.</p>
      */
     private final class PieceChain {
         private final List<Request> requests;
         private final File out;
         private final CloudTtsListener l;
-        // Touched by one callback at a time: each piece is sent from the previous piece's callback.
+        // Touched by one callback at a time: each piece is sent from the previous piece's callback
+        // (or from the retry timer, which only runs after that callback has returned).
         private final List<byte[]> pcm = new ArrayList<>();
+        private int attempt = 1;
 
         PieceChain(List<Request> requests, File out, CloudTtsListener l) {
             this.requests = requests;
@@ -229,14 +254,17 @@ public class SonioxTtsRepository {
                                     failure = PremiumFailure.oneOff(PremiumKeys.Provider.SONIOX, 200);
                                 } else {
                                     pcm.add(body);
+                                    attempt = 1;
                                     if (pcm.size() < requests.size()) {
+                                        l.onProgress();
                                         sendNext();
                                         return;
                                     }
                                     failure = writeClip(pcm, out);
                                     pcm.clear();
                                 }
-                            } catch (RuntimeException e) {
+                            } catch (RuntimeException | OutOfMemoryError e) {
+                                pcm.clear();
                                 failure = PremiumFailure.oneOff(PremiumKeys.Provider.SONIOX, 0);
                             }
                             if (failure != null) {
@@ -248,7 +276,22 @@ public class SonioxTtsRepository {
 
                         @Override
                         public void onFailed(PremiumFailure failure) {
-                            l.onFailed(failure);
+                            if (pcm.isEmpty() || failure.kind != PremiumFailure.Kind.RETRYABLE) {
+                                pcm.clear();
+                                l.onFailed(failure);
+                                return;
+                            }
+                            if (attempt >= PIECE_MAX_ATTEMPTS) {
+                                pcm.clear();
+                                l.onFailed(PremiumFailure.oneOff(PremiumKeys.Provider.SONIOX, failure.httpCode));
+                                return;
+                            }
+                            long delayMs = failure.retryAfterSeconds > 0
+                                    ? failure.retryAfterSeconds * 1000L
+                                    : pieceRetryBaseMillis << (attempt - 1);
+                            attempt++;
+                            l.onProgress();
+                            PIECE_RETRY.schedule(PieceChain.this::sendNext, delayMs, TimeUnit.MILLISECONDS);
                         }
                     });
         }

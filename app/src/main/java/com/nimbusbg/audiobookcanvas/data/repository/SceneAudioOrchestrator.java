@@ -774,9 +774,18 @@ public class SceneAudioOrchestrator
                 projects.addAll(PremiumKeys.takeBlockedProjects(application, provider));
                 for (int projectId : projects)
                 {
-                    if (!bookWaitsForGenre(projectId))
+                    // One book failing to queue must not drop the others: the held-back set is
+                    // already taken, so a book skipped here would never be queued again.
+                    try
                     {
-                        enqueueReadyScenes(projectId);
+                        if (!bookWaitsForGenre(projectId))
+                        {
+                            enqueueReadyScenes(projectId);
+                        }
+                    }
+                    catch (RuntimeException e)
+                    {
+                        Log.w(TAG, "resuming scene audio for project " + projectId + " failed: " + e);
                     }
                 }
             }
@@ -2062,6 +2071,14 @@ public class SceneAudioOrchestrator
                     }
                     permits.release();
                     advance.run();
+                }
+
+                @Override
+                public void onProgress()
+                {
+                    // A split line's piece arrived or is retried: the line is still working, so
+                    // the stall watch must not give up on it (as Kitten's per-piece touch).
+                    touchSynthesis();
                 }
 
                 @Override

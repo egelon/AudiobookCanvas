@@ -103,6 +103,31 @@ public class LineClipSweeperTest
     }
 
     @Test
+    public void aPremiumStagingFileAKilledDownloadLeft_isRemoved_aLiveOneIsKept() throws IOException
+    {
+        long hourAndMore = System.currentTimeMillis() - LineClipSweeper.STALE_TEMP_MILLIS - 60_000;
+        File oldPremium = new File(folder, "premium-123.tmp");
+        File oldSoniox = new File(folder, "soniox-456.tmp");
+        File livePremium = new File(folder, "premium-789.tmp");
+        File otherTmp = new File(folder, "notes.tmp");
+        for (File f : new File[]{oldPremium, oldSoniox, livePremium, otherTmp})
+        {
+            Files.write(f.toPath(), new byte[]{1, 2, 3});
+        }
+        assertTrue(oldPremium.setLastModified(hourAndMore));
+        assertTrue(oldSoniox.setLastModified(hourAndMore));
+        assertTrue(otherTmp.setLastModified(hourAndMore));
+
+        int removed = LineClipSweeper.sweep(db, folder, dune, ANDROID_ONLY);
+
+        assertFalse(oldPremium.exists());
+        assertFalse(oldSoniox.exists());
+        assertTrue("a download may still be writing it", livePremium.exists());
+        assertTrue("not a premium staging file", otherTmp.exists());
+        assertEquals(2, removed);
+    }
+
+    @Test
     public void aClipOnlyAnotherProjectStillNeedsIsKept() throws IOException
     {
         // Both books once had this line in the same voice; this book's line was edited since.

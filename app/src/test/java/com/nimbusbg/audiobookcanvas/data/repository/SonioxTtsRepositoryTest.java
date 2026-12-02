@@ -265,6 +265,135 @@ public class SonioxTtsRepositoryTest {
         assertArrayEquals(new String[0], dir.list());
     }
 
+    private SonioxTtsRepository fastRetryRepo(String key) {
+        SonioxTtsRepository r = repo(key);
+        r.pieceRetryBaseMillis = 1;
+        return r;
+    }
+
+    @Test
+    public void synthesize_secondPiece503_isRetriedAlone_thePaidFirstPieceIsNotBoughtAgain() throws Exception {
+        byte[] p1 = pcm(1000, 1);
+        byte[] p2 = pcm(1500, 2);
+        byte[] p3 = pcm(700, 3);
+        server.enqueue(pcmAnswer(p1));
+        server.enqueue(new MockResponse().setResponseCode(503));
+        server.enqueue(pcmAnswer(p2));
+        server.enqueue(pcmAnswer(p3));
+        File out = new File(tmp.newFolder("clips"), "clip.mp3");
+        Result r = new Result();
+        String line = longLine(2000);
+        List<String> pieces = SonioxTtsRepository.pieces(line);
+        assertEquals(3, pieces.size());
+
+        fastRetryRepo("k").synthesize(line, "snx:Maya", "en_US", out, r.listener());
+        r.await();
+
+        assertNull(r.failed.get());
+        assertEquals(out, r.done.get());
+        assertEquals("piece 1 once, piece 2 twice, piece 3 once", 4, server.getRequestCount());
+        String[] sent = new String[4];
+        for (int i = 0; i < 4; i++) {
+            sent[i] = JsonParser.parseString(server.takeRequest().getBody().readUtf8())
+                    .getAsJsonObject().get("text").getAsString();
+        }
+        assertEquals(pieces.get(0), sent[0]);
+        assertEquals(pieces.get(1), sent[1]);
+        assertEquals("the retry asks for the failed piece, not the line", pieces.get(1), sent[2]);
+        assertEquals(pieces.get(2), sent[3]);
+        assertEquals(1000 + 1500 + 700 + 2 * 2880, wavSamples(out).length);
+    }
+
+    @Test
+    public void synthesize_laterPieceStillFailing_isOneOff_soTheLineIsNotSentAgain() throws Exception {
+        server.enqueue(pcmAnswer(pcm(1000, 1)));
+        for (int i = 0; i < SonioxTtsRepository.PIECE_MAX_ATTEMPTS; i++) {
+            server.enqueue(new MockResponse().setResponseCode(429));
+        }
+        File dir = tmp.newFolder("clips");
+        File out = new File(dir, "clip.mp3");
+        Result r = new Result();
+
+        fastRetryRepo("k").synthesize(longLine(2000), "snx:Maya", "en_US", out, r.listener());
+        r.await();
+
+        assertNull(r.done.get());
+        assertEquals("a RETRYABLE here would make the caller buy piece 1 again",
+                PremiumFailure.Kind.ONE_OFF, r.failed.get().kind);
+        assertEquals(429, r.failed.get().httpCode);
+        assertEquals(1 + SonioxTtsRepository.PIECE_MAX_ATTEMPTS, server.getRequestCount());
+        assertFalse(out.exists());
+        assertArrayEquals(new String[0], dir.list());
+    }
+
+    @Test
+    public void synthesize_firstPieceRetryable_goesToTheCallerAsIs_nothingWasPaid() throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(503));
+        File out = new File(tmp.newFolder("clips"), "clip.mp3");
+        Result r = new Result();
+
+        fastRetryRepo("k").synthesize(longLine(2000), "snx:Maya", "en_US", out, r.listener());
+        r.await();
+
+        assertEquals(PremiumFailure.Kind.RETRYABLE, r.failed.get().kind);
+        assertEquals(1, server.getRequestCount());
+    }
+
+    @Test
+    public void synthesize_splitLine_reportsProgressPerPiece() throws Exception {
+        server.enqueue(pcmAnswer(pcm(1000, 1)));
+        server.enqueue(pcmAnswer(pcm(1500, 2)));
+        server.enqueue(pcmAnswer(pcm(700, 3)));
+        File out = new File(tmp.newFolder("clips"), "clip.mp3");
+        java.util.concurrent.atomic.AtomicInteger progress = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch done = new CountDownLatch(1);
+
+        repo("k").synthesize(longLine(2000), "snx:Maya", "en_US", out, new CloudTtsListener() {
+            @Override
+            public void onDone(File clip) {
+                done.countDown();
+            }
+
+            @Override
+            public void onFailed(PremiumFailure f) {
+                done.countDown();
+            }
+
+            @Override
+            public void onProgress() {
+                progress.incrementAndGet();
+            }
+        });
+
+        assertTrue(done.await(10, TimeUnit.SECONDS));
+        assertTrue(out.exists());
+        assertEquals("one touch after each piece but the last", 2, progress.get());
+    }
+
+    @Test
+    public void pieces_aHardCut_neverSplitsAnEventTag() {
+        // No space at all near the limit: the chunker must hard-cut, but not inside [sighs].
+        StringBuilder sb = new StringBuilder();
+        while (sb.length() < SonioxTtsRepository.SONIOX_MAX_CHARS - 3) {
+            sb.append('a');
+        }
+        sb.append("[sighs]");
+        while (sb.length() < 1500) {
+            sb.append('b');
+        }
+        List<String> pieces = SonioxTtsRepository.pieces(sb.toString());
+        assertTrue(pieces.size() > 1);
+        int whole = 0;
+        for (String piece : pieces) {
+            if (piece.contains("[sighs]")) {
+                whole++;
+            }
+            assertEquals("a piece holds a split tag: " + piece.substring(Math.max(0, piece.length() - 12)),
+                    piece.chars().filter(c -> c == '[').count(), piece.chars().filter(c -> c == ']').count());
+        }
+        assertEquals(1, whole);
+    }
+
     @Test
     public void synthesize_pieceLongerThan115s_isOneOff_noClip() throws Exception {
         // Soniox cuts audio at 2 minutes and still answers 200: past 115 s it was cut.

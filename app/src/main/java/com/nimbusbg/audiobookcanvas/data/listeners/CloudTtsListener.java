@@ -14,4 +14,11 @@ public interface CloudTtsListener {
 
     /** Nothing was written to the clip path. */
     void onFailed(PremiumFailure failure);
+
+    /**
+     * The request is still working (a piece of a split line arrived, or a piece is being asked
+     * for again): not a result, may come any number of times before the one result.
+     */
+    default void onProgress() {
+    }
 }

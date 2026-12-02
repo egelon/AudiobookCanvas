@@ -119,7 +119,8 @@ final class PremiumHttp {
      * {@link #downloadClip} into memory instead of a file (Soniox's raw PCM pieces, joined by the
      * caller): a non-2xx answer is classified; after a 2xx, an empty body, a stream cut mid-body
      * and a body longer than {@code maxBytes} are {@code ONE_OFF} (paid for, never retried);
-     * no answer is {@code RETRYABLE}. At most {@code maxBytes + 1} bytes are ever buffered.
+     * no answer is {@code RETRYABLE}. At most {@code maxBytes + 1} bytes are ever buffered; running
+     * out of memory reading them is {@code ONE_OFF} too (the listener is always called).
      * Exactly one listener call, on the OkHttp dispatcher.
      */
     static void fetchBody(OkHttpClient http, PremiumKeys.Provider provider, Request request, long maxBytes,
@@ -144,7 +145,7 @@ final class PremiumHttp {
                             if (body != null && body.length > 0) {
                                 failure = null;
                             }
-                        } catch (IOException | RuntimeException e) {
+                        } catch (IOException | RuntimeException | OutOfMemoryError e) {
                             body = null;
                         }
                     }

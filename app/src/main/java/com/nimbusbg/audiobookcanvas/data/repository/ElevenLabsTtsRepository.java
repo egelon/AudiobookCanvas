@@ -29,7 +29,7 @@ import okhttp3.RequestBody;
 /**
  * The ElevenLabs cloud voice engine ({@code VoiceMode.ELEVENLABS}): same shape and rules as
  * {@link SonioxTtsRepository} (own plain client, key from the vault at call time and only in the
- * {@code xi-api-key} header, {@code .tmp} then rename, no key in a log, body, URL or exception).
+ * {@code xi-api-key} header, a unique temp file beside the clip then one atomic rename, no key in a log, body, URL or exception).
  *
  * <p>The voice id is the path segment ({@code el:<voice_id>} from {@link ElevenLabsVoices},
  * stripped here; only catalog ids are sent) and {@code output_format=mp3_44100_128} is the query.
