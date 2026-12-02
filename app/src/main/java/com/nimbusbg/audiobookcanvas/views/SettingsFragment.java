@@ -31,6 +31,8 @@ import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+import com.nimbusbg.audiobookcanvas.util.SecureKeyDataStore;
+import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
@@ -60,6 +62,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
         setPreferencesFromResource(R.xml.root_preferences, rootKey);
 
         settingsViewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
+        bindKeyFieldsToVault();
         setUpAnalysis();
         setUpVoiceEngine();
         setUpSoundSource();
@@ -458,6 +461,27 @@ public class SettingsFragment extends PreferenceFragmentCompat
         int best = 15;
         for (int v : new int[]{15, 30, 60, 120}) { if (Math.abs(v - s) < Math.abs(best - s)) { best = v; } }
         return best;
+    }
+
+    /**
+     * Every API-key field reads and writes the vault ({@link SecureKeyStore}), never the default preferences.
+     * Inflating the XML already took each field's initial value from the (now empty) default preferences, so
+     * the stored key is loaded into it explicitly: without that the field would show empty and pressing OK
+     * would wipe the stored key.
+     */
+    private void bindKeyFieldsToVault()
+    {
+        SecureKeyStore vault = SecureKeyStore.get(requireContext());
+        for (String name : new String[]{ApiKeyPreferences.KEY_OPENAI_API_KEY, LlmProviderPreferences.KEY_OPENROUTER_KEY,
+                LlmProviderPreferences.KEY_GEMINI_KEY})
+        {
+            EditTextPreference field = findPreference(name);
+            if (field != null)
+            {
+                field.setPreferenceDataStore(new SecureKeyDataStore(requireContext()));
+                field.setText(vault.read(name));
+            }
+        }
     }
 
     private boolean isOpenRouterConnected()

@@ -2,10 +2,8 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.util.Log;
 
-import androidx.preference.PreferenceManager;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedItemListener;
@@ -14,6 +12,7 @@ import com.nimbusbg.audiobookcanvas.data.local.dao.AmbienceAssetDao;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.data.network.ElevenSfxRequest;
 import com.nimbusbg.audiobookcanvas.data.singletons.OkHttpSingleton;
+import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -31,7 +30,7 @@ import okhttp3.ResponseBody;
  * BYO-key ElevenLabs ambience generation + per-project dedup cache (Phase D, Task 17).
  *
  * <p>For users who supply their OWN ElevenLabs API key (stored separately in
- * {@code SharedPreferences} under {@code elevenlabs_API_key}), this repository turns a
+ * the key vault under {@code elevenlabs_API_key}), this repository turns a
  * scene's mood into an instrumental/ambience prompt, calls ElevenLabs, writes the
  * returned audio to internal storage, and caches it as a per-project
  * {@link AmbienceAsset} ({@code source = "GENERATED"}). Generation is DEDUPED so each
@@ -73,8 +72,7 @@ public class AmbienceGenerationRepository
     public AmbienceGenerationRepository(Application application)
     {
         this.appContext = application.getApplicationContext();
-        SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(appContext);
-        this.apiKey = preferences.getString(PREF_ELEVENLABS_API_KEY, "");
+        this.apiKey = SecureKeyStore.get(appContext).read(PREF_ELEVENLABS_API_KEY);
         this.ambienceAssetDao = AudiobookProjectDatabase.getInstance(application).ambienceAssetDao();
     }
 

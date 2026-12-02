@@ -91,13 +91,12 @@ public final class LlmProviderPreferences
     {
         if (p == Provider.OPENAI) { return ApiKeyPreferences.getApiKey(ctx); }
         if (keyPreference(p) == null) { return ""; }   // the on-device model has no key
-        String k = prefs(ctx).getString(keyPreference(p), "");
-        return k == null ? "" : k.trim();
+        return SecureKeyStore.get(ctx).read(keyPreference(p));
     }
 
     public static void setKey(Context ctx, Provider p, String key)
     {
-        prefs(ctx).edit().putString(keyPreference(p), key == null ? "" : key.trim()).apply();
+        SecureKeyStore.get(ctx).write(keyPreference(p), key);
     }
 
     public static boolean isKeyValidated(Context ctx, Provider p, String key)
