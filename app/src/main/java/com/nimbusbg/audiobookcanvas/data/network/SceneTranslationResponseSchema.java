@@ -5,7 +5,7 @@ package com.nimbusbg.audiobookcanvas.data.network;
  * (see {@code GptApiRepository.translateScene}, Phase 6 of the 2026-07-04
  * scene-anchored plan, Amendment D).
  *
- * <p>One {@code gpt-5.4} call translates ONE scene's lines into a target
+ * <p>One {@code gpt-6.2-sol} call translates ONE scene's lines into a target
  * language. The response carries two top-level sections:
  *
  * <ul>

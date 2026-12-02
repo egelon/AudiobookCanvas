@@ -4,7 +4,7 @@ package com.nimbusbg.audiobookcanvas.data.network;
  * Strict response schema for the DEDICATED scene-detection call (separate from NER).
  *
  * <p>Scene detection used to be folded into the NER completion
- * (a combined scene-aware NER schema); that made a single gpt-5.4 reasoning
+ * (a combined scene-aware NER schema); that made a single gpt-6.2-sol reasoning
  * response large enough to routinely blow the network read timeout. Scene detection
  * is now its own LLM call (used only when an OpenAI key is present; the free tier
  * uses the on-device analyzer instead), so this schema returns ONLY a top-level

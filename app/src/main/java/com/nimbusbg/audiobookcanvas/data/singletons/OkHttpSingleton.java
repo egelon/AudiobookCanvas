@@ -80,7 +80,7 @@ public class OkHttpSingleton
                 builder.addInterceptor(new BodyLoggingInterceptor());
             }
             gptApiClient = builder
-                    // gpt-5.4 is a reasoning model and the unified per-chunk NER call now also
+                    // gpt-6.2-sol is a reasoning model and the unified per-chunk NER call now also
                     // emits the per-chunk scenes array, so a single completion can legitimately
                     // run well past a minute. OkHttp's 10s default read timeout (and the earlier
                     // 60s) tripped mid-response ("NER error: timeout"); give reasoning +

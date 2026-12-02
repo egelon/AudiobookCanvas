@@ -36,7 +36,7 @@ The `## Architecture` summary below is a quick orientation only — defer to the
 
 ## What this is
 
-Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns an imported book into a multi-voice audiobook. The pipeline: import a book file (TXT/EPUB/PDF/DOCX) → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-5.4`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-scene audiobook page → optionally mix a scene-aware soundscape (ambience beds + one-shots) underneath, from pre-made sound packs or generated on the phone.
+Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns an imported book into a multi-voice audiobook. The pipeline: import a book file (TXT/EPUB/PDF/DOCX) → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-6.2-sol`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-scene audiobook page → optionally mix a scene-aware soundscape (ambience beds + one-shots) underneath, from pre-made sound packs or generated on the phone.
 
 Despite the `org.jetbrains.kotlin.android` plugin being applied, **all source is Java** (Java 11 source level).
 
@@ -55,7 +55,7 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=pla
 
 ## Runtime configuration
 
-The user's **OpenAI API key** is read from `SharedPreferences` (`openai_API_key`), set via the in-app Settings screen — there is no key in source. Settings → Book analysis can instead pick a free cloud model on the user's OWN account (Nemotron via "Connect OpenRouter", or the user's Gemini key), which runs the lab's multi-pass chain ported to Java (`data/extraction/`; contract in the data-layer CLAUDE.md). OpenAI endpoints and the user-facing prompts/strings live in `app/src/main/res/values/strings.xml` (`openai_completions_endpoint`, `openai_speech_endpoint`). The NER and language-detection model IDs are hardcoded in `GptApiRepository` (both use `gpt-5.4`). Because `gpt-5.4` is a reasoning model, requests set `reasoning_effort` + `max_completion_tokens` instead of the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`), which it rejects — see `GptChatRequest`.
+The user's **OpenAI API key** is read from `SharedPreferences` (`openai_API_key`), set via the in-app Settings screen — there is no key in source. Settings → Book analysis can instead pick a free cloud model on the user's OWN account (Nemotron via "Connect OpenRouter", or the user's Gemini key), which runs the lab's multi-pass chain ported to Java (`data/extraction/`; contract in the data-layer CLAUDE.md). OpenAI endpoints and the user-facing prompts/strings live in `app/src/main/res/values/strings.xml` (`openai_completions_endpoint`, `openai_speech_endpoint`). The NER and language-detection model IDs are hardcoded in `GptApiRepository` (both use `gpt-6.2-sol`, the constant `GptApiRepository.TEXT_MODEL`). Because `gpt-6.2-sol` is a reasoning model, requests set `reasoning_effort` + `max_completion_tokens` instead of the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`), which it rejects — see `GptChatRequest`.
 
 ## Architecture
 

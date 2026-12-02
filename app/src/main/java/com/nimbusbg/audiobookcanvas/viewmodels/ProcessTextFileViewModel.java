@@ -573,7 +573,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         }
 
         // A free cloud model (Settings -> Book analysis): the multi-pass chain replaces the single
-        // gpt-5.4 call. It needs the roster WITH aliases, and returns the same production JSON, so
+        // gpt-6.2-sol call. It needs the roster WITH aliases, and returns the same production JSON, so
         // parsing and persistence below are shared.
         if (LlmProviderPreferences.usesChain(getApplication()))
         {
@@ -656,7 +656,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         });
     }
 
-    /** One chunk's production JSON (gpt-5.4's single call or the cloud chain): parse, then persist. */
+    /** One chunk's production JSON (gpt-6.2-sol's single call or the cloud chain): parse, then persist. */
     private void onExtractedContent(final List<TextBlock> blocks, final int i, final TextBlock block,
                                     final String blockText, final List<String> lines, final String tag,
                                     final String content)

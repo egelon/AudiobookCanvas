@@ -44,6 +44,9 @@ import okhttp3.Response;
 
 public class GptApiRepository
 {
+    /** The OpenAI chat model for every analysis call (NER, scenes, cast, language, translation). A reasoning model: low effort, max_completion_tokens. */
+    public static final String TEXT_MODEL = "gpt-6.2-sol";
+
     private String openaiCompletionsEndpoint;
     private String openaiSpeechEndpoint;
     private String openaiModelsEndpoint;
@@ -77,7 +80,7 @@ public class GptApiRepository
 
         // adding params to json object.
 
-        requestBody.setModel("gpt-5.4");
+        requestBody.setModel(TEXT_MODEL);
         requestBody.setResponse_format(new GptResponseFormat(new CharacterLinesResponseSchema().getSchema()));
 
         String namedEntityRecognitionPrompt = "You are a Named Entity Recognition web server. Perform Named Entity Recognition on the following text fragment, following these rules. " +
@@ -151,11 +154,11 @@ public class GptApiRepository
         messages.add(new GptChatMessage("user", prompt));
 
         requestBody.setMessages(messages);
-        // gpt-5.4 is a reasoning model: use reasoning_effort + max_completion_tokens
+        // gpt-6.2-sol is a reasoning model: use reasoning_effort + max_completion_tokens
         // (it rejects temperature/top_p/penalties/max_tokens).
         requestBody.setReasoning_effort("low");
         // Headroom for large (~5,000-token) blocks: line-by-line NER output runs ~2-2.5x the input,
-        // so the old 16K cap could truncate (finish_reason=length -> block ERROR). gpt-5.4 allows 128K.
+        // so the old 16K cap could truncate (finish_reason=length -> block ERROR). the model allows far more.
         requestBody.setMax_completion_tokens(32000);
         return requestBody;
     }
@@ -172,7 +175,7 @@ public class GptApiRepository
     public void detectScenes(String text, String precedingContext, String openSceneHint, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
+        requestBody.setModel(TEXT_MODEL);
         requestBody.setResponse_format(new GptResponseFormat(new SceneDetectionResponseSchema().getSchema()));
 
         String sceneDetectionPrompt =
@@ -218,7 +221,7 @@ public class GptApiRepository
     public void getTextLanguage(String textSample, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
+        requestBody.setModel(TEXT_MODEL);
         requestBody.setResponse_format(new GptResponseFormat(new TextLanguageResponseSchema().getSchema()));
         String languageRecognitionPrompt = "You are a language recogniser service. You need to recognise the language of the following snippet of text.\n"+
                 "Your response needs to be a well-formed JSON, containing an object with the following properties: \n"+
@@ -234,7 +237,7 @@ public class GptApiRepository
         messages.add(new GptChatMessage("user", textSample));
     
         requestBody.setMessages(messages);
-        // gpt-5.4 reasoning model: reasoning_effort + max_completion_tokens instead of
+        // gpt-6.2-sol reasoning model: reasoning_effort + max_completion_tokens instead of
         // the unsupported temperature/top_p/penalties/max_tokens.
         requestBody.setReasoning_effort("low");
         requestBody.setMax_completion_tokens(4000);
@@ -248,7 +251,7 @@ public class GptApiRepository
     public void updateCast(String previousChunk, String currentChunk, String currentRoster, String tag, ApiResponseListener responseListener)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
+        requestBody.setModel(TEXT_MODEL);
         requestBody.setResponse_format(new GptResponseFormat(new CastUpdateResponseSchema().getSchema()));
 
         String castUpdatePrompt =
@@ -295,7 +298,7 @@ public class GptApiRepository
         enqueueCompletion(requestBody, "tag: " + tag, responseListener);
     }
 
-    // Unified per-chunk extraction: a single gpt-5.4 reasoning call that returns book_profile,
+    // Unified per-chunk extraction: a single gpt-6.2-sol reasoning call that returns book_profile,
     // cast, scene_breakdown (with sound_cues) and ner_block at once - replacing the separate
     // profiling/cast/scene/NER round-trips. Given the PREVIOUS chunk (context only), the CURRENT
     // chunk, the running roster and the carry-state (previous open scene + prior genre reasoning),
@@ -313,7 +316,7 @@ public class GptApiRepository
                                                           String rosterJson, String carryStateJson)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
+        requestBody.setModel(TEXT_MODEL);
         requestBody.setResponse_format(new GptResponseFormat(new ChunkExtractionResponseSchema().getSchema()));
 
         String extractionPrompt =
@@ -396,7 +399,7 @@ public class GptApiRepository
         return requestBody;
     }
 
-    // Per-scene translation (Phase 6, Amendment D): ONE gpt-5.4 call translates ONE scene's lines
+    // Per-scene translation (Phase 6, Amendment D): ONE gpt-6.2-sol call translates ONE scene's lines
     // into the target language, with a per-project glossary carried scene-to-scene for name/term
     // consistency. Input = ordered {id, speaker, text} lines + book context + scene description +
     // current glossary; strict output = SceneTranslationResponseSchema ({translations:[{id,text}],
@@ -406,7 +409,7 @@ public class GptApiRepository
                                String glossaryJson, List<TranslationLine> lines, ApiResponseListener listener)
     {
         GptChatRequest requestBody = new GptChatRequest();
-        requestBody.setModel("gpt-5.4");
+        requestBody.setModel(TEXT_MODEL);
         requestBody.setResponse_format(new GptResponseFormat(new SceneTranslationResponseSchema().getSchema()));
 
         String translationPrompt =

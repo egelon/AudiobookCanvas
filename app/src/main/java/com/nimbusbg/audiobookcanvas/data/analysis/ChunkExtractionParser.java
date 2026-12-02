@@ -17,7 +17,7 @@ import java.util.List;
  * PURE splitter for the UNIFIED per-chunk extraction response
  * (see {@code GptApiRepository.extractChunk} + {@code ChunkExtractionResponseSchema}).
  *
- * <p>A single {@code gpt-5.4} call returns four top-level sections at once —
+ * <p>A single {@code gpt-6.2-sol} call returns four top-level sections at once —
  * {@code book_profile}, {@code cast}, {@code scene_breakdown} and {@code ner_block}.
  * This class cuts that one JSON object into those four pieces, delegating each piece
  * to the sub-parser that already owns its shape rather than re-modelling it here:

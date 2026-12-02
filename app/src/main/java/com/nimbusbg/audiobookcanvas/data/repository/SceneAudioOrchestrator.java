@@ -147,7 +147,7 @@ public class SceneAudioOrchestrator
     private static final int MAX_CONCURRENT_TTS = 4;
     /** Max attempts per line for rate-limited/transient TTS responses (429/5xx). */
     private static final int MAX_TTS_ATTEMPTS = 3;
-    /** Generous wait for the per-scene translation completion (a gpt-5.4 reasoning call). */
+    /** Generous wait for the per-scene translation completion (a gpt-6.2-sol reasoning call). */
     private static final long TRANSLATION_TIMEOUT_SECONDS = 240;
     /**
      * Every supported translation target — the GC live set keeps ALL of these
@@ -1705,7 +1705,7 @@ public class SceneAudioOrchestrator
 
     /**
      * Translate one scene's lines into {@code targetLang} and persist the overlay —
-     * BLOCKING on the job thread (the call is a gpt-5.4 reasoning completion, awaited
+     * BLOCKING on the job thread (the call is a gpt-6.2-sol reasoning completion, awaited
      * up to {@link #TRANSLATION_TIMEOUT_SECONDS}). ALL-OR-NOTHING per the
      * {@link SceneTranslationParser} contract: an HTTP failure, timeout, or incomplete
      * parse persists NOTHING and returns an error for the caller to abort the job with.

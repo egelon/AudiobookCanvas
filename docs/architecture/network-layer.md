@@ -37,7 +37,7 @@ All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiR
 
 ### Client & auth (`OkHttpSingleton`)
 
-A lazy singleton holding one `OkHttpClient`, configured with: a `Dispatcher` whose `maxRequestsPerHost = availableProcessors()`, a matching `ConnectionPool`, **`readTimeout` 180 s** (the `gpt-5.4` reasoning model — especially scene‑aware analysis — can think well past a minute), `writeTimeout` 60 s, `connectTimeout` **15 s**, `retryOnConnectionFailure(true)`, and a 1 MB disk cache under `cacheDir/okhttp`. `createRequest(url, jsonBody, apiKey)` builds a `POST` with `Content-Type: application/json; charset=utf-8` and `Authorization: Bearer <apiKey>`. `cancelAllRequests()` calls `dispatcher().cancelAll()` (used to abort a run).
+A lazy singleton holding one `OkHttpClient`, configured with: a `Dispatcher` whose `maxRequestsPerHost = availableProcessors()`, a matching `ConnectionPool`, **`readTimeout` 180 s** (the `gpt-6.2-sol` reasoning model — especially scene‑aware analysis — can think well past a minute), `writeTimeout` 60 s, `connectTimeout` **15 s**, `retryOnConnectionFailure(true)`, and a 1 MB disk cache under `cacheDir/okhttp`. `createRequest(url, jsonBody, apiKey)` builds a `POST` with `Content-Type: application/json; charset=utf-8` and `Authorization: Bearer <apiKey>`. `cancelAllRequests()` calls `dispatcher().cancelAll()` (used to abort a run).
 
 In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the request method/URL/body and the response status/timing/body, splitting long bodies into ~3500‑char chunks to dodge logcat truncation. It deliberately **does not log headers**, so the API key never reaches the log.
 
@@ -47,23 +47,23 @@ In **debug builds** a `BodyLoggingInterceptor` (tag `OpenAiHttp`) logs the reque
 - **Endpoints**: `R.string.openai_completions_endpoint` (`…/v1/chat/completions` — used by NER, scene detection, cast update, **and** language ID) and `R.string.openai_speech_endpoint` (`…/v1/audio/speech`), from `res/values/strings.xml`.
 - **Key validation**: `GptApiRepository.validateApiKey(key, listener)` issues an auth-only `GET` to `R.string.openai_models_endpoint` (`…/v1/models`) via `OkHttpSingleton.createGetRequest`, which forces `CacheControl.FORCE_NETWORK` (the client has an HTTP cache — a cached 200 must never vouch for a key). The key is passed in, not read from the constructor snapshot. `util/ApiKeyPreferences.classifyStatus` maps 2xx→valid, 401→invalid, else unverified; the validated key's SHA-256 gates project creation (see `app/CLAUDE.md`).
 - **Model IDs** (hardcoded in `GptApiRepository`):
-  - NER, scene detection, language ID, cast update → **`gpt-5.4`** (a *reasoning* model).
+  - NER, scene detection, language ID, cast update, translation → **`gpt-6.2-sol`** (`GptApiRepository.TEXT_MODEL`; a *reasoning* model).
   - TTS → **`gpt-4o-mini-tts`** (response format `mp3`, speed `1.0`, optional `instructions` — a per‑line performance direction; the model was chosen over `tts-1`/`tts-1-hd` because those reject `instructions`).
 
 ### The OpenAI requests
 
 | Method | Model | `reasoning_effort` | `max_completion_tokens` | Response format |
 |--------|-------|--------------------|-------------------------|-----------------|
-| `extractChunk(prevChunk, currChunk, roster, carryState, tag, listener)` — **the active analysis path** (book profile + cast + scenes + NER in one call) | `gpt-5.4` | `low` | 32000 | `ChunkExtractionResponseSchema` |
-| `getCompletion(text, roster, prev, tag, listener)` — legacy standalone NER, no live callers | `gpt-5.4` | `low` | 32000 | `CharacterLinesResponseSchema` |
-| `detectScenes(text, prev, openHint, tag, listener)` | `gpt-5.4` | `low` | 16000 | `SceneDetectionResponseSchema` |
-| `updateCast(prevChunk, currChunk, roster, tag, listener)` | `gpt-5.4` | `low` | 8000 | `CastUpdateResponseSchema` |
-| `getTextLanguage(sample, tag, listener)` | `gpt-5.4` | `low` | 4000 | `TextLanguageResponseSchema` |
+| `extractChunk(prevChunk, currChunk, roster, carryState, tag, listener)` — **the active analysis path** (book profile + cast + scenes + NER in one call) | `gpt-6.2-sol` | `low` | 32000 | `ChunkExtractionResponseSchema` |
+| `getCompletion(text, roster, prev, tag, listener)` — legacy standalone NER, no live callers | `gpt-6.2-sol` | `low` | 32000 | `CharacterLinesResponseSchema` |
+| `detectScenes(text, prev, openHint, tag, listener)` | `gpt-6.2-sol` | `low` | 16000 | `SceneDetectionResponseSchema` |
+| `updateCast(prevChunk, currChunk, roster, tag, listener)` | `gpt-6.2-sol` | `low` | 8000 | `CastUpdateResponseSchema` |
+| `getTextLanguage(sample, tag, listener)` | `gpt-6.2-sol` | `low` | 4000 | `TextLanguageResponseSchema` |
 | `getSpeech(input, voice, [instructions,] tag, listener)` | `gpt-4o-mini-tts` | n/a | n/a | n/a (audio bytes) |
 
 `getSpeech` has two overloads: the 4‑arg form sends no direction; the 5‑arg form sets the request's `instructions` field to a short voice‑acting direction (emotion/pacing/tone) when non‑blank — this is how per‑line dialogue emotion (stored on `CharacterLine.emotion` by the NER persist) reaches the synthesized clip.
 
-Because `gpt-5.4` is a reasoning model it **rejects** the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`); `GptChatRequest` therefore carries `reasoning_effort` + `max_completion_tokens` instead (both nullable, omitted for TTS). The NER system prompt is structured for **prompt caching** (a fixed instruction prefix + roster, then the variable block as a separate user message) and the headroom (32k) accounts for line‑by‑line output expanding 2–2.5× over the input.
+Because `gpt-6.2-sol` is a reasoning model it **rejects** the classic sampling params (`temperature`/`top_p`/`frequency_penalty`/`presence_penalty`/`max_tokens`); `GptChatRequest` therefore carries `reasoning_effort` + `max_completion_tokens` instead (both nullable, omitted for TTS). The NER system prompt is structured for **prompt caching** (a fixed instruction prefix + roster, then the variable block as a separate user message) and the headroom (32k) accounts for line‑by‑line output expanding 2–2.5× over the input.
 
 ### Strict structured output
 

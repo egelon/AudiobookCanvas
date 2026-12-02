@@ -31,10 +31,10 @@ This is the **entry point** for the architecture reference. Read it first, then 
 
 ```mermaid
 flowchart TD
-    A["Import document (TXT/EPUB/PDF/DOCX)<br/>DocumentImportRepository"] --> B["Extract text + detect language<br/>(gpt-5.4 language ID)"]
+    A["Import document (TXT/EPUB/PDF/DOCX)<br/>DocumentImportRepository"] --> B["Extract text + detect language<br/>(gpt-6.2-sol language ID)"]
     B --> C["Chunk into TextBlocks (token-budgeted)<br/>+ write immutable BookSource (byte offsets)"]
     C --> D["Per block, sequentially:<br/>updateCast → applyCastUpdate (reconcile roster)"]
-    D --> E["NER via gpt-5.4 → attribute each line<br/>(canonical_name; dialogue→Unknown, never Narrator)"]
+    D --> E["NER via gpt-6.2-sol → attribute each line<br/>(canonical_name; dialogue→Unknown, never Narrator)"]
     E --> F["Detect scenes + mood (LLM if key, else on-device)<br/>→ persist Scenes (valence/arousal → atmosphere)"]
     F --> G["Assign a TTS voice per character"]
     G --> H["Synthesize each line to .mp3<br/>(on-device TTS or OpenAI gpt-4o-mini-tts)"]

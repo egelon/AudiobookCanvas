@@ -402,7 +402,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <!-- Settings: Book analysis (which model reads the book; LlmProviderPreferences) -->
     <string name="analysis_header">Book analysis</string>
     <string name="llm_provider_title">Analysis model</string>
-    <string name="llm_provider_option_openai">OpenAI gpt-5.4 (your OpenAI key, paid)</string>
+    <string name="llm_provider_option_openai">OpenAI GPT-6.2 Sol (your OpenAI key, paid)</string>
     <string name="llm_provider_option_openrouter">Nemotron on OpenRouter (free, your OpenRouter account)</string>
     <string name="llm_provider_option_gemini">Gemini Flash-Lite (free, your Google AI Studio key)</string>
     <string name="cloud_note_openai">One request per chunk, billed to your OpenAI key.</string>

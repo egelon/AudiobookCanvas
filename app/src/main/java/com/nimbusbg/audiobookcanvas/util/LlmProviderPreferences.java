@@ -11,7 +11,7 @@ import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
  * Which model analyses the book text (Settings &rarr; Book analysis), and the keys of the cloud providers.
  *
  * <ul>
- * <li>{@link Provider#OPENAI}: gpt-5.4, one request per chunk, the user's OpenAI key (the original path).</li>
+ * <li>{@link Provider#OPENAI}: gpt-6.2-sol, one request per chunk, the user's OpenAI key (the original path).</li>
  * <li>{@link Provider#OPENROUTER}: Nemotron on OpenRouter's free tier, the multi-pass chain; the user's
  *     OWN OpenRouter key, got by "Connect OpenRouter" (OAuth PKCE) or pasted.</li>
  * <li>{@link Provider#GEMINI}: Gemini Flash-Lite, the multi-pass chain; the user's OWN AI Studio key.</li>
