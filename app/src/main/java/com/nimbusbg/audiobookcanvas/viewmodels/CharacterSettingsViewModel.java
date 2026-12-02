@@ -10,17 +10,23 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.CloudTtsListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.ElevenLabsTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsUtteranceListener;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.LocalTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.PremiumFailure;
+import com.nimbusbg.audiobookcanvas.data.repository.SonioxTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenTtsRepository;
+import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
@@ -31,6 +37,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,6 +50,8 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     private final TtsRepository ttsRepository;
     private final LocalTtsRepository localTtsRepository;
     private final KittenTtsRepository kittenTtsRepository;
+    private final SonioxTtsRepository sonioxTtsRepository;
+    private final ElevenLabsTtsRepository elevenLabsTtsRepository;
     private int projectId;
     private String voiceSampleText;
     private GptApiRepository gptApiRepository;
@@ -70,6 +79,8 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         this.ttsRepository = new TtsRepository(application);
         this.localTtsRepository = new LocalTtsRepository(application);
         this.kittenTtsRepository = new KittenTtsRepository(application);
+        this.sonioxTtsRepository = new SonioxTtsRepository(application);
+        this.elevenLabsTtsRepository = new ElevenLabsTtsRepository(application);
         this.gptApiRepository = new GptApiRepository(application);
         this.mediaStorageRepository = new MediaStorageRepository(application);
         this.projectId = projectId;
@@ -155,6 +166,18 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         return KittenVoices.ALL_VOICES;
     }
 
+    /** @return the Soniox voice ids (spinner contents in SONIOX mode). */
+    public List<String> getSonioxVoices()
+    {
+        return SonioxVoices.ALL_VOICES;
+    }
+
+    /** @return the ElevenLabs voice ids (spinner contents in ELEVENLABS mode). */
+    public List<String> getElevenLabsVoices()
+    {
+        return ElevenLabsVoices.ALL_VOICES;
+    }
+
     /**
      * @return the canonical OpenAI voice names (used to populate the spinner in OPENAI mode).
      */
@@ -187,6 +210,18 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         if (getVoiceMode() == VoiceMode.KITTEN)
         {
             previewKittenVoice(voice);
+            return;
+        }
+
+        if (getVoiceMode() == VoiceMode.SONIOX)
+        {
+            previewPremiumVoice(VoiceMode.SONIOX, voice, sonioxTtsRepository::synthesize);
+            return;
+        }
+
+        if (getVoiceMode() == VoiceMode.ELEVENLABS)
+        {
+            previewPremiumVoice(VoiceMode.ELEVENLABS, voice, elevenLabsTtsRepository::synthesize);
             return;
         }
 
@@ -267,6 +302,48 @@ public class CharacterSettingsViewModel extends AndroidViewModel
             public void OnUtteranceError(String s)
             {
                 Log.e("CharacterSettingsVM", "Supertonic preview failed for " + voice);
+            }
+        });
+    }
+
+    /** A premium engine's synthesize call, as the two repositories have it. */
+    private interface PremiumSynthesis
+    {
+        void synthesize(String text, String voiceId, String appLang, File out, CloudTtsListener l);
+    }
+
+    /**
+     * Soniox / ElevenLabs preview: a fixed sentence (Bulgarian for a Bulgarian book, else
+     * English) voiced through the provider's repository into one reused
+     * {@code cacheDir/preview_<mode>.mp3} (written through {@code .tmp} and a rename, so a failure
+     * leaves no half file), then posted to {@link #getSampleReady()} and played like the OpenAI
+     * sample. Paid like any line. A failure (no key, a rejected key, no credits…) toasts
+     * {@code premium_preview_failed}; the repository never logs the key.
+     */
+    private void previewPremiumVoice(VoiceMode mode, String voice, PremiumSynthesis engine)
+    {
+        MetadataWithCharacters metadata = metadataWithCharacters.getValue();
+        String bookLang = metadata != null && metadata.audiobookData != null
+                ? metadata.audiobookData.getLanguage() : null;
+        boolean bulgarian = "bg".equals(SupertonicVoices.langFor(bookLang));
+        String lang = bulgarian ? "bg_BG" : "en_US";
+        String text = bulgarian ? "Ето как звучи избраният глас." : voiceSampleText;
+        File sample = new File(getApplication().getCacheDir(),
+                "preview_" + mode.name().toLowerCase(Locale.ROOT) + ".mp3");
+        engine.synthesize(text, voice, lang, sample, new CloudTtsListener()
+        {
+            @Override
+            public void onDone(File clip)
+            {
+                sampleReady.postValue(clip.getAbsolutePath());
+            }
+
+            @Override
+            public void onFailed(PremiumFailure failure)
+            {
+                Log.e("CharacterSettingsVM", mode + " preview failed for " + voice + ": "
+                        + failure.kind + " (HTTP " + failure.httpCode + ")");
+                previewError.postValue(R.string.premium_preview_failed);
             }
         });
     }

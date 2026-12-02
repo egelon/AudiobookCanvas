@@ -9,9 +9,14 @@ import static org.junit.Assert.assertTrue;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector.SoundCue;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
+import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
+import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator.Phase;
 import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator.SceneStatus;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
+import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
+import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
 import org.junit.Test;
@@ -21,6 +26,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /** Pure statics only — the orchestrator itself is a heavy Application singleton. */
@@ -97,6 +103,134 @@ public class SceneAudioOrchestratorModeTest
                 SceneAudioOrchestrator.renderFor(VoiceMode.KITTEN, l, "Ich denke schon.", true);
         assertEquals("[sad] Ich denke schon.", tr.text);
         assertNull(tr.instructions);
+    }
+
+    // ---- premium cloud voices (Soniox, ElevenLabs) -------------------------------------------
+
+    @Test
+    public void renderFor_soniox_usesSonioxTags()
+    {
+        CharacterLine l = new CharacterLine(1, "Anna", "No!");
+        l.setEmotion("furious");
+        l.setMood("angry");
+        l.setPerformance("No <gasp>!");
+        SceneAudioOrchestrator.SpokenInput in =
+                SceneAudioOrchestrator.renderFor(VoiceMode.SONIOX, l, "No!", false);
+        assertEquals("[angry] No [gasps]!", in.text);
+        assertNull(in.instructions);
+    }
+
+    @Test
+    public void renderFor_elevenLabs_usesElevenLabsTags_andATranslationGetsTheMoodOnly()
+    {
+        CharacterLine l = new CharacterLine(1, "Anna", "I love you");
+        l.setEmotion("soft");
+        l.setMood("tender");
+        l.setPerformance("I (((love))) you <sigh>");
+        SceneAudioOrchestrator.SpokenInput in =
+                SceneAudioOrchestrator.renderFor(VoiceMode.ELEVENLABS, l, "I love you", false);
+        assertEquals("[warmly] I love you [sighs]", in.text);
+        assertNull(in.instructions);
+        SceneAudioOrchestrator.SpokenInput tr =
+                SceneAudioOrchestrator.renderFor(VoiceMode.ELEVENLABS, l, "Обичам те", true);
+        assertEquals("[warmly] Обичам те", tr.text);
+        assertNull(tr.instructions);
+    }
+
+    @Test
+    public void renderFor_premiumNarrationIsPlainText()
+    {
+        CharacterLine narration = new CharacterLine(1, "Narrator", "The rain fell.");
+        assertEquals("The rain fell.",
+                SceneAudioOrchestrator.renderFor(VoiceMode.SONIOX, narration, "The rain fell.", false).text);
+        assertEquals("The rain fell.",
+                SceneAudioOrchestrator.renderFor(VoiceMode.ELEVENLABS, narration, "The rain fell.", false).text);
+    }
+
+    @Test
+    public void clipModeKey_premium()
+    {
+        assertEquals("SONIOX/tts-rt-v2", SceneAudioOrchestrator.clipModeKey(VoiceMode.SONIOX));
+        assertEquals("ELEVENLABS/eleven_v4", SceneAudioOrchestrator.clipModeKey(VoiceMode.ELEVENLABS));
+    }
+
+    @Test
+    public void resolveEffectiveMode_premiumNeverFallsBack()
+    {
+        assertEquals(VoiceMode.ELEVENLABS, SceneAudioOrchestrator.resolveEffectiveMode(VoiceMode.ELEVENLABS, false, false));
+        assertEquals(VoiceMode.SONIOX, SceneAudioOrchestrator.resolveEffectiveMode(VoiceMode.SONIOX, false, false));
+    }
+
+    @Test
+    public void resolveVoice_premiumKeepsItsOwnCatalogVoiceElseAStableDefault()
+    {
+        Scene scene = new Scene(1, 1, 0, 100);
+        Map<String, StoryCharacter> byName = SceneAudioOrchestrator.rosterByName(Arrays.asList(
+                new StoryCharacter("Anna", "female", "snx:Nina", 1),
+                new StoryCharacter("Boris", "male", "alloy", 1),
+                new StoryCharacter("Narrator", "none", "el:FGY2WhTYpPnrIDTdsKH5", 1)));
+        CharacterLine anna = new CharacterLine(1, "Anna", "Hi.");
+        CharacterLine boris = new CharacterLine(1, "Boris", "Hi.");
+        CharacterLine narrator = new CharacterLine(1, "Narrator", "Then.");
+
+        assertEquals("snx:Nina", SceneAudioOrchestrator.resolveVoice(anna, scene, byName, VoiceMode.SONIOX));
+        assertEquals("a voice of another engine maps to the pool's stable default",
+                SonioxVoices.defaultVoiceFor("Boris", "male", false),
+                SceneAudioOrchestrator.resolveVoice(boris, scene, byName, VoiceMode.SONIOX));
+        assertTrue(SonioxVoices.MALE_VOICES.contains(
+                SceneAudioOrchestrator.resolveVoice(boris, scene, byName, VoiceMode.SONIOX)));
+        assertEquals("el:FGY2WhTYpPnrIDTdsKH5",
+                SceneAudioOrchestrator.resolveVoice(narrator, scene, byName, VoiceMode.ELEVENLABS));
+        assertEquals("the Narrator without an ElevenLabs voice gets the narrator voice",
+                SonioxVoices.NARRATOR_VOICE,
+                SceneAudioOrchestrator.resolveVoice(narrator, scene, byName, VoiceMode.SONIOX));
+        assertEquals(ElevenLabsVoices.defaultVoiceFor("Anna", "female", false),
+                SceneAudioOrchestrator.resolveVoice(anna, scene, byName, VoiceMode.ELEVENLABS));
+    }
+
+    @Test
+    public void resolveVoice_premiumNarratorFollowsTheFirstPersonScenesPov()
+    {
+        Scene scene = new Scene(1, 1, 0, 100);
+        scene.setPovCharacterName("Anna");
+        Map<String, StoryCharacter> byName = SceneAudioOrchestrator.rosterByName(Arrays.asList(
+                new StoryCharacter("Anna", "female", "el:Xb7hH8MSUJpSbSDYk0k2", 1),
+                new StoryCharacter("Narrator", "none", "el:JBFqnCBsd6RMkjVDRZzb", 1)));
+        assertEquals("el:Xb7hH8MSUJpSbSDYk0k2", SceneAudioOrchestrator.resolveVoice(
+                new CharacterLine(1, "Narrator", "I ran."), scene, byName, VoiceMode.ELEVENLABS));
+    }
+
+    @Test
+    public void premiumRetryDelay_retryAfterWinsElseCappedBackoff()
+    {
+        PremiumFailure withHeader = new PremiumFailure(PremiumKeys.Provider.ELEVENLABS,
+                PremiumFailure.Kind.RETRYABLE, 429, 7);
+        PremiumFailure without = new PremiumFailure(PremiumKeys.Provider.ELEVENLABS,
+                PremiumFailure.Kind.RETRYABLE, 503, 0);
+        assertEquals(7, SceneAudioOrchestrator.premiumRetryDelaySeconds(withHeader, 4));
+        assertEquals(2, SceneAudioOrchestrator.premiumRetryDelaySeconds(without, 1));
+        assertEquals(4, SceneAudioOrchestrator.premiumRetryDelaySeconds(without, 2));
+        assertEquals(16, SceneAudioOrchestrator.premiumRetryDelaySeconds(without, 4));
+        assertEquals(30, SceneAudioOrchestrator.premiumRetryDelaySeconds(without, 9));
+    }
+
+    @Test
+    public void jobFailure_keepsTheFirstAccountLevelFailureElseTheFirst()
+    {
+        PremiumKeys.Provider el = PremiumKeys.Provider.ELEVENLABS;
+        SceneAudioOrchestrator.JobFailure failure = new SceneAudioOrchestrator.JobFailure();
+        assertNull(failure.get());
+        assertFalse(failure.hasAccountLevel());
+        PremiumFailure server = PremiumFailure.oneOff(el, 500);
+        PremiumFailure rejected = new PremiumFailure(el, PremiumFailure.Kind.KEY_REJECTED, 401, 0);
+        PremiumFailure credits = new PremiumFailure(el, PremiumFailure.Kind.OUT_OF_CREDITS, 402, 0);
+        failure.record(server);
+        failure.record(PremiumFailure.network(el));
+        assertEquals(server, failure.get());
+        failure.record(rejected);
+        failure.record(credits);
+        assertEquals(rejected, failure.get());
+        assertTrue(failure.hasAccountLevel());
     }
 
     @Test

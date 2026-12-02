@@ -61,7 +61,9 @@ import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.SpanResolver;
+import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
@@ -237,8 +239,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         soundscapeResolutionRepository = new SoundscapeResolutionRepository(application);
         soundGenModelRepository = new SoundGenModelRepository(application);
         // Auto-assign a gender-appropriate voice from the ACTIVE engine's catalog (OpenAI,
-        // Supertonic or Kitten, round-robin so same-gender characters differ); the Android engine
-        // falls back to a random on-device voice.
+        // Supertonic, Kitten, Soniox or ElevenLabs, round-robin so same-gender characters
+        // differ); the Android engine falls back to a random on-device voice.
         voiceNameProvider = (gender) ->
         {
             VoiceMode mode = VoicePreferences.getVoiceMode(application);
@@ -254,6 +256,15 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             {
                 return KittenVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
             }
+            if (mode == VoiceMode.SONIOX)
+            {
+                return SonioxVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            if (mode == VoiceMode.ELEVENLABS)
+            {
+                return ElevenLabsVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
+            // ON_DEVICE.
             return ttsRepository.getRandomVoiceName();
         };
         ttsInitStatus.postValue(false);

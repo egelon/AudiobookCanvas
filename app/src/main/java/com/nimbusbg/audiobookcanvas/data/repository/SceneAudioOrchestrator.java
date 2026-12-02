@@ -14,6 +14,7 @@ import com.nimbusbg.audiobookcanvas.data.analysis.SceneTranslationParser;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeInputBuilder;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
+import com.nimbusbg.audiobookcanvas.data.listeners.CloudTtsListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsUtteranceListener;
@@ -29,7 +30,11 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.TranslationLine;
 import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
+import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
 import com.nimbusbg.audiobookcanvas.util.PerformanceTags;
+import com.nimbusbg.audiobookcanvas.util.PremiumFailureText;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
+import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
@@ -44,6 +49,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -89,6 +95,13 @@ import okhttp3.Response;
  * (generation only; blocking) and writes the scene's layers again for that source
  * ({@link SceneSoundSource}) — layers are derived data, so every job re-resolves its own.
  * Generation never costs the page: nothing generated at all means packs for this scene.</p>
+ *
+ * <p><b>Premium cloud voices (Soniox, ElevenLabs) never fall back.</b> Each provider has its OWN
+ * budget ({@link #PREMIUM_CONCURRENCY} in flight, up to {@link #PREMIUM_MAX_ATTEMPTS} attempts per
+ * line). A job with lines to voice and no validated key sends nothing; an account-level failure
+ * (rejected key, no credits, a missing permission) stops the job's sending; and ANY failure, or
+ * any line still without a clip, means no page and an error naming the provider
+ * ({@link JobFailure}, {@link #onPremiumFailure}). Clips already voiced stay cached.</p>
  *
  * <p><b>Clips are content-addressed</b> ({@link AudioFileNames#clipFileName}): the name
  * is a digest of voiceMode|voice|lang|text|instructions — text/instructions exactly as the
@@ -147,6 +160,16 @@ public class SceneAudioOrchestrator
     private static final int MAX_CONCURRENT_TTS = 4;
     /** Max attempts per line for rate-limited/transient TTS responses (429/5xx). */
     private static final int MAX_TTS_ATTEMPTS = 3;
+    /**
+     * In-flight requests per premium provider (Soniox, ElevenLabs), each provider on its OWN fair
+     * semaphore: ElevenLabs allows 2 concurrent requests on Free and 3 on Starter.
+     */
+    static final int PREMIUM_CONCURRENCY = 2;
+    /**
+     * Attempts per line for a premium RETRYABLE failure (429/408/5xx, no answer). More room than
+     * OpenAI's: a 429 at the cap fails the whole scene.
+     */
+    static final int PREMIUM_MAX_ATTEMPTS = 5;
     /** Generous wait for the per-scene translation completion (a gpt-6.2-sol reasoning call). */
     private static final long TRANSLATION_TIMEOUT_SECONDS = 240;
     /**
@@ -178,6 +201,8 @@ public class SceneAudioOrchestrator
     private final TranslationRepository translationRepository;
     private final SoundGenModelRepository soundGenModelRepository;
     private final SceneSoundSource sceneSoundSource;
+    /** The premium cloud voice engines, by mode (SONIOX, ELEVENLABS). */
+    private final Map<VoiceMode, PremiumVoiceEngine> premiumEngines;
 
     /**
      * Scene jobs run on a small pool so several scenes' SYNTHESIS overlaps (the win is
@@ -198,6 +223,11 @@ public class SceneAudioOrchestrator
      */
     private final java.util.concurrent.Semaphore ttsPermits =
             new java.util.concurrent.Semaphore(MAX_CONCURRENT_TTS, true);
+    /**
+     * The premium budgets: each provider's OWN fair semaphore of {@link #PREMIUM_CONCURRENCY}
+     * permits across ALL jobs (never {@link #ttsPermits}), same acquire/release rule.
+     */
+    private final Map<VoiceMode, java.util.concurrent.Semaphore> premiumPermits = premiumBudgets();
     /** Last time any line started, finished, or was dispatched/retried (elapsedRealtime). */
     private final AtomicLong lastSynthesisActivity = new AtomicLong(SystemClock.elapsedRealtime());
     /**
@@ -301,13 +331,36 @@ public class SceneAudioOrchestrator
     }
 
     /**
+     * A premium cloud voice engine as a job uses it (production: {@link SonioxTtsRepository} /
+     * {@link ElevenLabsTtsRepository}). Exactly one {@link CloudTtsListener} call per request, on
+     * any thread (the caller's own when nothing was sent).
+     */
+    interface PremiumVoiceEngine
+    {
+        void synthesize(String text, String voiceId, String lang, File out, CloudTtsListener l);
+    }
+
+    /**
      * Over a given database, bake and public Music collection (the job-chain tests:
-     * in-memory and fakes; production goes through {@link #getInstance}).
+     * in-memory and fakes; production goes through {@link #getInstance}). The premium voice
+     * engines are the real repositories.
      */
     SceneAudioOrchestrator(Application application, AudiobookProjectDatabase database,
                            PageBaker pageBaker, MusicExport musicExport,
                            ProjectAudioCleanup.PublicMusic publicMusic)
     {
+        this(application, database, pageBaker, musicExport, publicMusic,
+                productionPremiumEngines(application));
+    }
+
+    /** As above, with the premium voice engines of the test's choosing (keyed by mode). */
+    SceneAudioOrchestrator(Application application, AudiobookProjectDatabase database,
+                           PageBaker pageBaker, MusicExport musicExport,
+                           ProjectAudioCleanup.PublicMusic publicMusic,
+                           Map<VoiceMode, PremiumVoiceEngine> premiumEngines)
+    {
+        this.premiumEngines = new EnumMap<>(VoiceMode.class);
+        this.premiumEngines.putAll(premiumEngines);
         this.application = application;
         this.database = database;
         this.mediaStorageRepository = new MediaStorageRepository(application);
@@ -326,6 +379,23 @@ public class SceneAudioOrchestrator
         this.soundGenModelRepository = new SoundGenModelRepository(application);
         this.sceneSoundSource = new SceneSoundSource(application, database,
                 () -> SoundGenRepository.get(application), this::anotherJobRunning);
+    }
+
+    private static Map<VoiceMode, java.util.concurrent.Semaphore> premiumBudgets()
+    {
+        Map<VoiceMode, java.util.concurrent.Semaphore> budgets = new EnumMap<>(VoiceMode.class);
+        budgets.put(VoiceMode.SONIOX, new java.util.concurrent.Semaphore(PREMIUM_CONCURRENCY, true));
+        budgets.put(VoiceMode.ELEVENLABS, new java.util.concurrent.Semaphore(PREMIUM_CONCURRENCY, true));
+        return budgets;
+    }
+
+    /** The real premium engines: each mode's own repository. */
+    private static Map<VoiceMode, PremiumVoiceEngine> productionPremiumEngines(Application application)
+    {
+        Map<VoiceMode, PremiumVoiceEngine> engines = new EnumMap<>(VoiceMode.class);
+        engines.put(VoiceMode.SONIOX, new SonioxTtsRepository(application)::synthesize);
+        engines.put(VoiceMode.ELEVENLABS, new ElevenLabsTtsRepository(application)::synthesize);
+        return engines;
     }
 
     public static SceneAudioOrchestrator getInstance(Application application)
@@ -841,9 +911,20 @@ public class SceneAudioOrchestrator
         gcOrphanClips(projectId, folder, gcLiveModes(preferredMode, mode), preferredMode, activeLang);
 
         // 1) Synthesize every line whose clip is missing (warm clips are free).
+        JobFailure jobFailure = new JobFailure();
         List<File> clipsInOrder = synthesizeMissingClips(
                 scene, lines, roster, mode, speechLang, translations,
-                audiobookName, folder, generatedSounds, listener);
+                audiobookName, folder, generatedSounds, listener, jobFailure);
+        PremiumFailure premiumFailure = jobFailure.get();
+        if (premiumFailure != null)
+        {
+            // A premium engine failed (no validated key, a rejected key, no credits, a line that
+            // still failed after its retries, a missing clip): no page and no fallback. The clips
+            // already voiced stay cached, so a retry pays only for what is missing.
+            onPremiumFailure(projectId, sceneId, premiumFailure);
+            fireError(listener, PremiumFailureText.sceneError(application, premiumFailure));
+            return;
+        }
         if (clipsInOrder == null)
         {
             // Lines still outstanding (stalled engine or dropped utterances): baking now
@@ -950,6 +1031,15 @@ public class SceneAudioOrchestrator
         }
         reportStatus(sceneId, listener, Phase.MIXING, 1.0, mixingCaption, false);
         fireEnd(listener, pageFile);
+    }
+
+    /**
+     * A premium job ended without a page because of {@code f} (called on the job thread, before
+     * the listener hears the error). Nothing yet: the stored scene error and the provider's pause
+     * hang off this hook.
+     */
+    void onPremiumFailure(int projectId, int sceneId, PremiumFailure f)
+    {
     }
 
     /** The scene's lines as they are stored right now, in reading order. */
@@ -1066,6 +1156,11 @@ public class SceneAudioOrchestrator
      *
      * <p>{@code generatedSounds} only places this VOICES phase on the job's progress bar
      * ({@link #jobProgress}).</p>
+     *
+     * <p><b>Premium modes are all or nothing:</b> the skip-a-failed-line rule never applies. A
+     * failure recorded in {@code jobFailure}, a stall, or any line still without a non-empty
+     * clip returns {@code null} with the failure in {@code jobFailure} (a ONE_OFF with code 0
+     * when nothing else was recorded), so the caller bakes nothing and names the provider.</p>
      */
     private List<File> synthesizeMissingClips(Scene scene, List<CharacterLine> lines,
                                               List<StoryCharacter> roster, VoiceMode mode,
@@ -1073,7 +1168,42 @@ public class SceneAudioOrchestrator
                                               @Nullable Map<Integer, String> translations,
                                               String audiobookName, File folder,
                                               boolean generatedSounds,
-                                              @Nullable SceneAudioListener listener)
+                                              @Nullable SceneAudioListener listener,
+                                              JobFailure jobFailure)
+    {
+        List<File> clips = synthesizeMissingClipsOnce(scene, lines, roster, mode, lang,
+                translations, audiobookName, folder, generatedSounds, listener, jobFailure);
+        if (!VoicePreferences.isPremium(mode))
+        {
+            return clips;
+        }
+        // A premium page is all or nothing: a recorded failure, a stall, or ANY line whose clip
+        // is missing or empty (an engine that said "done" without a file) means no page, never
+        // "bake from what exists". The failure names the provider.
+        if (jobFailure.get() != null)
+        {
+            return null;
+        }
+        if (clips == null || clips.size() != lines.size())
+        {
+            Log.e(TAG, "scene " + scene.getId() + ": " + mode + " left "
+                    + (clips == null ? "lines outstanding" : (lines.size() - clips.size()) + " line(s) without a clip")
+                    + " - not baking");
+            jobFailure.record(PremiumFailure.oneOff(providerOf(mode), 0));
+            return null;
+        }
+        return clips;
+    }
+
+    /** {@link #synthesizeMissingClips} before the premium all-or-nothing check. */
+    private List<File> synthesizeMissingClipsOnce(Scene scene, List<CharacterLine> lines,
+                                                  List<StoryCharacter> roster, VoiceMode mode,
+                                                  String lang,
+                                                  @Nullable Map<Integer, String> translations,
+                                                  String audiobookName, File folder,
+                                                  boolean generatedSounds,
+                                                  @Nullable SceneAudioListener listener,
+                                                  JobFailure jobFailure)
     {
         Map<String, StoryCharacter> byName = rosterByName(roster);
 
@@ -1121,6 +1251,16 @@ public class SceneAudioOrchestrator
             {
                 // Same as LOCAL_NEURAL: no bake rather than a page missing every new line.
                 Log.e(TAG, "Kitten model failed to load — not baking");
+                return null;
+            }
+            if (VoicePreferences.isPremium(mode)
+                    && !PremiumKeys.isReady(application, providerOf(mode)))
+            {
+                // No validated key: nothing is sent, and there is no fallback to another engine.
+                // Only asked when a line needs voicing: a scene whose clips are all cached
+                // bakes without a key.
+                Log.e(TAG, mode + " has no validated key — nothing sent, not baking");
+                jobFailure.record(PremiumFailure.keyMissing(providerOf(mode)));
                 return null;
             }
             if (mode == VoiceMode.KITTEN)
@@ -1172,8 +1312,15 @@ public class SceneAudioOrchestrator
                     synthesizeKitten(input.text, voice, lang, new File(folder, clipName), advance,
                             reportVoices);
                 }
+                else if (mode == VoiceMode.SONIOX || mode == VoiceMode.ELEVENLABS)
+                {
+                    // Premium: the provider's own budget, no fallback; a failure is the job's.
+                    dispatchPremiumWithBudget(mode, input, voice, lang, folder, clipName,
+                            1, advance, jobFailure);
+                }
                 else
                 {
+                    // OPENAI.
                     dispatchOpenAiWithBudget(input, voice, folder, clipName,
                             1, advance);
                 }
@@ -1215,8 +1362,10 @@ public class SceneAudioOrchestrator
     /**
      * The voice a line is spoken with. Narrator lines in a first-person scene REDIRECT
      * to the scene's POV character's voice (dynamic — never copied); an unresolvable
-     * POV name falls back to the Narrator's own voice. OpenAI mode validates the stored
-     * voice against the OpenAI pool exactly like the old path.
+     * POV name falls back to the Narrator's own voice. Every catalog engine (Supertonic, Kitten,
+     * Soniox, ElevenLabs) uses the stored voice only when it is one of its own, else a stable
+     * name-hashed gender-pool voice; OpenAI mode validates the stored voice against the OpenAI
+     * pool exactly like the old path. Shared with the clip sweep ({@link LineClipSweeper}).
      */
     static String resolveVoice(CharacterLine line, Scene scene,
                                Map<String, StoryCharacter> byName, VoiceMode mode)
@@ -1263,8 +1412,66 @@ public class SceneAudioOrchestrator
             String gender = character != null ? character.getGender() : null;
             return KittenVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
         }
+        if (mode == VoiceMode.SONIOX)
+        {
+            // Same contract again, over the Soniox catalog: never another engine's voice.
+            if (SonioxVoices.isSonioxVoice(stored))
+            {
+                return stored.trim();
+            }
+            String name = character != null ? character.getName() : speaker;
+            String gender = character != null ? character.getGender() : null;
+            return SonioxVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
+        }
+        if (mode == VoiceMode.ELEVENLABS)
+        {
+            if (ElevenLabsVoices.isElevenLabsVoice(stored))
+            {
+                return stored.trim();
+            }
+            String name = character != null ? character.getName() : speaker;
+            String gender = character != null ? character.getGender() : null;
+            return ElevenLabsVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
+        }
+        // OPENAI.
         return VoicePreferences.isOpenAiVoice(stored) ? stored
                 : VoicePreferences.defaultOpenAiVoice();
+    }
+
+    /**
+     * What went wrong with a premium job's requests: the first account-level failure if there
+     * is one (it decides what the scene says and stops the job's sending), else the first
+     * failure. Written from the job thread, the retry thread and the provider's network thread.
+     */
+    static final class JobFailure
+    {
+        @Nullable
+        private PremiumFailure failure;
+
+        /** Keeps the first account-level failure, else the first failure. */
+        synchronized void record(PremiumFailure f)
+        {
+            if (f == null)
+            {
+                return;
+            }
+            if (failure == null || (!failure.isAccountLevel() && f.isAccountLevel()))
+            {
+                failure = f;
+            }
+        }
+
+        @Nullable
+        synchronized PremiumFailure get()
+        {
+            return failure;
+        }
+
+        /** An account-level failure is recorded: no line of this job may be sent any more. */
+        synchronized boolean hasAccountLevel()
+        {
+            return failure != null && failure.isAccountLevel();
+        }
     }
 
     /** What an engine actually receives for a line: the clip key hashes exactly this. */
@@ -1298,6 +1505,14 @@ public class SceneAudioOrchestrator
             case KITTEN:
                 // [mood] prefix + inline performance markup; a translation gets the mood only.
                 return new SpokenInput(PerformanceTags.kittenText(line.getMood(),
+                        line.getPerformance(), spokenText, translated), null);
+            case SONIOX:
+                // The provider's own mood and event tags (English, in any language); a
+                // translation gets the mood tag only; narration has neither.
+                return new SpokenInput(PerformanceTags.sonioxText(line.getMood(),
+                        line.getPerformance(), spokenText, translated), null);
+            case ELEVENLABS:
+                return new SpokenInput(PerformanceTags.elevenLabsText(line.getMood(),
                         line.getPerformance(), spokenText, translated), null);
             default:
                 // ON_DEVICE / LOCAL_NEURAL speak plain text.
@@ -1465,6 +1680,146 @@ public class SceneAudioOrchestrator
                 advance.run();
             }
         });
+    }
+
+    /**
+     * Voices one line with a premium cloud engine on that provider's own budget
+     * ({@link #premiumPermits}: {@link #PREMIUM_CONCURRENCY} in flight). Every attempt holds one
+     * permit from dispatch to its callback; a retry gives it back while it waits. {@code advance}
+     * runs exactly once per line, however the line ends: a clip, or a failure recorded in
+     * {@code jobFailure} (the job then bakes nothing). Once an account-level failure is
+     * recorded, a line not yet sent is never sent: it advances with no request.
+     */
+    private void dispatchPremiumWithBudget(VoiceMode mode, SpokenInput in, String voice, String lang,
+                                           File folder, String clipName, int attempt,
+                                           Runnable advance, JobFailure jobFailure)
+    {
+        final PremiumKeys.Provider provider = providerOf(mode);
+        final PremiumVoiceEngine engine = premiumEngines.get(mode);
+        final java.util.concurrent.Semaphore permits = premiumPermits.get(mode);
+        if (jobFailure.hasAccountLevel())
+        {
+            advance.run();
+            return;
+        }
+        if (engine == null || permits == null)
+        {
+            Log.e(TAG, "no " + mode + " engine — " + clipName + " not voiced");
+            jobFailure.record(PremiumFailure.oneOff(provider, 0));
+            advance.run();
+            return;
+        }
+        try
+        {
+            // BOUNDED, like the OpenAI budget: a budget that never frees fails the line (and so
+            // the scene) instead of pinning a job thread for good.
+            if (!permits.tryAcquire(PER_LINE_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            {
+                Log.e(TAG, mode + " budget unavailable for " + clipName + " — the scene fails");
+                jobFailure.record(PremiumFailure.oneOff(provider, 0));
+                advance.run();
+                return;
+            }
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            jobFailure.record(PremiumFailure.oneOff(provider, 0));
+            advance.run();
+            return;
+        }
+        // The wait for the permit may have outlasted another line's account-level failure.
+        if (jobFailure.hasAccountLevel())
+        {
+            permits.release();
+            advance.run();
+            return;
+        }
+        touchSynthesis();
+        // One terminal outcome per attempt, whichever thread reports it (the engine may answer
+        // on this very thread, or throw after it answered): the permit and the line are settled once.
+        final AtomicBoolean settled = new AtomicBoolean(false);
+        try
+        {
+            engine.synthesize(in.text, voice, lang, new File(folder, clipName), new CloudTtsListener()
+            {
+                @Override
+                public void onDone(File clip)
+                {
+                    if (!settled.compareAndSet(false, true))
+                    {
+                        return;
+                    }
+                    permits.release();
+                    advance.run();
+                }
+
+                @Override
+                public void onFailed(PremiumFailure failure)
+                {
+                    if (!settled.compareAndSet(false, true))
+                    {
+                        return;
+                    }
+                    permits.release();
+                    if (failure.kind == PremiumFailure.Kind.RETRYABLE
+                            && attempt < PREMIUM_MAX_ATTEMPTS && !jobFailure.hasAccountLevel())
+                    {
+                        long delay = premiumRetryDelaySeconds(failure, attempt);
+                        Log.w(TAG, mode + " HTTP " + failure.httpCode + " for " + clipName
+                                + " — retrying in " + delay + "s (attempt " + (attempt + 1) + "/"
+                                + PREMIUM_MAX_ATTEMPTS + ")");
+                        touchSynthesis();
+                        retryScheduler.schedule(() -> dispatchPremiumWithBudget(mode, in, voice, lang,
+                                        folder, clipName, attempt + 1, advance, jobFailure),
+                                delay, TimeUnit.SECONDS);
+                        return; // advance runs when the retry chain ends
+                    }
+                    Log.e(TAG, mode + " failed for " + clipName + ": " + failure.kind
+                            + " (HTTP " + failure.httpCode + ", attempt " + attempt + ")");
+                    jobFailure.record(failure);
+                    advance.run();
+                }
+            });
+        }
+        catch (RuntimeException e)
+        {
+            // A synchronous dispatch failure must not leak the permit or the line.
+            Log.e(TAG, mode + " dispatch failed for " + clipName + ": " + e.getClass().getSimpleName());
+            if (settled.compareAndSet(false, true))
+            {
+                permits.release();
+                jobFailure.record(PremiumFailure.oneOff(provider, 0));
+                advance.run();
+            }
+        }
+    }
+
+    /**
+     * Pure: how long a premium RETRYABLE failure waits before {@code attempt + 1}. The server's
+     * {@code Retry-After} wins (already clamped 1..60 s); else 2·2^(attempt-1) s, capped at 30 s.
+     */
+    static long premiumRetryDelaySeconds(PremiumFailure f, int attempt)
+    {
+        if (f.retryAfterSeconds > 0)
+        {
+            return f.retryAfterSeconds;
+        }
+        return Math.min(2L << (Math.max(1, attempt) - 1), 30);
+    }
+
+    /** The premium provider a premium voice mode runs on. */
+    static PremiumKeys.Provider providerOf(VoiceMode mode)
+    {
+        if (mode == VoiceMode.SONIOX)
+        {
+            return PremiumKeys.Provider.SONIOX;
+        }
+        if (mode == VoiceMode.ELEVENLABS)
+        {
+            return PremiumKeys.Provider.ELEVENLABS;
+        }
+        throw new IllegalArgumentException(mode + " is not a premium voice mode");
     }
 
     /** Server-suggested wait (Retry-After seconds) or exponential fallback (2·2^attempt s). */
@@ -1671,7 +2026,12 @@ public class SceneAudioOrchestrator
                 return mode.name() + "/" + LocalTtsRepository.CLIP_KEY;
             case KITTEN:
                 return mode.name() + "/" + KittenTtsRepository.CLIP_KEY;
+            case SONIOX:
+                return mode.name() + "/" + SonioxTtsRepository.CLIP_KEY;
+            case ELEVENLABS:
+                return mode.name() + "/" + ElevenLabsTtsRepository.CLIP_KEY;
             default:
+                // ON_DEVICE, OPENAI.
                 return mode.name();
         }
     }

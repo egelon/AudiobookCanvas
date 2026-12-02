@@ -27,7 +27,9 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterSettingsFragmentBinding;
 import com.nimbusbg.audiobookcanvas.util.CastColor;
+import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
+import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
@@ -154,7 +156,8 @@ public class CharacterSettingsFragment extends Fragment
             }
         });
 
-        // OpenAI previews come back as a synthesized file path; play it on arrival.
+        // OpenAI, Supertonic, Kitten, Soniox and ElevenLabs previews come back as a synthesized
+        // file path; play it on arrival.
         characterSettingsViewModel.getSampleReady().observe(getViewLifecycleOwner(), new Observer<String>()
         {
             @Override
@@ -167,7 +170,8 @@ public class CharacterSettingsFragment extends Fragment
             }
         });
 
-        // A Kitten preview that couldn't play (model not ready / synthesis failed).
+        // A Kitten preview that couldn't play (model not ready / synthesis failed), or a premium
+        // preview the provider refused (no key, rejected key, no credits…).
         characterSettingsViewModel.getPreviewError().observe(getViewLifecycleOwner(), messageRes -> {
             if (messageRes != null)
             {
@@ -341,6 +345,28 @@ public class CharacterSettingsFragment extends Fragment
             }
             defaultDisplay = voiceIdToDisplay.get(KittenVoices.NARRATOR_VOICE);
         }
+        else if (voiceMode == VoiceMode.SONIOX)
+        {
+            for (String voice : characterSettingsViewModel.getSonioxVoices())
+            {
+                String friendly = SonioxVoices.displayName(voice);
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            defaultDisplay = voiceIdToDisplay.get(SonioxVoices.NARRATOR_VOICE);
+        }
+        else if (voiceMode == VoiceMode.ELEVENLABS)
+        {
+            for (String voice : characterSettingsViewModel.getElevenLabsVoices())
+            {
+                String friendly = ElevenLabsVoices.displayName(voice);
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            defaultDisplay = voiceIdToDisplay.get(ElevenLabsVoices.NARRATOR_VOICE);
+        }
         else // ON_DEVICE
         {
             ArrayList<String> allVoices = characterSettingsViewModel.getExtendedEnglishVoices();
@@ -422,6 +448,18 @@ public class CharacterSettingsFragment extends Fragment
             {
                 String name = storyCharacters.get(i).getName();
                 friendlyCurrentVoice = voiceIdToDisplay.get(KittenVoices.defaultVoiceFor(
+                        name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
+            }
+            if (friendlyCurrentVoice == null && voiceMode == VoiceMode.SONIOX)
+            {
+                String name = storyCharacters.get(i).getName();
+                friendlyCurrentVoice = voiceIdToDisplay.get(SonioxVoices.defaultVoiceFor(
+                        name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
+            }
+            if (friendlyCurrentVoice == null && voiceMode == VoiceMode.ELEVENLABS)
+            {
+                String name = storyCharacters.get(i).getName();
+                friendlyCurrentVoice = voiceIdToDisplay.get(ElevenLabsVoices.defaultVoiceFor(
                         name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
             }
             if (friendlyCurrentVoice == null)

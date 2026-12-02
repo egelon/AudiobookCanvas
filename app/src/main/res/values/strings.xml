@@ -523,4 +523,13 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="premium_key_summary_valid">Key is valid</string>
     <string name="premium_key_summary_valid_detail">Key is valid. %1$s</string>
     <string name="premium_key_unverified_no_answer">no answer</string>
+    <!-- Why a premium scene was not baked (PremiumFailureText): "<provider>: <reason>". -->
+    <string name="premium_scene_error">%1$s: %2$s</string>
+    <string name="premium_reason_key_missing">no validated key</string>
+    <string name="premium_reason_key_rejected">key rejected</string>
+    <string name="premium_reason_no_credits">out of credits</string>
+    <string name="premium_reason_missing_permission">the key lacks a permission</string>
+    <string name="premium_reason_server">the service failed (HTTP %1$d)</string>
+    <string name="premium_reason_failed">the request failed</string>
+    <string name="premium_preview_failed">The voice sample could not be made. Check your key in Settings.</string>
 </resources>
