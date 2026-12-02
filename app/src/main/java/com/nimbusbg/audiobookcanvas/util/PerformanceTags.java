@@ -4,8 +4,10 @@ import androidx.annotation.Nullable;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -44,6 +46,39 @@ public final class PerformanceTags
     private static final Pattern CUE =
             Pattern.compile("<(" + EVENT_ALT + ")>|\\(\\(\\(|\\)\\)\\)");
     private static final Pattern WS = Pattern.compile(SP + "+");
+
+
+    /** Value in the tables below for a mood or event the engine has no tag for. */
+    private static final String NONE = "";
+
+    // Premium engines speak English tags, also inside Bulgarian text. Every MOODS / EVENTS entry
+    // has a row (NONE = dropped on purpose), so a vocabulary addition fails PremiumTagsTest.
+    static final Map<String, String> SONIOX_MOODS = table(
+            "angry", "[angry]", "contemplative", "[calm]", "excited", "[excited]",
+            "joyful", "[happy]", "mundane", NONE, "nervous", "[nervous]", "sad", "[sad]",
+            "stern", "[stern]", "surprised", "[surprised]", "tender", "[warm]");
+    static final Map<String, String> ELEVENLABS_MOODS = table(
+            "angry", "[angry]", "contemplative", "[thoughtful]", "excited", "[excited]",
+            "joyful", "[happy]", "mundane", NONE, "nervous", "[nervous]", "sad", "[sad]",
+            "stern", "[stern]", "surprised", "[surprised]", "tender", "[warmly]");
+    static final Map<String, String> SONIOX_EVENTS = table(
+            "pause", "[pause]", "sigh", "[sighs]", "gasp", "[gasps]", "laugh", "[laughs]",
+            "giggle", "[giggles]", "sob", "[sobs]", "scoff", NONE, "growl", NONE,
+            "um", NONE, "gulp", NONE);
+    static final Map<String, String> ELEVENLABS_EVENTS = table(
+            "pause", "[short pause]", "sigh", "[sighs]", "gasp", "[gasps]", "laugh", "[laughs]",
+            "giggle", "[giggles]", "sob", "[sobs]", "scoff", "[scoffs]", "growl", "[growls]",
+            "um", NONE, "gulp", "[gulps]");
+
+    private static Map<String, String> table(String... keyValues)
+    {
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2)
+        {
+            m.put(keyValues[i], keyValues[i + 1]);
+        }
+        return Collections.unmodifiableMap(m);
+    }
 
     private PerformanceTags()
     {
@@ -94,6 +129,76 @@ public final class PerformanceTags
     {
         String body = (performance != null && !translated) ? performance : spokenText;
         return mood != null ? "[" + mood + "] " + body : body;
+    }
+
+    /** The text handed to Soniox: optional mood tag + performance (events as tags) or plain text. */
+    public static String sonioxText(@Nullable String mood, @Nullable String performance,
+                                    String spokenText, boolean translated)
+    {
+        return premiumText(SONIOX_MOODS, SONIOX_EVENTS, mood, performance, spokenText, translated);
+    }
+
+    /** The text handed to ElevenLabs: optional mood tag + performance (events as tags) or plain text. */
+    public static String elevenLabsText(@Nullable String mood, @Nullable String performance,
+                                        String spokenText, boolean translated)
+    {
+        return premiumText(ELEVENLABS_MOODS, ELEVENLABS_EVENTS, mood, performance, spokenText,
+                translated);
+    }
+
+    /**
+     * Mood tag, a space, then the body. The body is the rendered performance markup, or
+     * {@code spokenText} unchanged when there is none or the line is a translation (the markup
+     * is in the source language). An unknown or null mood, or one with no tag, gives no prefix.
+     */
+    private static String premiumText(Map<String, String> moods, Map<String, String> events,
+                                      @Nullable String mood, @Nullable String performance,
+                                      String spokenText, boolean translated)
+    {
+        String body = (performance != null && !translated)
+                ? renderInline(performance, events) : spokenText;
+        String m = normalizeMood(mood);
+        String tag = m == null ? null : moods.get(m);
+        return (tag == null || tag.isEmpty()) ? body : tag + " " + body;
+    }
+
+    /**
+     * The performance markup as plain text: each {@code <event>} becomes its tag in
+     * {@code events} (removed when the tag is empty), emphasis delimiters go, whitespace is
+     * normalised. A removed event takes its leading space with it when punctuation follows.
+     */
+    private static String renderInline(String performance, Map<String, String> events)
+    {
+        String markup = removeUnknownTags(performance);
+        Matcher m = CUE.matcher(markup);
+        StringBuilder out = new StringBuilder();
+        int pos = 0;
+        while (m.find())
+        {
+            out.append(markup, pos, m.start());
+            pos = m.end();
+            if (m.group(1) == null)
+            {
+                continue; // an emphasis delimiter
+            }
+            String tag = events.get(m.group(1));
+            if (tag != null && !tag.isEmpty())
+            {
+                out.append(tag);
+            }
+            else if (pos < markup.length()
+                    && PUNCT_AT_START.matcher(markup.substring(pos, pos + 1)).find())
+            {
+                int end = out.length();
+                while (end > 0 && WS.matcher(out.substring(end - 1, end)).matches())
+                {
+                    end--;
+                }
+                out.setLength(end);
+            }
+        }
+        out.append(markup, pos, markup.length());
+        return ws(out.toString());
     }
 
     /**

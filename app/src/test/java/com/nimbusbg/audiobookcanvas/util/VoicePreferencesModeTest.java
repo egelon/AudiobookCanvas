@@ -1,6 +1,8 @@
 package com.nimbusbg.audiobookcanvas.util;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
 
@@ -40,5 +42,26 @@ public class VoicePreferencesModeTest
         assertEquals(VoiceMode.KITTEN, VoicePreferences.resolveMode("kitten", false));
         assertEquals(VoiceMode.KITTEN, VoicePreferences.resolveMode("kitten", true));
         assertEquals("kitten", VoicePreferences.engineValueFor(VoiceMode.KITTEN));
+    }
+
+    @Test
+    public void premiumEnginesResolveAndRoundTrip()
+    {
+        assertEquals(VoiceMode.SONIOX, VoicePreferences.resolveMode("soniox", false));
+        assertEquals(VoiceMode.SONIOX, VoicePreferences.resolveMode("soniox", true));
+        assertEquals(VoiceMode.ELEVENLABS, VoicePreferences.resolveMode("elevenlabs", false));
+        assertEquals("soniox", VoicePreferences.engineValueFor(VoiceMode.SONIOX));
+        assertEquals("elevenlabs", VoicePreferences.engineValueFor(VoiceMode.ELEVENLABS));
+    }
+
+    @Test
+    public void isPremium_onlyTheTwoCloudProviders()
+    {
+        assertTrue(VoicePreferences.isPremium(VoiceMode.SONIOX));
+        assertTrue(VoicePreferences.isPremium(VoiceMode.ELEVENLABS));
+        assertFalse(VoicePreferences.isPremium(VoiceMode.KITTEN));
+        assertFalse(VoicePreferences.isPremium(VoiceMode.OPENAI));
+        assertFalse(VoicePreferences.isPremium(VoiceMode.ON_DEVICE));
+        assertFalse(VoicePreferences.isPremium(VoiceMode.LOCAL_NEURAL));
     }
 }
