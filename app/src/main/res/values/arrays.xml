@@ -23,10 +23,12 @@
     <string-array name="sound_source_entries">
         <item>@string/sound_source_option_packs</item>
         <item>@string/sound_source_option_generate</item>
+        <item>@string/sound_source_option_elevenlabs</item>
     </string-array>
     <string-array name="sound_source_values">
         <item>packs</item>
         <item>generate</item>
+        <item>elevenlabs</item>
     </string-array>
 
     <string-array name="translate_language_entries">

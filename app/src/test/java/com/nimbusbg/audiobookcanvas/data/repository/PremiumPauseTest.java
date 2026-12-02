@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -25,6 +26,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.repository.ProjectAudioCleanup.PublicAudio;
+import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.util.GenerationPreferences;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
@@ -181,6 +183,62 @@ public class PremiumPauseTest
 
         assertEquals(3, elevenLabs.calls.get());
         assertNull("a baked page clears the stored error", lastError());
+    }
+
+    /**
+     * ElevenLabs sounds without a validated ElevenLabs key: the job fails before its voices (here
+     * Soniox's, with a key), stores the error, pauses ElevenLabs and bakes no page. No silent
+     * fallback to the packs.
+     */
+    @Test
+    public void elevenLabsSounds_noValidatedKey_failsBeforeVoicesAndBakesNothing()
+    {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putString(VoicePreferences.KEY_VOICE_ENGINE, VoicePreferences.ENGINE_SONIOX)
+                .putBoolean(SoundscapePreferences.KEY_SOUNDSCAPE_ENABLED, true)
+                .putString(SoundscapePreferences.KEY_SOUND_SOURCE, SoundscapePreferences.SOURCE_ELEVENLABS)
+                .commit();
+        PremiumKeys.setKey(app, PremiumKeys.Provider.SONIOX, "k");
+        PremiumKeys.markValidated(app, PremiumKeys.Provider.SONIOX, "k");
+        Map<VoiceMode, SceneAudioOrchestrator.PremiumVoiceEngine> engines = new EnumMap<>(VoiceMode.class);
+        FakeEngine soniox = new FakeEngine();
+        engines.put(VoiceMode.SONIOX, soniox);
+        FakeMusic music = new FakeMusic();
+        SceneAudioOrchestrator sonioxJobs = new SceneAudioOrchestrator(app, db, new FakeBaker(), music, music, engines);
+        List<String> errors = Collections.synchronizedList(new ArrayList<>());
+
+        sonioxJobs.enqueueScene(1, scene.getId(), true, new SceneAudioOrchestrator.SceneAudioListener()
+        {
+            @Override
+            public void onProgress(double fraction)
+            {
+            }
+
+            @Override
+            public void onEnd(File pageFile)
+            {
+                errors.add("baked " + pageFile);
+            }
+
+            @Override
+            public void onError(String message)
+            {
+                errors.add(message);
+            }
+        });
+        awaitIdle(sonioxJobs);
+
+        assertEquals(0, soniox.calls.get());
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0), errors.get(0).contains("ElevenLabs") && errors.get(0).contains("no validated key"));
+        String stored = lastError();
+        assertNotNull(stored);
+        assertTrue(stored, stored.contains("ElevenLabs"));
+        assertNotNull("ElevenLabs is paused for the automatic path", PremiumKeys.pausedReason(app, EL));
+        assertNull(PremiumKeys.pausedReason(app, PremiumKeys.Provider.SONIOX));
+        File page = new File(new File(app.getExternalFilesDir(null), FOLDER),
+                AudioFileNames.scenePageFileName(1, scene.getId(), null));
+        assertFalse(page.exists());
     }
 
     // ---- the automatic path while paused --------------------------------------------------------

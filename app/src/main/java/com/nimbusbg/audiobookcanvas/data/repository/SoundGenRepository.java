@@ -948,11 +948,7 @@ public final class SoundGenRepository
                 Log.w(TAG, "unusable output (missing, NaN/Inf or near-silent) for " + w);
                 return false;
             }
-            float[][] clip = isBed(w)
-                    ? bedLoop(w, raw)
-                    : SoundGenAudio.normalizeActiveRms(SoundGenAudio.trimTrailingSilence(raw,
-                            SoundGenAudio.SILENCE_DB, SoundGenAudio.ONESHOT_FADE_FRAMES),
-                            SoundGenAudio.ONESHOT_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS, ACTIVE_RMS_FRAME);
+            float[][] clip = postProcess(w, raw);
             if (clip[0].length == 0)
             {
                 Log.w(TAG, "nothing left after post-processing for " + w);
@@ -1034,6 +1030,21 @@ public final class SoundGenRepository
     private boolean projectDeleted(int projectId)
     {
         return projectDao.getProjectByIdSync(projectId) == null;
+    }
+
+    /**
+     * A usable raw clip ({@link #isUsable}) as the sound that is stored: a bed becomes its loop
+     * ({@link #bedLoop}), a one-shot is cut after its sound and set to the one-shots' loudness. The
+     * ElevenLabs sounds go through the same chain ({@code ElevenLabsSoundRepository}). The result can be
+     * empty; the caller checks.
+     */
+    static float[][] postProcess(Want w, float[][] raw)
+    {
+        return isBed(w)
+                ? bedLoop(w, raw)
+                : SoundGenAudio.normalizeActiveRms(SoundGenAudio.trimTrailingSilence(raw,
+                        SoundGenAudio.SILENCE_DB, SoundGenAudio.ONESHOT_FADE_FRAMES),
+                        SoundGenAudio.ONESHOT_TARGET_DBFS, SoundGenAudio.PEAK_CEILING_DBFS, ACTIVE_RMS_FRAME);
     }
 
     /**

@@ -851,9 +851,11 @@ public class SettingsFragment extends PreferenceFragmentCompat
     /**
      * Sound source list + the sound model's download/remove row and its licence row. On devices
      * that fail the CPU/RAM gate the "generate" choice is removed, the two model rows are hidden
-     * and a stored "generate" is rewritten to packs. Until this screen opens,
-     * {@code SoundscapePreferences.prefersGeneration} still returns true there, so whoever starts
-     * generation must check {@code SoundGenSupport.isDeviceSupported} itself.
+     * and a stored "generate" is rewritten to packs; the ElevenLabs choice stays (it runs on any
+     * phone). Until this screen opens, {@code SoundscapePreferences.prefersGeneration} still returns
+     * true there, so whoever starts generation must check {@code SoundGenSupport.isDeviceSupported}
+     * itself. ElevenLabs sounds are paid: like a premium voice engine, they are chosen only on a
+     * validated ElevenLabs key.
      */
     private void setUpSoundSource()
     {
@@ -864,6 +866,24 @@ public class SettingsFragment extends PreferenceFragmentCompat
         {
             return;
         }
+        sourcePreference.setOnPreferenceChangeListener((preference, newValue) -> {
+            if (SoundscapePreferences.SOURCE_ELEVENLABS.equals(newValue)
+                    && !PremiumKeys.isReady(requireContext(), PremiumKeys.Provider.ELEVENLABS))
+            {
+                Toast.makeText(requireContext(), getString(R.string.premium_needs_validated_key,
+                        PremiumKeys.displayName(requireContext(), PremiumKeys.Provider.ELEVENLABS)),
+                        Toast.LENGTH_LONG).show();
+                return false;
+            }
+            // Without the model the scene job silently uses packs: say so at pick time.
+            SoundGenModelRepository.State state = settingsViewModel.getSoundGenModelState().getValue();
+            if (SoundscapePreferences.SOURCE_GENERATE.equals(newValue)
+                    && (state == null || state.status != SoundGenModelRepository.Status.INSTALLED))
+            {
+                Toast.makeText(requireContext(), R.string.soundgen_toast_not_downloaded, Toast.LENGTH_LONG).show();
+            }
+            return true;
+        });
         if (!settingsViewModel.isSoundGenSupported())
         {
             removeEntry(sourcePreference, SoundscapePreferences.SOURCE_GENERATE);
@@ -875,17 +895,6 @@ public class SettingsFragment extends PreferenceFragmentCompat
             licencePreference.setVisible(false);
             return;
         }
-
-        // Without the model the scene job silently uses packs: say so at pick time.
-        sourcePreference.setOnPreferenceChangeListener((preference, newValue) -> {
-            SoundGenModelRepository.State state = settingsViewModel.getSoundGenModelState().getValue();
-            if (SoundscapePreferences.SOURCE_GENERATE.equals(newValue)
-                    && (state == null || state.status != SoundGenModelRepository.Status.INSTALLED))
-            {
-                Toast.makeText(requireContext(), R.string.soundgen_toast_not_downloaded, Toast.LENGTH_LONG).show();
-            }
-            return true;
-        });
 
         settingsViewModel.getSoundGenModelState().observe(this, state -> {
             switch (state.status)

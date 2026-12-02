@@ -269,6 +269,28 @@ public class SceneAudioOrchestratorModeTest
         assertFalse("model deleted", SceneAudioOrchestrator.resolveUseGeneration(true, true, true, false));
     }
 
+    /** ElevenLabs sounds are paid and reused for the whole book: they wait for the genre whenever they are on. */
+    @Test
+    public void soundsWaitForGenre_elevenLabs_waits()
+    {
+        assertTrue(SceneAudioOrchestrator.soundsWaitForGenre(true, "elevenlabs", false, false));
+        assertTrue(SceneAudioOrchestrator.soundsWaitForGenre(true, "elevenlabs", true, true));
+        assertFalse("soundscape off", SceneAudioOrchestrator.soundsWaitForGenre(false, "elevenlabs", true, true));
+    }
+
+    /** On-phone generation waits exactly when the jobs would generate; the packs never wait. */
+    @Test
+    public void soundsWaitForGenre_generateFollowsResolveUseGeneration_packsNever()
+    {
+        assertTrue(SceneAudioOrchestrator.soundsWaitForGenre(true, "generate", true, true));
+        assertFalse("unsupported device", SceneAudioOrchestrator.soundsWaitForGenre(true, "generate", false, true));
+        assertFalse("model missing", SceneAudioOrchestrator.soundsWaitForGenre(true, "generate", true, false));
+        assertFalse("soundscape off", SceneAudioOrchestrator.soundsWaitForGenre(false, "generate", true, true));
+        assertFalse(SceneAudioOrchestrator.soundsWaitForGenre(true, "packs", true, true));
+        assertFalse("unknown means packs", SceneAudioOrchestrator.soundsWaitForGenre(true, "bogus", true, true));
+        assertFalse(SceneAudioOrchestrator.soundsWaitForGenre(true, null, true, true));
+    }
+
     @Test
     public void wantsForDedupsAndTiers()
     {

@@ -1046,16 +1046,17 @@ public class ProcessTextFileViewModel extends AndroidViewModel
     }
 
     /**
-     * Whether automatic scene audio must still wait for the genre: the scene jobs' own
-     * source decision ({@link SceneAudioOrchestrator#resolveUseGeneration}) says generation,
+     * Whether automatic scene audio must still wait for the genre: the scene jobs' sounds
+     * wait for it ({@link SceneAudioOrchestrator#soundsWaitForGenre}: on-phone generation
+     * exactly when the jobs would generate, ElevenLabs sounds whenever the soundscape is on),
      * and fewer than {@link SoundGenPolicy#SETTLE_CHUNKS} chunks are processed. Reads the
      * stored chunk cursor, so it runs on the write executor (never the main thread).
      */
     private boolean soundsWaitForGenre(Application app, boolean extractionFinished)
     {
-        boolean useGeneration = SceneAudioOrchestrator.resolveUseGeneration(
+        boolean useGeneration = SceneAudioOrchestrator.soundsWaitForGenre(
                 SoundscapePreferences.isEnabled(app),
-                SoundscapePreferences.prefersGeneration(app),
+                SoundscapePreferences.getSoundSource(app),
                 SoundGenSupport.isDeviceSupported(app),
                 soundGenModelRepository.isInstalled());
         int lastProcessedChunkIndex = -1; // none

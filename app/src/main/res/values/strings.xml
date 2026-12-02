@@ -107,6 +107,7 @@
     <string name="sound_source_title">Sound source</string>
     <string name="sound_source_option_packs">Pre-made audio packs</string>
     <string name="sound_source_option_generate">On-device generation</string>
+    <string name="sound_source_option_elevenlabs">ElevenLabs (premium, your key; about 1,200 credits per background sound)</string>
     <string name="soundgen_toast_not_downloaded">Pre-made packs will be used until the sound model is downloaded</string>
     <string name="soundgen_model_title">Sound generation model</string>
     <string name="soundgen_model_summary_missing">Not downloaded (~1.2 GB)</string>

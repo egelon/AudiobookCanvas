@@ -1,6 +1,6 @@
 # Network Layer (OpenAI + ElevenLabs)
 
-All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiRepository` builds five kinds of OpenAI request — Named‑Entity‑Recognition (NER) chat completion, **scene detection**, **cast update**, language identification, and text‑to‑speech — serializes them with Gson, and dispatches them async; responses return on OkHttp's callback thread via `ApiResponseListener`, and the calling ViewModel parses the body. A separate ElevenLabs path (`AmbienceGenerationRepository`) generates ambience for BYO‑key users. This document covers the client, the request/response POJOs, and the strict JSON‑Schema mechanism that forces structured model output.
+All remote calls go out over HTTP through the shared `OkHttpSingleton`. `GptApiRepository` builds five kinds of OpenAI request — Named‑Entity‑Recognition (NER) chat completion, **scene detection**, **cast update**, language identification, and text‑to‑speech — serializes them with Gson, and dispatches them async; responses return on OkHttp's callback thread via `ApiResponseListener`, and the calling ViewModel parses the body. A separate ElevenLabs path (`ElevenLabsSoundRepository`) buys scene sounds for BYO‑key users. This document covers the client, the request/response POJOs, and the strict JSON‑Schema mechanism that forces structured model output.
 
 ## Responsibilities
 
@@ -129,9 +129,9 @@ Settings → Book analysis (`util/LlmProviderPreferences`) can replace gpt‑5.4
 - **Language detection and scene translation** keep their callers. `GptApiRepository.enqueueCompletion` sends the same prompt and schema to the cloud provider and returns a synthetic chat‑completions response. TTS stays OpenAI.
 - **Quotas** are per user account: OpenRouter's free tier allows about 50 requests a day (about 8 chunks), or 1,000 a day once $10 of credits are bought. Gemini's free daily quota counts failed requests too.
 
-### ElevenLabs ambience generation (BYO‑key)
+### ElevenLabs scene sounds (BYO‑key)
 
-`AmbienceGenerationRepository` ([Repository Layer](repository-layer.md)) uses the same `OkHttpSingleton` to call ElevenLabs for users who supply a key: `ElevenSfxRequest` → `…/v1/sound-generation` (ambience SFX, `prompt_influence` 0.3) and `ElevenMusicComposeRequest` → `…/v1/music/compose` (`model_id "music_v1"`, `force_instrumental true`). These are gated, cached as `AmbienceAsset` rows, and deduplicated per `(effect_key, intensity_level)`. Endpoints/pricing in those POJOs are a mid‑2026 snapshot and carry a "re‑verify before shipping" note.
+`ElevenLabsSoundRepository` (the `elevenlabs` sound source; map in [Audio Pipeline](audio-pipeline.md), contract in the data-layer CLAUDE.md) never touches `OkHttpSingleton`: like the premium voices it runs on `PremiumHttp`'s plain client with the user's key only in the `xi-api-key` header, synchronously on the scene-job thread (`PremiumHttp.downloadSync`). It sends `ElevenLabsSoundRequest` (`model_id` `eleven_text_to_sound_v3`, `text`, and `duration_seconds` 30.0 for a bed only; never `loop`) to `POST /v1/sound-generation?output_format=mp3_44100_128`. Failures are classified by `PremiumFailure.classify` and retried while `RETRYABLE` (3 attempts); anything else fails the scene. The older `ElevenSfxRequest` / `ElevenMusicComposeRequest` POJOs are no longer sent by anything.
 
 ## Conventions & patterns
 
@@ -159,7 +159,7 @@ Settings → Book analysis (`util/LlmProviderPreferences`) can replace gpt‑5.4
 
 ## Related docs
 
-- [Repository Layer](repository-layer.md) — `GptApiRepository`/`AmbienceGenerationRepository` among the repositories.
+- [Repository Layer](repository-layer.md) — `GptApiRepository`/`ElevenLabsSoundRepository` among the repositories.
 - [Audio Pipeline (TTS, Mixing, Storage)](audio-pipeline.md) — consumes `getSpeech` output.
 - [ViewModel Layer](viewmodel-layer.md) — parses responses, drives the calls.
 - [Concurrency & Async Model](concurrency-and-async.md)

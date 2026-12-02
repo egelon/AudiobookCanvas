@@ -7,7 +7,6 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.preference.PreferenceManager;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.R;
@@ -96,11 +95,13 @@ import okhttp3.Response;
  *
  * <p><b>Sounds (soundscape on):</b> each job settles its sound source ONCE
  * ({@link #resolveUseGeneration}): on-device generation when the user chose it, the phone
- * can run it and the model is installed, else the pre-made packs. After the page
- * short-circuit and before the clip GC it generates whatever the book does not have yet
- * (generation only; blocking) and writes the scene's layers again for that source
+ * can run it and the model is installed; ElevenLabs when the user chose it; else the pre-made
+ * packs. After the page short-circuit and before the clip GC it generates or buys whatever the
+ * book does not have yet (blocking) and writes the scene's layers again for that source
  * ({@link SceneSoundSource}) — layers are derived data, so every job re-resolves its own.
- * Generation never costs the page: nothing generated at all means packs for this scene.</p>
+ * Generation never costs the page: nothing generated at all means packs for this scene.
+ * ElevenLabs never falls back: no validated key, or a sound that could not be bought, is a
+ * premium failure of the job (no page, the error stored, an account-level one pauses ElevenLabs).</p>
  *
  * <p><b>Premium cloud voices (Soniox, ElevenLabs) never fall back.</b> Each provider has its OWN
  * budget ({@link #PREMIUM_CONCURRENCY} in flight, up to {@link #PREMIUM_MAX_ATTEMPTS} attempts per
@@ -182,11 +183,6 @@ public class SceneAudioOrchestrator
      * OpenAI's: a 429 at the cap fails the whole scene.
      */
     static final int PREMIUM_MAX_ATTEMPTS = 5;
-    /**
-     * The stored {@code sound_source} value for ElevenLabs sounds (Settings → Soundscape). Read here
-     * as the raw preference so the pause rule knows the source before that choice is offered.
-     */
-    static final String SOUND_SOURCE_ELEVENLABS = "elevenlabs";
     /** Generous wait for the per-scene translation completion (a gpt-6.2-sol reasoning call). */
     private static final long TRANSLATION_TIMEOUT_SECONDS = 240;
     /**
@@ -756,7 +752,7 @@ public class SceneAudioOrchestrator
                 }
                 for (Integer projectId : database.sceneDao().getProjectIdsWithErrors())
                 {
-                    if (projectId != null && !soundsWaitForGenre(projectId))
+                    if (projectId != null && !bookWaitsForGenre(projectId))
                     {
                         enqueueReadyScenes(projectId);
                     }
@@ -770,16 +766,39 @@ public class SceneAudioOrchestrator
     }
 
     /**
-     * Whether the book's automatic scene audio still waits for its genre to settle: the scene jobs
-     * would generate their sounds on the phone ({@link #resolveUseGeneration}) and the processing
+     * Pure: whether automatic scene audio waits for the book's genre to settle before it is queued
+     * ({@link SoundGenPolicy}): the genre flavours every sound the jobs make for the book, and each
+     * is reused for the whole book. True for on-phone generation exactly when the jobs would
+     * generate ({@link #resolveUseGeneration}), and for ElevenLabs sounds whenever the soundscape is
+     * on (a paid sound is never bought again automatically). The packs never wait.
+     *
+     * @param source the stored sound source ({@code SoundscapePreferences.getSoundSource})
+     */
+    public static boolean soundsWaitForGenre(boolean soundscapeEnabled, @Nullable String source,
+                                             boolean deviceSupported, boolean modelInstalled)
+    {
+        if (!soundscapeEnabled)
+        {
+            return false;
+        }
+        if (SoundscapePreferences.SOURCE_ELEVENLABS.equals(source))
+        {
+            return true;
+        }
+        return resolveUseGeneration(true, SoundscapePreferences.SOURCE_GENERATE.equals(source),
+                deviceSupported, modelInstalled);
+    }
+
+    /**
+     * Whether the book's automatic scene audio still waits for its genre to settle: the jobs' sounds
+     * wait for it ({@link #soundsWaitForGenre(boolean, String, boolean, boolean)}) and the processing
      * pass has not reached {@link SoundGenPolicy#SETTLE_CHUNKS} chunks nor finished. Sync DB reads.
      */
-    private boolean soundsWaitForGenre(int projectId)
+    private boolean bookWaitsForGenre(int projectId)
     {
-        boolean useGeneration = resolveUseGeneration(SoundscapePreferences.isEnabled(application),
-                SoundscapePreferences.prefersGeneration(application),
-                SoundGenSupport.isDeviceSupported(application), soundGenModelRepository.isInstalled());
-        if (!useGeneration)
+        if (!soundsWaitForGenre(SoundscapePreferences.isEnabled(application),
+                SoundscapePreferences.getSoundSource(application),
+                SoundGenSupport.isDeviceSupported(application), soundGenModelRepository.isInstalled()))
         {
             return false;
         }
@@ -811,7 +830,7 @@ public class SceneAudioOrchestrator
             needed.add(PremiumKeys.Provider.SONIOX);
         }
         if (preferred == VoiceMode.ELEVENLABS
-                || (soundscapeEnabled && SOUND_SOURCE_ELEVENLABS.equals(soundSource)))
+                || (soundscapeEnabled && SoundscapePreferences.SOURCE_ELEVENLABS.equals(soundSource)))
         {
             needed.add(PremiumKeys.Provider.ELEVENLABS);
         }
@@ -840,14 +859,7 @@ public class SceneAudioOrchestrator
     static Set<PremiumKeys.Provider> providersNeeded(Context ctx)
     {
         return providersNeeded(VoicePreferences.getVoiceMode(ctx), SoundscapePreferences.isEnabled(ctx),
-                storedSoundSource(ctx));
-    }
-
-    /** The stored {@code sound_source} value as it is ({@link #SOUND_SOURCE_ELEVENLABS} included). */
-    private static String storedSoundSource(Context ctx)
-    {
-        return PreferenceManager.getDefaultSharedPreferences(ctx).getString(
-                SoundscapePreferences.KEY_SOUND_SOURCE, SoundscapePreferences.DEFAULT_SOUND_SOURCE);
+                SoundscapePreferences.getSoundSource(ctx));
     }
 
     /**
@@ -990,7 +1002,7 @@ public class SceneAudioOrchestrator
         {
             PremiumKeys.Provider paused = autoBlockedBy(
                     providersNeeded(preferredMode, SoundscapePreferences.isEnabled(application),
-                            storedSoundSource(application)),
+                            SoundscapePreferences.getSoundSource(application)),
                     PremiumKeys.pausedProviders(application));
             if (paused != null)
             {
@@ -1043,10 +1055,30 @@ public class SceneAudioOrchestrator
             return;
         }
 
-        // Sounds: settle this job's source once, generate what the book lacks (generation
-        // only; blocking) and write the scene's layers for that source. Null = soundscape
-        // off: the page bakes without ambience and the layers are left alone.
-        final SceneSoundSource.Plan sounds = prepareSounds(projectId, scene, listener);
+        // Sounds: settle this job's source once, generate or buy what the book lacks (blocking)
+        // and write the scene's layers for that source. Null = soundscape off: the page bakes
+        // without ambience and the layers are left alone.
+        final SceneSoundSource.Plan sounds;
+        try
+        {
+            sounds = prepareSounds(projectId, scene, listener);
+        }
+        catch (PremiumFailureException e)
+        {
+            // ElevenLabs sounds could not be bought (no validated key, a rejected key, no credits,
+            // a sound that still failed after its retries): no page, and no fallback to the packs.
+            // The sounds already bought stay, so a retry pays only for what is missing.
+            onPremiumFailure(projectId, sceneId, e.failure);
+            fireError(listener, PremiumFailureText.sceneError(application, e.failure));
+            return;
+        }
+        catch (InterruptedException e)
+        {
+            // Not the provider's fault: nothing is stored or paused, and nothing is baked.
+            Thread.currentThread().interrupt();
+            fireError(listener, "Scene audio was interrupted while its sounds were bought");
+            return;
+        }
         // The share of the progress bar the sounds took (none when nothing was generated).
         final boolean generatedSounds = sounds != null && sounds.generatedSounds;
 
@@ -1254,21 +1286,33 @@ public class SceneAudioOrchestrator
     // ------------------------------------------------------------------
 
     /**
-     * The job's sound step: settles the source ({@link #resolveUseGeneration}), has
-     * {@link SceneSoundSource} generate what is missing and write the scene's layers, and
-     * shows it all as the job's SOUNDS phase. Blocks for as long as generation takes or
+     * The job's sound step: settles the source ({@link #resolveUseGeneration}, or ElevenLabs), has
+     * {@link SceneSoundSource} generate or buy what is missing and write the scene's layers, and
+     * shows it all as the job's SOUNDS phase. Blocks for as long as generation or buying takes or
      * waits, and for all that time keeps every job's synthesis-stall clock quiet
      * ({@link #soundJobs}). Null when the soundscape is off.
+     *
+     * @throws PremiumFailureException the source is ElevenLabs and its key is not validated
+     *                                  ({@code KEY_MISSING}, nothing sent), or a sound could not be
+     *                                  bought: the job bakes no page
+     * @throws InterruptedException     the job thread was interrupted while ElevenLabs sounds were bought
      */
     @Nullable
     private SceneSoundSource.Plan prepareSounds(int projectId, Scene scene,
                                                 @Nullable SceneAudioListener listener)
+            throws PremiumFailureException, InterruptedException
     {
         if (!SoundscapePreferences.isEnabled(application))
         {
             return null;
         }
-        boolean useGeneration = resolveUseGeneration(true,
+        boolean elevenLabs = SoundscapePreferences.SOURCE_ELEVENLABS.equals(
+                SoundscapePreferences.getSoundSource(application));
+        if (elevenLabs && !PremiumKeys.isReady(application, PremiumKeys.Provider.ELEVENLABS))
+        {
+            throw new PremiumFailureException(PremiumFailure.keyMissing(PremiumKeys.Provider.ELEVENLABS));
+        }
+        boolean useGeneration = !elevenLabs && resolveUseGeneration(true,
                 SoundscapePreferences.prefersGeneration(application),
                 SoundGenSupport.isDeviceSupported(application),
                 soundGenModelRepository.isInstalled());
@@ -1284,12 +1328,14 @@ public class SceneAudioOrchestrator
             {
                 Log.w(TAG, "could not seed the pre-made packs: " + e.getMessage());
             }
-            return sceneSoundSource.prepare(projectId, scene, useGeneration,
-                    (within, caption, waiting) -> {
-                        touchSynthesis();
-                        reportStatus(scene.getId(), listener, Phase.SOUNDS,
-                                jobProgress(Phase.SOUNDS, within), caption, waiting);
-                    });
+            SceneSoundSource.Progress progress = (within, caption, waiting) -> {
+                touchSynthesis();
+                reportStatus(scene.getId(), listener, Phase.SOUNDS,
+                        jobProgress(Phase.SOUNDS, within), caption, waiting);
+            };
+            return elevenLabs
+                    ? sceneSoundSource.prepareElevenLabs(projectId, scene, progress)
+                    : sceneSoundSource.prepare(projectId, scene, useGeneration, progress);
         }
         finally
         {

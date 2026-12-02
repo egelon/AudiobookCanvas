@@ -25,7 +25,7 @@ import okio.BufferedSink;
 import okio.Okio;
 
 /**
- * What the two premium repositories share: ONE plain OkHttp client with no cache, no interceptor
+ * What the premium repositories share: ONE plain OkHttp client with no cache, no interceptor
  * and no OpenAI key (never {@code OkHttpSingleton}, whose client logs bodies in debug builds and
  * whose request helpers attach the OpenAI key), and the audio-download step that never lets an
  * error body reach a clip path.
@@ -76,31 +76,56 @@ final class PremiumHttp {
 
             @Override
             public void onResponse(Call call, Response response) {
+                PremiumFailure failure;
                 try (Response r = response) {
-                    if (!r.isSuccessful()) {
-                        l.onFailed(PremiumFailure.classify(provider, r.code(), errorBody(r), r.header("Retry-After")));
-                        return;
-                    }
-                    ResponseBody body = r.body();
-                    File tmp = new File(out.getPath() + ".tmp");
-                    long written;
-                    try {
-                        written = writeBody(body, tmp);
-                        if (written <= 0) {
-                            tmp.delete();
-                            l.onFailed(PremiumFailure.oneOff(provider, r.code()));
-                            return;
-                        }
-                        Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    } catch (IOException | RuntimeException e) {
-                        tmp.delete();
-                        l.onFailed(PremiumFailure.network(provider));
-                        return;
-                    }
+                    failure = save(provider, r, out);
+                }
+                if (failure != null) {
+                    l.onFailed(failure);
+                } else {
                     l.onDone(out);
                 }
             }
         });
+    }
+
+    /**
+     * {@link #downloadClip} on the calling thread (the ElevenLabs sounds, bought one after the other
+     * on a scene-job thread): the same rules, so only a 2xx body reaches {@code out}.
+     *
+     * @return null when {@code out} holds the body; else why not (no answer is {@code RETRYABLE})
+     */
+    @Nullable
+    static PremiumFailure downloadSync(OkHttpClient http, PremiumKeys.Provider provider, Request request, File out) {
+        try (Response r = http.newCall(request).execute()) {
+            return save(provider, r, out);
+        } catch (IOException | RuntimeException e) {
+            return PremiumFailure.network(provider);
+        }
+    }
+
+    /**
+     * A non-2xx answer is classified and nothing is written; a 2xx body goes to {@code out + ".tmp"}
+     * and is renamed over {@code out}. An empty body is a failure; a failed write deletes the
+     * partial file. Null when {@code out} holds the body.
+     */
+    @Nullable
+    private static PremiumFailure save(PremiumKeys.Provider provider, Response r, File out) {
+        if (!r.isSuccessful()) {
+            return PremiumFailure.classify(provider, r.code(), errorBody(r), r.header("Retry-After"));
+        }
+        File tmp = new File(out.getPath() + ".tmp");
+        try {
+            if (writeBody(r.body(), tmp) <= 0) {
+                tmp.delete();
+                return PremiumFailure.oneOff(provider, r.code());
+            }
+            Files.move(tmp.toPath(), out.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            return null;
+        } catch (IOException | RuntimeException e) {
+            tmp.delete();
+            return PremiumFailure.network(provider);
+        }
     }
 
     /**
