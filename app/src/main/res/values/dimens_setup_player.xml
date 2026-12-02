@@ -2,6 +2,8 @@
 <resources>
     <dimen name="setup_monogram_size">44sp</dimen>
     <dimen name="player_cover_height">300dp</dimen>
+    <!-- The smallest the cover shrinks to on a short screen (below it the player scrolls). -->
+    <dimen name="player_cover_min_height">180dp</dimen>
     <dimen name="player_cover_monogram">96sp</dimen>
     <dimen name="player_play_size">96dp</dimen>
     <dimen name="player_play_icon">44dp</dimen>

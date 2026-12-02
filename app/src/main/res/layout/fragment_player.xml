@@ -13,7 +13,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
 
+        <!-- The cover's height is set in PlayerFragment (util/PlayerCoverFit): whatever the
+             controls leave of the screen, so the player never scrolls on a phone. -->
         <LinearLayout
+            android:id="@+id/playerColumn"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:gravity="center_horizontal"
@@ -42,14 +45,21 @@
                     android:orientation="vertical"
                     android:padding="@dimen/space_lg">
 
+                    <!-- Takes the height the title and author leave, its letter sized to fit. -->
                     <TextView
                         android:id="@+id/playerMonogram"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:autoSizeMaxTextSize="@dimen/player_cover_monogram"
+                        android:autoSizeMinTextSize="16sp"
+                        android:autoSizeStepGranularity="2sp"
+                        android:autoSizeTextType="uniform"
+                        android:gravity="center"
                         android:importantForAccessibility="no"
                         android:includeFontPadding="false"
+                        android:maxLines="1"
                         android:textAppearance="@style/TextAppearance.Audiobook.Gilt"
-                        android:textSize="@dimen/player_cover_monogram"
                         tools:text="P" />
 
                     <View

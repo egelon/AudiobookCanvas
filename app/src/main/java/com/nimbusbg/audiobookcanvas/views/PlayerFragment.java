@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.SeekBar;
 
 import androidx.annotation.NonNull;
@@ -35,6 +36,7 @@ import com.nimbusbg.audiobookcanvas.services.PlaybackService;
 import com.nimbusbg.audiobookcanvas.util.BookCloth;
 import com.nimbusbg.audiobookcanvas.util.PlaybackPositionStore;
 import com.nimbusbg.audiobookcanvas.util.PlaybackQueue;
+import com.nimbusbg.audiobookcanvas.util.PlayerCoverFit;
 import com.nimbusbg.audiobookcanvas.viewmodelfactories.PlayerViewModelFactory;
 import com.nimbusbg.audiobookcanvas.viewmodels.PlayerViewModel;
 
@@ -89,6 +91,39 @@ public class PlayerFragment extends Fragment
     private boolean pendingResumePlay;
 
     private final Handler progressHandler = new Handler(Looper.getMainLooper());
+
+    /**
+     * Sizes the cover to the height the controls leave, so the whole player fits the screen
+     * (any screen, folded or not) without scrolling. Runs after every layout; it only changes
+     * the cover when the fit changed, so it settles after one extra pass.
+     */
+    private final ViewTreeObserver.OnGlobalLayoutListener fitCover = new ViewTreeObserver.OnGlobalLayoutListener()
+    {
+        @Override
+        public void onGlobalLayout()
+        {
+            if (binding == null)
+            {
+                return;
+            }
+            View cover = binding.playerCover;
+            int viewport = binding.getRoot().getHeight();
+            int restOfColumn = binding.playerColumn.getHeight() - cover.getHeight();
+            if (viewport <= 0 || restOfColumn <= 0)
+            {
+                return;
+            }
+            int height = PlayerCoverFit.coverHeight(viewport, restOfColumn,
+                    getResources().getDimensionPixelSize(R.dimen.player_cover_min_height),
+                    getResources().getDimensionPixelSize(R.dimen.player_cover_height));
+            ViewGroup.LayoutParams lp = cover.getLayoutParams();
+            if (lp.height != height)
+            {
+                lp.height = height;
+                cover.setLayoutParams(lp);
+            }
+        }
+    };
     private final Runnable progressTick = new Runnable()
     {
         @Override
@@ -132,6 +167,7 @@ public class PlayerFragment extends Fragment
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState)
     {
         binding = FragmentPlayerBinding.inflate(inflater, container, false);
+        binding.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(fitCover);
         return binding.getRoot();
     }
 
@@ -371,6 +407,7 @@ public class PlayerFragment extends Fragment
     @Override
     public void onDestroyView()
     {
+        binding.getRoot().getViewTreeObserver().removeOnGlobalLayoutListener(fitCover);
         super.onDestroyView();
         binding = null;
     }
