@@ -82,6 +82,7 @@ public class PremiumDispatchTest
     private Application app;
     private AudiobookProjectDatabase db;
     private FakeBaker baker;
+    private FakeMusic music;
     private FakeEngine elevenLabs;
     private FakeEngine soniox;
     private SceneAudioOrchestrator orchestrator;
@@ -110,7 +111,7 @@ public class PremiumDispatchTest
         Map<VoiceMode, SceneAudioOrchestrator.PremiumVoiceEngine> engines = new EnumMap<>(VoiceMode.class);
         engines.put(VoiceMode.ELEVENLABS, elevenLabs);
         engines.put(VoiceMode.SONIOX, soniox);
-        FakeMusic music = new FakeMusic();
+        music = new FakeMusic();
         orchestrator = new SceneAudioOrchestrator(app, db, baker, music, music, engines);
         folder = new File(app.getExternalFilesDir(null), FOLDER);
         assertTrue(folder.mkdirs() || folder.isDirectory());
@@ -193,6 +194,37 @@ public class PremiumDispatchTest
         assertTrue(result.error, result.error.contains("key rejected"));
         assertNull(result.page);
         assertEquals("lines 2 and 3 are never sent", 1, elevenLabs.calls.get());
+        assertFalse(page.exists());
+        assertEquals(0, baker.bakes.get());
+    }
+
+    /**
+     * The engine answers from its own thread, as OkHttp does: lines 1 and 2 are in flight (both
+     * permits taken) and the job thread waits for a permit for line 3. Line 1's account-level
+     * failure is recorded before its permit goes back, so the job thread that takes that permit
+     * never sends line 3.
+     */
+    @Test
+    public void accountFailureFromTheNetworkThread_theLineWaitingForAPermitIsNeverSent() throws Exception
+    {
+        validatedKey(EL);
+        HeldEngine held = new HeldEngine();
+        Map<VoiceMode, SceneAudioOrchestrator.PremiumVoiceEngine> engines = new EnumMap<>(VoiceMode.class);
+        engines.put(VoiceMode.ELEVENLABS, held);
+        orchestrator = new SceneAudioOrchestrator(app, db, baker, music, music, engines);
+        Result result = new Result();
+
+        orchestrator.enqueueScene(1, scene.getId(), true, result);
+        assertTrue("lines 1 and 2 are in flight",
+                held.arrived.tryAcquire(SceneAudioOrchestrator.PREMIUM_CONCURRENCY, 30, TimeUnit.SECONDS));
+        held.answerOnAnotherThread(0, null, new PremiumFailure(EL, PremiumFailure.Kind.KEY_REJECTED, 401, 0));
+        held.answerOnAnotherThread(1, "ID3abc", null);
+        awaitIdle();
+
+        assertEquals("line 3 is never sent", 2, held.requests.size());
+        assertNotNull(result.error);
+        assertTrue(result.error, result.error.contains("key rejected"));
+        assertNull(result.page);
         assertFalse(page.exists());
         assertEquals(0, baker.bakes.get());
     }
@@ -348,6 +380,13 @@ public class PremiumDispatchTest
     {
         Result result = new Result();
         orchestrator.enqueueScene(1, scene.getId(), true, result);
+        awaitIdle();
+        return result;
+    }
+
+    /** Idle is reported after the job's last step. */
+    private void awaitIdle()
+    {
         CountDownLatch idle = new CountDownLatch(1);
         orchestrator.runWhenIdle(idle::countDown);
         try
@@ -358,7 +397,6 @@ public class PremiumDispatchTest
         {
             throw new AssertionError(e);
         }
-        return result;
     }
 
     // ---- fixtures ------------------------------------------------------------------------------
@@ -436,6 +474,47 @@ public class PremiumDispatchTest
                 }
             }
             l.onDone(out);
+        }
+    }
+
+    /** A premium engine that holds every request until the test answers it, from a thread of its own. */
+    private static final class HeldEngine implements SceneAudioOrchestrator.PremiumVoiceEngine
+    {
+        /** Each request's clip path and listener, in the order they were sent. */
+        final List<Object[]> requests = Collections.synchronizedList(new ArrayList<>());
+        final java.util.concurrent.Semaphore arrived = new java.util.concurrent.Semaphore(0);
+
+        @Override
+        public void synthesize(String text, String voiceId, String lang, File out, CloudTtsListener l)
+        {
+            requests.add(new Object[]{out, l});
+            arrived.release();
+        }
+
+        /** Answers request {@code index} on a new thread and waits for that answer to be handled. */
+        void answerOnAnotherThread(int index, @Nullable String bytes, @Nullable PremiumFailure failure)
+                throws InterruptedException
+        {
+            File out = (File) requests.get(index)[0];
+            CloudTtsListener l = (CloudTtsListener) requests.get(index)[1];
+            Thread network = new Thread(() -> {
+                if (failure != null)
+                {
+                    l.onFailed(failure);
+                    return;
+                }
+                try
+                {
+                    Files.write(out.toPath(), bytes.getBytes(StandardCharsets.UTF_8));
+                }
+                catch (IOException e)
+                {
+                    throw new AssertionError(e);
+                }
+                l.onDone(out);
+            });
+            network.start();
+            network.join(30_000);
         }
     }
 

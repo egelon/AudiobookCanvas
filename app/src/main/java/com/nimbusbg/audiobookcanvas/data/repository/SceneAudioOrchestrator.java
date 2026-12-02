@@ -1761,9 +1761,17 @@ public class SceneAudioOrchestrator
                     {
                         return;
                     }
+                    boolean retry = failure.kind == PremiumFailure.Kind.RETRYABLE
+                            && attempt < PREMIUM_MAX_ATTEMPTS && !jobFailure.hasAccountLevel();
+                    if (!retry)
+                    {
+                        // Recorded BEFORE the permit goes back: a job thread waiting for this
+                        // permit must see an account-level failure the moment it gets it, or it
+                        // sends its line to a rejected or empty account.
+                        jobFailure.record(failure);
+                    }
                     permits.release();
-                    if (failure.kind == PremiumFailure.Kind.RETRYABLE
-                            && attempt < PREMIUM_MAX_ATTEMPTS && !jobFailure.hasAccountLevel())
+                    if (retry)
                     {
                         long delay = premiumRetryDelaySeconds(failure, attempt);
                         Log.w(TAG, mode + " HTTP " + failure.httpCode + " for " + clipName
@@ -1777,7 +1785,6 @@ public class SceneAudioOrchestrator
                     }
                     Log.e(TAG, mode + " failed for " + clipName + ": " + failure.kind
                             + " (HTTP " + failure.httpCode + ", attempt " + attempt + ")");
-                    jobFailure.record(failure);
                     advance.run();
                 }
             });
@@ -1788,8 +1795,8 @@ public class SceneAudioOrchestrator
             Log.e(TAG, mode + " dispatch failed for " + clipName + ": " + e.getClass().getSimpleName());
             if (settled.compareAndSet(false, true))
             {
-                permits.release();
                 jobFailure.record(PremiumFailure.oneOff(provider, 0));
+                permits.release();
                 advance.run();
             }
         }
