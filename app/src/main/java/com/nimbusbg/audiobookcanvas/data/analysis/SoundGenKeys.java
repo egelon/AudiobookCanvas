@@ -28,13 +28,15 @@ public final class SoundGenKeys {
      * the post-processing chain changes. {@link #isCurrent} then marks every earlier sound stale, so
      * it is regenerated.
      *
-     * <p>{@code p3}: a bed (65.38 s) loops its steady part ({@link SoundGenAudio#steadyRegion}) only
+     * <p>{@code p4}: phrases name no voice for a sound that is not one ("roaring", "howling",
+     * "wailing", "mournful" are gone) and the forge bed is its fire, not the smithy. {@code p3}: a
+     * bed (65.38 s) loops its steady part ({@link SoundGenAudio#steadyRegion}) only
      * when that is 20 s or longer, and its whole clip otherwise; no bed is refused or generated again
      * for lack of one. {@code p2} looped any steady part of 12 s or more, generated a bed with less a
      * second time with the next seed and then dropped it, which cost books their beds and left 13 s
      * cuts repeating. {@code p1} looped the whole 38.6 s clip.</p>
      */
-    public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p3";
+    public static final String GENERATOR_ID = "sa3-sm-sfx-w8a8@30cb264/steps8/p4";
 
     /** The cue roles as used in keys and prompts: the cue's {@code role}, lower-cased. */
     public static final String ROLE_BED = "bed";
