@@ -55,7 +55,9 @@ import java.util.function.Supplier;
  *
  * <p><b>ElevenLabs sounds never fall back (owner decision).</b> {@link #prepareElevenLabs} buys what
  * the book lacks through {@link ElevenLabsSoundRepository} and throws when that fails: the job then
- * bakes no page. Its plan is a generation plan, so the layers and the render are the same.</p>
+ * bakes no page. Its plan is a generation plan, so the layers and the render are the same, except
+ * that both of its layer writes are checked ({@link #writeElevenLabsLayers}): a sound forgotten
+ * ("Regenerate ElevenLabs sounds") since it was handed out fails the job too.</p>
  *
  * <p>Synchronous, for a scene-job thread: never the main thread, and never Kitten's engine thread or
  * the cloud thread (see {@link SoundGenRepository#ensureGeneratedSync}).</p>
@@ -219,8 +221,9 @@ final class SceneSoundSource
      *
      * @return a generation plan ({@code useGeneration} true), so the layers and the render are the
      *         generated sounds' own
-     * @throws PremiumFailureException a sound could not be bought or stored: the job bakes no page.
-     *                                  The scene's layers are left as they were
+     * @throws PremiumFailureException a sound could not be bought or stored, or was forgotten before
+     *                                  the layer write ({@code ONE_OFF}): the job bakes no page. The
+     *                                  scene's layers are left as they were
      * @throws InterruptedException     the job thread was interrupted while it waited or bought
      */
     Plan prepareElevenLabs(int projectId, Scene scene, Progress progress)
