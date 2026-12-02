@@ -16,6 +16,10 @@ import java.util.regex.Pattern;
  * inside a {@code <…>} event tag or a {@code (((…)))} emphasis span. A leading
  * {@code [mood] } (one of {@link PerformanceTags#MOODS}) is removed first and re-prefixed to every piece, so each piece keeps the
  * line's emotion.</p>
+ *
+ * <p>{@link SonioxTtsRepository#pieces} uses it too (Soniox cuts a request's audio at 2 minutes):
+ * Soniox's mood tags are not all Kitten's mood words, so it takes its own tag off first and puts it
+ * back on each piece itself. Soniox's {@code [event]} tags hold no space, so no cut lands in one.</p>
  */
 final class KittenTextChunker
 {

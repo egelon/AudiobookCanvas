@@ -1,6 +1,7 @@
 package com.nimbusbg.audiobookcanvas.util;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -67,6 +68,29 @@ public class PremiumTagsTest
         assertEquals("[thoughtful] x", PerformanceTags.elevenLabsText("contemplative", null, "x", false));
         assertEquals("[warm] x", PerformanceTags.sonioxText("tender", null, "x", false));
         assertEquals("[happy] x", PerformanceTags.elevenLabsText("joyful", null, "x", false));
+    }
+
+    @Test
+    public void leadingSonioxMoodTag_isTheMoodTagSonioxTextPutsInFront()
+    {
+        for (String mood : PerformanceTags.MOODS)
+        {
+            String tag = PerformanceTags.SONIOX_MOODS.get(mood);
+            String text = PerformanceTags.sonioxText(mood, "Hi <sigh> there.", "Hi there.", false);
+            assertEquals("mood " + mood, tag.isEmpty() ? null : tag,
+                    PerformanceTags.leadingSonioxMoodTag(text));
+        }
+    }
+
+    @Test
+    public void leadingSonioxMoodTag_neverAnEventTag_norOneInsideTheText()
+    {
+        assertNull(PerformanceTags.leadingSonioxMoodTag("[sighs] Hi."));
+        assertNull(PerformanceTags.leadingSonioxMoodTag("[pause] Hi."));
+        assertNull(PerformanceTags.leadingSonioxMoodTag("Hi [calm] there."));
+        assertNull(PerformanceTags.leadingSonioxMoodTag("[calm]"));
+        assertNull(PerformanceTags.leadingSonioxMoodTag("Hi."));
+        assertNull(PerformanceTags.leadingSonioxMoodTag(""));
     }
 
     @Test

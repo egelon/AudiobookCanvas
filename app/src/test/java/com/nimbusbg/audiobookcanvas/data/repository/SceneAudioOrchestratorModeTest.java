@@ -150,7 +150,7 @@ public class SceneAudioOrchestratorModeTest
     @Test
     public void clipModeKey_premium()
     {
-        assertEquals("SONIOX/tts-rt-v2", SceneAudioOrchestrator.clipModeKey(VoiceMode.SONIOX));
+        assertEquals("SONIOX/tts-rt-v2/pcm24k/split900/g120", SceneAudioOrchestrator.clipModeKey(VoiceMode.SONIOX));
         assertEquals("ELEVENLABS/eleven_v4", SceneAudioOrchestrator.clipModeKey(VoiceMode.ELEVENLABS));
     }
 

@@ -22,6 +22,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 import okio.BufferedSink;
+import okio.BufferedSource;
 import okio.Okio;
 
 /**
@@ -104,6 +105,70 @@ final class PremiumHttp {
                 }
             }
         });
+    }
+
+    /** What {@link #fetchBody} hands back: exactly one of the two calls, once. */
+    interface BodyListener {
+        /** The whole 2xx body: not empty, at most the cap. */
+        void onBody(byte[] body);
+
+        void onFailed(PremiumFailure failure);
+    }
+
+    /**
+     * {@link #downloadClip} into memory instead of a file (Soniox's raw PCM pieces, joined by the
+     * caller): a non-2xx answer is classified; after a 2xx, an empty body, a stream cut mid-body
+     * and a body longer than {@code maxBytes} are {@code ONE_OFF} (paid for, never retried);
+     * no answer is {@code RETRYABLE}. At most {@code maxBytes + 1} bytes are ever buffered.
+     * Exactly one listener call, on the OkHttp dispatcher.
+     */
+    static void fetchBody(OkHttpClient http, PremiumKeys.Provider provider, Request request, long maxBytes,
+                          BodyListener l) {
+        http.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                l.onFailed(PremiumFailure.network(provider));
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) {
+                byte[] body = null;
+                PremiumFailure failure;
+                try (Response r = response) {
+                    if (!r.isSuccessful()) {
+                        failure = PremiumFailure.classify(provider, r.code(), errorBody(r), r.header("Retry-After"));
+                    } else {
+                        failure = PremiumFailure.oneOff(provider, r.code());
+                        try {
+                            body = readBounded(r.body(), maxBytes);
+                            if (body != null && body.length > 0) {
+                                failure = null;
+                            }
+                        } catch (IOException | RuntimeException e) {
+                            body = null;
+                        }
+                    }
+                }
+                if (failure != null) {
+                    l.onFailed(failure);
+                } else {
+                    l.onBody(body);
+                }
+            }
+        });
+    }
+
+    /** The whole body, or null when there is none or it is longer than {@code maxBytes}. */
+    @Nullable
+    private static byte[] readBounded(@Nullable ResponseBody body, long maxBytes) throws IOException {
+        if (body == null) {
+            return null;
+        }
+        BufferedSource source = body.source();
+        if (source.request(maxBytes + 1)) {
+            return null;
+        }
+        return source.readByteArray();
     }
 
     /**

@@ -138,6 +138,29 @@ public final class PerformanceTags
         return premiumText(SONIOX_MOODS, SONIOX_EVENTS, mood, performance, spokenText, translated);
     }
 
+    /**
+     * The Soniox mood tag {@link #sonioxText} put in front of {@code text} ({@code "[calm]"}),
+     * when the text starts with one followed by a space; else null. Only {@link #SONIOX_MOODS}
+     * tags count: a leading event tag ({@code [sighs]}) is not a mood. Used to give every piece
+     * of a split line its mood.
+     */
+    @Nullable
+    public static String leadingSonioxMoodTag(@Nullable String text)
+    {
+        if (text == null)
+        {
+            return null;
+        }
+        for (String tag : SONIOX_MOODS.values())
+        {
+            if (!tag.isEmpty() && text.startsWith(tag + " "))
+            {
+                return tag;
+            }
+        }
+        return null;
+    }
+
     /** The text handed to ElevenLabs: optional mood tag + performance (events as tags) or plain text. */
     public static String elevenLabsText(@Nullable String mood, @Nullable String performance,
                                         String spokenText, boolean translated)
