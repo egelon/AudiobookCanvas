@@ -7,12 +7,16 @@
         <item>@string/voice_engine_option_local_neural</item>
         <item>@string/voice_engine_option_kitten</item>
         <item>@string/voice_engine_option_openai</item>
+        <item>@string/voice_engine_option_soniox</item>
+        <item>@string/voice_engine_option_elevenlabs</item>
     </string-array>
     <string-array name="voice_engine_values">
         <item>system</item>
         <item>local_neural</item>
         <item>kitten</item>
         <item>openai</item>
+        <item>soniox</item>
+        <item>elevenlabs</item>
     </string-array>
 
     <!-- Values must match SoundscapePreferences.SOURCE_* -->

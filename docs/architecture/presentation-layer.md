@@ -26,7 +26,7 @@ The UI is a **single Activity** (`MainActivity`) hosting a stack of Fragments dr
 | `SoundBundlesFragment` | Sound‑pack store (catalog, buy, restore) | `views/SoundBundlesFragment.java` |
 | `PlayerFragment` | Audiobook player UI over the background `PlaybackService` session | `views/PlayerFragment.java` |
 | `ConfirmationDialogFragment` | Reusable yes/no dialog (Fragment Result API); its message is a string resource or a text made at run time, both kept in its arguments | `views/ConfirmationDialogFragment.java` |
-| `SettingsFragment` | Preferences (API key, voice, chunking, soundscape) | `views/SettingsFragment.java` |
+| `SettingsFragment` | Preferences (API keys, voice, premium providers, chunking, soundscape) | `views/SettingsFragment.java` |
 | `AboutFragment` | Static about screen | `views/AboutFragment.java` |
 | `ProjectAdapter` / `SceneAdapter` / `CharactersAdapter` / `SoundBundlesAdapter` | RecyclerView adapters | `views/*.java` |
 

@@ -31,6 +31,7 @@ import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyDataStore;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
@@ -61,9 +62,21 @@ public class SettingsFragment extends PreferenceFragmentCompat
         //this sets the values of the Shared Preferences object
         setPreferencesFromResource(R.xml.root_preferences, rootKey);
 
-        settingsViewModel = new ViewModelProvider(this).get(SettingsViewModel.class);
+        // An explicit factory over THIS activity's application: the default AndroidViewModelFactory keeps the
+        // first application it saw in a static, which is wrong whenever a test process builds a second one.
+        settingsViewModel = new ViewModelProvider(this, new ViewModelProvider.Factory()
+        {
+            @NonNull
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T extends androidx.lifecycle.ViewModel> T create(@NonNull Class<T> modelClass)
+            {
+                return (T) new SettingsViewModel(requireActivity().getApplication());
+            }
+        }).get(SettingsViewModel.class);
         bindKeyFieldsToVault();
         setUpAnalysis();
+        setUpPremiumKeys();
         setUpVoiceEngine();
         setUpSoundSource();
 
@@ -143,6 +156,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
         super.onResume();
         // Back from the browser (OpenRouter sign-in, AI Studio) or after a key change elsewhere.
         settingsViewModel.refreshCloudKeyState();
+        for (PremiumKeys.Provider p : PremiumKeys.Provider.values()) { settingsViewModel.refreshPremiumKeyState(p); }
     }
 
     /**
@@ -473,7 +487,8 @@ public class SettingsFragment extends PreferenceFragmentCompat
     {
         SecureKeyStore vault = SecureKeyStore.get(requireContext());
         for (String name : new String[]{ApiKeyPreferences.KEY_OPENAI_API_KEY, LlmProviderPreferences.KEY_OPENROUTER_KEY,
-                LlmProviderPreferences.KEY_GEMINI_KEY})
+                LlmProviderPreferences.KEY_GEMINI_KEY, PremiumKeys.keyName(PremiumKeys.Provider.SONIOX),
+                PremiumKeys.keyName(PremiumKeys.Provider.ELEVENLABS)})
         {
             EditTextPreference field = findPreference(name);
             if (field != null)
@@ -503,6 +518,70 @@ public class SettingsFragment extends PreferenceFragmentCompat
     }
 
     /**
+     * The Soniox and ElevenLabs rows: the key field (its value lives in the vault, see
+     * {@link #bindKeyFieldsToVault}) and a validate row each. An edit ends the old key's validation and
+     * pause at once ({@code onPremiumKeyEdited}), so the engine list refuses the provider until the new
+     * key is validated.
+     */
+    private void setUpPremiumKeys()
+    {
+        for (PremiumKeys.Provider p : PremiumKeys.Provider.values())
+        {
+            EditTextPreference field = findPreference(PremiumKeys.keyName(p));
+            Preference validate = findPreference(p == PremiumKeys.Provider.SONIOX
+                    ? "validate_soniox_key" : "validate_elevenlabs_key");
+            if (field == null || validate == null)
+            {
+                continue;
+            }
+            validate.setTitle(getString(R.string.premium_validate_title, PremiumKeys.displayName(requireContext(), p)));
+            field.setOnPreferenceChangeListener((preference, newValue) ->
+            {
+                settingsViewModel.onPremiumKeyEdited(p, (String) newValue);
+                return true;
+            });
+            validate.setOnPreferenceClickListener(preference ->
+            {
+                settingsViewModel.validatePremiumKey(p);
+                return true;
+            });
+            settingsViewModel.getPremiumKeyState(p).observe(this, state ->
+            {
+                switch (state.status)
+                {
+                    case MISSING:
+                        validate.setEnabled(false);
+                        validate.setSummary(R.string.validate_cloud_key_summary_missing);
+                        break;
+                    case CHECKING:
+                        validate.setEnabled(false);
+                        validate.setSummary(R.string.validate_cloud_key_summary_checking);
+                        break;
+                    case VALID:
+                        validate.setEnabled(true);
+                        validate.setSummary(state.detail != null
+                                ? getString(R.string.premium_key_summary_valid_detail, state.detail)
+                                : getString(R.string.premium_key_summary_valid));
+                        break;
+                    case INVALID:
+                        validate.setEnabled(true);
+                        validate.setSummary(R.string.validate_cloud_key_summary_invalid);
+                        break;
+                    case UNVERIFIED:
+                        validate.setEnabled(true);
+                        validate.setSummary(getString(R.string.validate_cloud_key_summary_unverified,
+                                state.detail != null ? state.detail : getString(R.string.premium_key_unverified_no_answer)));
+                        break;
+                    default:
+                        validate.setEnabled(true);
+                        validate.setSummary(R.string.validate_cloud_key_summary_unvalidated);
+                        break;
+                }
+            });
+        }
+    }
+
+    /**
      * Voice engine list + the on-device model's download/remove entry. An unset engine is
      * written once from the legacy HQ switch so the list shows the mode actually in use.
      */
@@ -521,6 +600,19 @@ public class SettingsFragment extends PreferenceFragmentCompat
         }
         // Without the model the orchestrator silently uses Android voices — say so at pick time.
         enginePreference.setOnPreferenceChangeListener((preference, newValue) -> {
+            // A premium engine is paid and sends the book's lines off the phone: only on a validated key.
+            PremiumKeys.Provider premium = VoicePreferences.ENGINE_SONIOX.equals(newValue) ? PremiumKeys.Provider.SONIOX
+                    : VoicePreferences.ENGINE_ELEVENLABS.equals(newValue) ? PremiumKeys.Provider.ELEVENLABS : null;
+            if (premium != null)
+            {
+                if (!PremiumKeys.isReady(requireContext(), premium))
+                {
+                    Toast.makeText(requireContext(), getString(R.string.premium_needs_validated_key,
+                            PremiumKeys.displayName(requireContext(), premium)), Toast.LENGTH_LONG).show();
+                    return false;
+                }
+                Toast.makeText(requireContext(), R.string.premium_engine_switch_note, Toast.LENGTH_LONG).show();
+            }
             if (VoicePreferences.ENGINE_LOCAL_NEURAL.equals(newValue))
             {
                 SupertonicModelRepository.State state = settingsViewModel.getSupertonicModelState().getValue();

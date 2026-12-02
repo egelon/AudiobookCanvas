@@ -70,7 +70,7 @@ public class SettingsFragmentSoundSourceTest
         assertFalse(licence.isVisible());
     }
 
-    /** The voice-engine list drops its Kitten choice through the same helper. */
+    /** The voice-engine list drops its Kitten choice through the same helper; the premium engines stay. */
     @Test
     public void unsupportedPhone_voiceEngineListLosesOnlyKitten()
     {
@@ -78,7 +78,8 @@ public class SettingsFragmentSoundSourceTest
 
         ListPreference engine = fragment.findPreference(VoicePreferences.KEY_VOICE_ENGINE);
         assertNotNull(engine);
-        assertEquals(Arrays.asList("system", "local_neural", "openai"), Arrays.asList(engine.getEntryValues()));
-        assertEquals(3, engine.getEntries().length);
+        assertEquals(Arrays.asList("system", "local_neural", "openai", "soniox", "elevenlabs"),
+                Arrays.asList(engine.getEntryValues()));
+        assertEquals(5, engine.getEntries().length);
     }
 }

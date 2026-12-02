@@ -511,4 +511,16 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="premium_provider_elevenlabs">ElevenLabs</string>
     <string name="premium_key_credits_left">%1$,d credits left</string>
     <string name="premium_key_no_account_read">Key accepted; it can\'t read your account, so credits aren\'t shown</string>
+    <string name="premium_category_title">Premium voices and sounds (your own key)</string>
+    <string name="soniox_key_title">Soniox API key</string>
+    <string name="elevenlabs_key_title">ElevenLabs API key</string>
+    <string name="premium_key_summary">Paste your own key. It is kept encrypted on this phone</string>
+    <string name="voice_engine_option_soniox">Soniox (premium, your key)</string>
+    <string name="voice_engine_option_elevenlabs">ElevenLabs (premium, your key)</string>
+    <string name="premium_needs_validated_key">Validate your %1$s key first</string>
+    <string name="premium_engine_switch_note">Switching voice engine later voices the book again (paid).</string>
+    <string name="premium_validate_title">Validate %1$s key</string>
+    <string name="premium_key_summary_valid">Key is valid</string>
+    <string name="premium_key_summary_valid_detail">Key is valid. %1$s</string>
+    <string name="premium_key_unverified_no_answer">no answer</string>
 </resources>

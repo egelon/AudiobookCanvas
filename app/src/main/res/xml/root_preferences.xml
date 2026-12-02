@@ -163,6 +163,37 @@
 
     </PreferenceCategory>
 
+    <!-- Premium providers on the user's own keys (util/PremiumKeys). The key fields reach the vault through
+         SecureKeyDataStore (SettingsFragment.setUpPremiumKeys). -->
+    <PreferenceCategory
+        android:key="premium_category"
+        app:title="@string/premium_category_title">
+
+        <EditTextPreference
+            android:key="soniox_API_key"
+            android:selectAllOnFocus="true"
+            android:singleLine="true"
+            android:title="@string/soniox_key_title"
+            app:summary="@string/premium_key_summary" />
+        <Preference
+            android:key="validate_soniox_key"
+            android:persistent="false"
+            android:title="@string/validate_cloud_key_title"
+            app:summary="@string/validate_cloud_key_summary_unvalidated" />
+        <EditTextPreference
+            android:key="elevenlabs_API_key"
+            android:selectAllOnFocus="true"
+            android:singleLine="true"
+            android:title="@string/elevenlabs_key_title"
+            app:summary="@string/premium_key_summary" />
+        <Preference
+            android:key="validate_elevenlabs_key"
+            android:persistent="false"
+            android:title="@string/validate_cloud_key_title"
+            app:summary="@string/validate_cloud_key_summary_unvalidated" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="@string/translation_header">
 
         <SwitchPreferenceCompat

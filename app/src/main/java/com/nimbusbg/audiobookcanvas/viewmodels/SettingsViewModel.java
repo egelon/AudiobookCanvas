@@ -14,9 +14,12 @@ import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.OpenRouterConnect;
+import com.nimbusbg.audiobookcanvas.data.repository.SonioxTtsRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.ElevenLabsTtsRepository;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.Provider;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 
 import java.io.IOException;
@@ -310,5 +313,118 @@ public class SettingsViewModel extends AndroidViewModel
         }
         return new KeyState(LlmProviderPreferences.isKeyValidated(getApplication(), p, key)
                 ? KeyStatus.VALID : KeyStatus.UNVALIDATED, null);
+    }
+
+    // ---------------------------------------------------------------- premium voice / sound keys
+
+    private final java.util.Map<PremiumKeys.Provider, MutableLiveData<KeyState>> premiumKeyState =
+            new java.util.EnumMap<>(PremiumKeys.Provider.class);
+
+    /** Status of a premium provider's key (Soniox / ElevenLabs); same states as the OpenAI key. */
+    public LiveData<KeyState> getPremiumKeyState(PremiumKeys.Provider p)
+    {
+        return premiumState(p);
+    }
+
+    private MutableLiveData<KeyState> premiumState(PremiumKeys.Provider p)
+    {
+        MutableLiveData<KeyState> state = premiumKeyState.get(p);
+        if (state == null)
+        {
+            state = new MutableLiveData<>();
+            premiumKeyState.put(p, state);
+            state.setValue(derivePremiumState(p, PremiumKeys.getKey(getApplication(), p)));
+        }
+        return state;
+    }
+
+    /** Re-derives the status from the stored key (after the screen came back, or a key changed). */
+    public void refreshPremiumKeyState(PremiumKeys.Provider p)
+    {
+        MutableLiveData<KeyState> state = premiumState(p);
+        KeyState current = state.getValue();
+        if (current != null && current.status == KeyStatus.CHECKING)
+        {
+            return;
+        }
+        state.setValue(derivePremiumState(p, PremiumKeys.getKey(getApplication(), p)));
+    }
+
+    /**
+     * For a key value that is about to be saved (the field's change listener runs before the value is
+     * stored). A key that differs from the stored one ends the old key's validation and the provider's
+     * pause: both belonged to the old key. The key itself is stored by the field's data store.
+     */
+    public void onPremiumKeyEdited(PremiumKeys.Provider p, String newValue)
+    {
+        String trimmed = newValue == null ? "" : newValue.trim();
+        if (!trimmed.equals(PremiumKeys.getKey(getApplication(), p)))
+        {
+            PremiumKeys.clearValidation(getApplication(), p);
+            PremiumKeys.clearPause(getApplication(), p);
+        }
+        // The stored key is still the old one here, so the state is derived from the new value:
+        // a new key is never validated (its hash is not the stored one) unless it is the validated key.
+        premiumState(p).setValue(derivePremiumState(p, trimmed));
+    }
+
+    /** Checks the stored key with its provider; no-op when empty or a check is already running. */
+    public void validatePremiumKey(PremiumKeys.Provider p)
+    {
+        final String key = PremiumKeys.getKey(getApplication(), p);
+        final MutableLiveData<KeyState> state = premiumState(p);
+        KeyState current = state.getValue();
+        if (key.isEmpty() || (current != null && current.status == KeyStatus.CHECKING))
+        {
+            return;
+        }
+        state.setValue(new KeyState(KeyStatus.CHECKING, null));
+        com.nimbusbg.audiobookcanvas.data.listeners.KeyVerdictListener listener = (verdict, detail) ->
+        {
+            // The user may have edited the key while the check was in flight: only a verdict about the
+            // key that is still stored is kept.
+            boolean stillCurrent = key.equals(PremiumKeys.getKey(getApplication(), p));
+            if (stillCurrent && verdict == ApiKeyPreferences.Verdict.VALID)
+            {
+                PremiumKeys.markValidated(getApplication(), p, key);
+            }
+            else if (stillCurrent && verdict == ApiKeyPreferences.Verdict.INVALID)
+            {
+                PremiumKeys.clearValidation(getApplication(), p);
+            }
+            if (verdict == ApiKeyPreferences.Verdict.UNVERIFIED)
+            {
+                // Never unlocks, never revokes: a transient failure says nothing about the key.
+                state.postValue(new KeyState(KeyStatus.UNVERIFIED, detail));
+            }
+            else if (stillCurrent)
+            {
+                state.postValue(new KeyState(verdict == ApiKeyPreferences.Verdict.VALID
+                        ? KeyStatus.VALID : KeyStatus.INVALID, verdict == ApiKeyPreferences.Verdict.VALID ? detail : null));
+            }
+            else
+            {
+                state.postValue(derivePremiumState(p, PremiumKeys.getKey(getApplication(), p)));
+            }
+        };
+        if (p == PremiumKeys.Provider.SONIOX)
+        {
+            new SonioxTtsRepository(getApplication()).validateKey(key, listener);
+        }
+        else
+        {
+            new ElevenLabsTtsRepository(getApplication()).validateKey(key, listener);
+        }
+    }
+
+    private KeyState derivePremiumState(PremiumKeys.Provider p, String key)
+    {
+        if (key.isEmpty())
+        {
+            return new KeyState(KeyStatus.MISSING, null);
+        }
+        boolean validated = key.equals(PremiumKeys.getKey(getApplication(), p))
+                && PremiumKeys.isReady(getApplication(), p);
+        return new KeyState(validated ? KeyStatus.VALID : KeyStatus.UNVALIDATED, null);
     }
 }
