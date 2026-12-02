@@ -106,6 +106,61 @@ public class SoundGenPromptsTest {
         }
     }
 
+    /**
+     * Keys whose sound IS a creature's or a person's voice: only these may use a voice word.
+     * The generator takes a voice word literally. "Wildfire flames roaring" came out as gliding,
+     * voice-like tones in 44–61% of its frames, on 2 of 3 seeds; "wildfire, flames crackling and
+     * rushing" came out at 0–11%.
+     */
+    private static final Set<String> VOICE_KEYS = new HashSet<>(Arrays.asList(
+            "distant_howls", "beast_howl", "creature_roar", "creature_screech", "creature_growl",
+            "whispers", "scream", "sobbing", "sigh", "battle_cry", "commotion"));
+
+    /** Words that name a voice, also when they describe wind, fire, a machine or a mood. */
+    private static final java.util.regex.Pattern VOICE_WORD = java.util.regex.Pattern.compile(
+            "\\b(howl|wail|roar|moan|groan|scream|shriek|screech|whine|whimper|growl|snarl|sob"
+                    + "|sigh|whisper|mourn|shout|yell)(s|es|ed|ing|bing|ful)?\\b"
+                    + "|\\bcr(y|ies|ied|ying)\\b");
+
+    @Test
+    public void onlyVoiceSoundsUseVoiceWords() {
+        for (String key : SemanticVocabulary.KEYS) {
+            if (VOICE_KEYS.contains(key)) {
+                continue;
+            }
+            String phrase = SoundGenPrompts.phrase(key);
+            assertFalse(key + " is not a voice but its phrase names one: " + phrase,
+                    VOICE_WORD.matcher(phrase).find());
+        }
+    }
+
+    @Test
+    public void voiceWordPatternCatchesTheFiguresOfSpeech() {
+        for (String figure : Arrays.asList("rainstorm with howling wind", "siren wailing",
+                "fire roaring", "mournful drone", "wind moans", "crying gulls", "sobbing")) {
+            assertTrue(figure, VOICE_WORD.matcher(figure).find());
+        }
+        for (String plain : Arrays.asList("crackling coals", "crystal chimes", "sober room tone",
+                "gusting wind", "rushing water")) {
+            assertFalse(plain, VOICE_WORD.matcher(plain).find());
+        }
+    }
+
+    @Test
+    public void everyVoiceKeyIsInTheVocabulary() {
+        for (String key : VOICE_KEYS) {
+            assertTrue(key + " is not a vocabulary key", SemanticVocabulary.contains(key));
+        }
+    }
+
+    @Test
+    public void forgeIsItsFireNotTheSmithy() {
+        // "blacksmith" brings anvil ringing into a bed: with it, 35-84% of the frames were tonal on
+        // 3 seeds, with or without "roaring"; "forge fire, bellows and crackling coals" stayed under
+        // 5% on 5 seeds.
+        assertEquals("forge fire, bellows and crackling coals", SoundGenPrompts.phrase("forge"));
+    }
+
     // ---- templates ---------------------------------------------------------
 
     @Test

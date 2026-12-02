@@ -19,6 +19,11 @@ import java.util.Set;
  * word ("soft", "loud", "ambience", "single"…): {@link #build} adds those. It never says "music" —
  * the bed template asks for "no music", and the mood keys are ambient drones or textures instead.
  * A key whose phrase asks for human voices belongs in {@link #VOCAL_BEDS}.
+ * The generator takes every word literally, so a sound that is not a voice is never described with
+ * a voice word ("howling wind", "roaring fire", "wailing siren", "mournful"): it comes out as
+ * gliding, voice-like tones. Say what the sound is made of instead ("gusting wind", "flames
+ * crackling"). Name the sound's source, not the trade or the place around it, when the place brings
+ * sounds the bed must not have ("blacksmith" brings anvil ringing; the forge bed is its fire).
  * No brand, franchise or product names.</p>
  *
  * <p><b>Changing a phrase or a template changes what gets generated</b>, so bump the {@code pN}
@@ -70,12 +75,12 @@ public final class SoundGenPrompts {
 
         // Weather & sky
         m.put("rain", "rain falling");
-        m.put("storm", "rainstorm with howling wind");
+        m.put("storm", "rainstorm, gusting wind");
         m.put("thunder", "thunder rumbling");
         m.put("wind", "wind blowing");
         m.put("wind_gust", "gust of wind");
         m.put("snowfall", "snow falling, muffled winter air");
-        m.put("blizzard", "blizzard wind howling");
+        m.put("blizzard", "blizzard, gusting wind and blowing snow");
         m.put("hail", "hailstones pelting the ground");
         m.put("sandstorm", "sandstorm wind, blowing sand");
         m.put("earthquake", "earthquake ground rumble");
@@ -83,8 +88,8 @@ public final class SoundGenPrompts {
 
         // Fire
         m.put("fire", "fire crackling");
-        m.put("forge", "blacksmith forge fire roaring");
-        m.put("wildfire", "wildfire flames roaring");
+        m.put("forge", "forge fire, bellows and crackling coals");
+        m.put("wildfire", "wildfire, flames crackling and rushing");
         m.put("sizzle", "sizzling on a hot pan");
 
         // Water
@@ -229,7 +234,7 @@ public final class SoundGenPrompts {
         // Alarms
         m.put("alarm", "alarm sounding");
         m.put("horn", "horn blast");
-        m.put("siren", "siren wailing");
+        m.put("siren", "emergency siren, rising and falling tone");
 
         // Mood beds: an ambient drone or texture, never a tune.
         m.put("dread", "dark ominous ambient drone");
@@ -237,7 +242,7 @@ public final class SoundGenPrompts {
         m.put("eerie", "eerie hollow ambient texture");
         m.put("wonder", "shimmering airy ambient texture");
         m.put("serene", "warm peaceful ambient texture");
-        m.put("melancholy", "mournful hollow ambient drone");
+        m.put("melancholy", "somber hollow ambient drone");
         m.put("triumphant", "bright uplifting ambient drone");
         m.put("romance", "warm tender ambient texture");
         m.put("mystery", "murky mysterious ambient drone");

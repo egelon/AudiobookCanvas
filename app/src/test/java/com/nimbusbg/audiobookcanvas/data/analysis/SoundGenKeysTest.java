@@ -20,8 +20,8 @@ public class SoundGenKeysTest {
     @Test
     public void generatorIdIsPinned() {
         // Changing this literal invalidates every generated asset (isCurrent) — do it on purpose.
-        assertEquals("sa3-sm-sfx-w8a8@30cb264/steps8/p3", SoundGenKeys.GENERATOR_ID);
-        assertTrue(SoundGenKeys.GENERATOR_ID.endsWith("/p3"));
+        assertEquals("sa3-sm-sfx-w8a8@30cb264/steps8/p4", SoundGenKeys.GENERATOR_ID);
+        assertTrue(SoundGenKeys.GENERATOR_ID.endsWith("/p4"));
     }
 
     /**
