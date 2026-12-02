@@ -90,8 +90,9 @@ public class Scene implements Serializable {
     private String povCharacterName;
 
     // NULLABLE (v15): why this scene's last premium job baked no page, in words ("ElevenLabs:
-    // out of credits"). Written only by SceneAudioOrchestrator through SceneDao.setLastError
+    // out of credits"). Set and cleared by SceneAudioOrchestrator through SceneDao.setLastError
     // (set by a premium failure, cleared when a page is published); the scene list shows it.
+    // Whole-row writes (SceneRepository.tileScenesSync) carry it back as they read it.
     @Nullable
     @ColumnInfo(name = "last_error")
     private String lastError;
