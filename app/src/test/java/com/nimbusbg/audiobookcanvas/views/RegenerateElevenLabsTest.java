@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import androidx.appcompat.app.AlertDialog;
+import android.app.Application;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.os.Bundle;
@@ -27,6 +28,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
 import com.nimbusbg.audiobookcanvas.data.repository.ElevenLabsSoundRepository;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectSetupFragmentBinding;
+import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 import org.junit.After;
 import org.junit.Before;
@@ -47,9 +49,10 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * The project screen's "Regenerate ElevenLabs sounds" button, on the real layout and the real
- * repository over an in-memory database: it shows only when the book has stored ElevenLabs sounds,
- * and confirming deletes those (rows and files) and nothing another generator stored.
+ * The project screen's "Regenerate ElevenLabs sounds" button, on the real layout, the project
+ * screen's ViewModel and the real repository over an in-memory database: it shows only when the
+ * book has stored ElevenLabs sounds (following the ViewModel's count), and confirming deletes those
+ * (rows and files) and nothing another generator stored.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 33)
@@ -60,6 +63,7 @@ public class RegenerateElevenLabsTest
     private Context context;
     private AudiobookProjectDatabase db;
     private ElevenLabsSoundRepository sounds;
+    private ProjectWithMetadataViewModel model;
     private int projectId;
 
     @Before
@@ -70,6 +74,7 @@ public class RegenerateElevenLabsTest
                 .allowMainThreadQueries()
                 .build();
         sounds = new ElevenLabsSoundRepository(context, db);
+        model = new ProjectWithMetadataViewModel((Application) context, sounds, Runnable::run);
         long rowId = db.projectWithMetadataDao().insertProject(new AudiobookProject(
                 "1", false, 0, "Book", "in.txt", "out.xml", "book", new Date(), new Date()));
         projectId = db.projectWithMetadataDao().getProjectIdByRowId(rowId);
@@ -81,12 +86,16 @@ public class RegenerateElevenLabsTest
         db.close();
     }
 
-    /** A screen made of the real project-setup layout, with the section wired as the fragment wires it. */
+    /**
+     * A screen made of the real project-setup layout, with the section wired as the fragment wires
+     * it: over the project screen's ViewModel, here built on the test's repository and an executor
+     * that runs at once.
+     */
     public static class Host extends Fragment
     {
         ProjectSetupFragmentBinding binding;
         RegenerateElevenLabsSection section;
-        ElevenLabsSoundRepository sounds;
+        ProjectWithMetadataViewModel model;
         int projectId;
 
         @Nullable
@@ -101,21 +110,7 @@ public class RegenerateElevenLabsTest
         @Override
         public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState)
         {
-            section = new RegenerateElevenLabsSection(this, binding.regenerateElevenLabsSoundsBtn, projectId,
-                    new RegenerateElevenLabsSection.Sounds()
-                    {
-                        @Override
-                        public int count(int project)
-                        {
-                            return sounds.countProjectSounds(project);
-                        }
-
-                        @Override
-                        public void forget(int project)
-                        {
-                            sounds.forgetProjectSounds(project);
-                        }
-                    }, Runnable::run);
+            section = new RegenerateElevenLabsSection(this, binding.regenerateElevenLabsSoundsBtn, projectId, model);
             section.refresh();
         }
     }
@@ -123,7 +118,7 @@ public class RegenerateElevenLabsTest
     private Host open(FragmentActivity activity)
     {
         Host host = new Host();
-        host.sounds = sounds;
+        host.model = model;
         host.projectId = projectId;
         activity.getSupportFragmentManager().beginTransaction()
                 .add(android.R.id.content, host).commitNow();
@@ -158,6 +153,38 @@ public class RegenerateElevenLabsTest
         Host host = open(activity());
 
         assertEquals(View.VISIBLE, host.binding.regenerateElevenLabsSoundsBtn.getVisibility());
+    }
+
+    /** The button follows the ViewModel's count as it changes, not only when the screen resumes. */
+    @Test
+    public void button_followsTheCountLiveData() throws IOException
+    {
+        Host host = open(activity());
+        assertEquals(View.GONE, host.binding.regenerateElevenLabsSoundsBtn.getVisibility());
+
+        ownRow("bed", "rain");   // a scene job bought a sound while the screen is open
+        model.refreshElevenLabsSoundCount(projectId);
+        ShadowLooper.idleMainLooper();
+
+        assertEquals(View.VISIBLE, host.binding.regenerateElevenLabsSoundsBtn.getVisibility());
+        assertEquals(Integer.valueOf(1), model.getElevenLabsSoundCount(projectId).getValue());
+    }
+
+    /** The count is the book's own: the shared ViewModel never shows one book's count on another. */
+    @Test
+    public void count_isPerBook() throws IOException
+    {
+        ownRow("bed", "rain");
+        long otherRow = db.projectWithMetadataDao().insertProject(new AudiobookProject(
+                "1", false, 0, "Other", "in.txt", "out.xml", "other", new Date(), new Date()));
+        int other = db.projectWithMetadataDao().getProjectIdByRowId(otherRow);
+
+        model.refreshElevenLabsSoundCount(projectId);
+        model.refreshElevenLabsSoundCount(other);
+        ShadowLooper.idleMainLooper();
+
+        assertEquals(Integer.valueOf(1), model.getElevenLabsSoundCount(projectId).getValue());
+        assertEquals(Integer.valueOf(0), model.getElevenLabsSoundCount(other).getValue());
     }
 
     @Test

@@ -232,9 +232,29 @@ public final class ElevenLabsSoundRepository
     }
 
     /**
+     * Takes the sounds' lock ({@link #LOCK}, the one every purchase and {@link #forgetProjectSounds}
+     * take) for a scene job that is about to point layers at sounds it was handed, and render them:
+     * while it is held no sound is deleted. Release with {@link #releaseSounds} in a {@code finally}.
+     * Reentrant. Never take {@code SceneAudioOrchestrator}'s bake lock while holding it (the job takes
+     * the bake lock first).
+     */
+    static void holdSounds()
+    {
+        LOCK.lock();
+    }
+
+    /** Ends a {@link #holdSounds}. */
+    static void releaseSounds()
+    {
+        LOCK.unlock();
+    }
+
+    /**
      * Deletes the book's ElevenLabs sounds, rows and files (an explicit user action: the next scene
      * jobs buy them again). Their scene layers go with the rows (CASCADE). Never touches another
-     * generator's rows. Waits for a call that is buying.
+     * generator's rows. Waits for a call that is buying, and for a scene job that is writing layers
+     * over the book's sounds or rendering them ({@link #holdSounds}); a job that was handed a sound
+     * before this ran finds it gone at its layer write and fails instead of baking without it.
      */
     public void forgetProjectSounds(int projectId)
     {

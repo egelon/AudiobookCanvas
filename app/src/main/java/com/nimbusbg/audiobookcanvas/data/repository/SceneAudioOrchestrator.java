@@ -112,9 +112,14 @@ import okhttp3.Response;
  * scene stores that error ({@code scene.last_error}, cleared when its page is published), and an
  * account-level failure PAUSES the provider for the automatic path ({@link PremiumKeys#setPaused}):
  * {@link #enqueueReadyScenes} queues nothing, and an automatic job already queued sends nothing,
- * while a job would need a paused provider ({@link #providersNeeded}, {@link #autoBlockedBy}). The
- * pause ends with a manual Generate ({@code enqueueScene(force=true)}) or a changed or re-validated
- * key ({@link #resumeAfterPauseCleared} then queues the books with a failed scene again).</p>
+ * while a job would need a provider that is paused or has no validated key ({@link #providersNeeded},
+ * {@link #autoBlockedBy}), and the book is remembered for that provider
+ * ({@link PremiumKeys#addBlockedProject}). The pause ends with a manual Generate
+ * ({@code enqueueScene(force=true)}) or a VALID verdict for the stored key
+ * ({@link #resumeAfterPauseCleared} then queues the books with a failed scene and the books held
+ * back for that provider); a key edit ends it too but resumes nothing until its key is validated.
+ * An ElevenLabs sound forgotten while a job uses it fails that job ONE_OFF, no page
+ * ({@link SceneSoundSource#writeElevenLabsLayers}).</p>
  *
  * <p><b>Clips are content-addressed</b> ({@link AudioFileNames#clipFileName}): the name
  * is a digest of voiceMode|voice|lang|text|instructions — text/instructions exactly as the
@@ -684,14 +689,19 @@ public class SceneAudioOrchestrator
      * whose page already exists are skipped almost for free. Callers gate on
      * {@code GenerationPreferences.isAutoGenerateAudio} and must already be on a
      * background thread (the readiness computation does sync DB reads). Queues nothing while a
-     * premium provider the jobs would need is paused ({@link #pausedProviderInUse}).
+     * premium provider the jobs would need is paused or has no validated key
+     * ({@link #autoBlockedProvider}), and remembers the book for that provider
+     * ({@link PremiumKeys#addBlockedProject}) so {@link #resumeAfterPauseCleared} queues it again:
+     * a book held back before any of its jobs ran stores no scene error to be found by.
      */
     public void enqueueReadyScenes(int projectId)
     {
-        PremiumKeys.Provider paused = pausedProviderInUse(application);
-        if (paused != null)
+        PremiumKeys.Provider blocked = autoBlockedProvider(application, VoicePreferences.getVoiceMode(application));
+        if (blocked != null)
         {
-            Log.i(TAG, "project " + projectId + ": " + paused + " is paused - no automatic scene audio");
+            PremiumKeys.addBlockedProject(application, blocked, projectId);
+            Log.i(TAG, "project " + projectId + ": " + blocked
+                    + " is paused or has no validated key - no automatic scene audio");
             return;
         }
         List<Scene> scenes = database.sceneDao().getScenesByProjectIdSync(projectId);
@@ -733,15 +743,18 @@ public class SceneAudioOrchestrator
     }
 
     /**
-     * The automatic path again, after a premium provider's pause ended through its key (changed,
-     * or validated again; {@code SettingsViewModel} calls this). Every book with a failed scene
-     * ({@code SceneDao.getProjectIdsWithErrors}) gets {@link #enqueueReadyScenes}, while
-     * auto-generate is on: without this, a key fixed after extraction has finished would resume
-     * nothing. A book whose automatic sounds still wait for the genre is left to the processing
-     * pass (the same rule as {@code ProcessTextFileViewModel.autoEnqueueSceneAudio}). Returns at
-     * once; the reads and the queueing run on a background thread.
+     * The automatic path again, after a VALID verdict for {@code provider}'s stored key
+     * ({@code SettingsViewModel} calls this; a key edit does not, its new key is not validated yet).
+     * Every book with a failed scene ({@code SceneDao.getProjectIdsWithErrors}) and every book the
+     * automatic path held back for {@code provider} ({@link PremiumKeys#takeBlockedProjects}, taken
+     * and cleared BEFORE the queueing, so a book held back again, by another provider, say, is
+     * remembered anew) gets {@link #enqueueReadyScenes}, while auto-generate is on: without this, a
+     * key fixed after extraction has finished would resume nothing. A book whose automatic sounds
+     * still wait for the genre is left to the processing pass (the same rule as
+     * {@code ProcessTextFileViewModel.autoEnqueueSceneAudio}). Returns at once; the reads and the
+     * queueing run on a background thread.
      */
-    public void resumeAfterPauseCleared()
+    public void resumeAfterPauseCleared(PremiumKeys.Provider provider)
     {
         resumeExecutor.execute(() -> {
             try
@@ -750,9 +763,18 @@ public class SceneAudioOrchestrator
                 {
                     return;
                 }
+                Set<Integer> projects = new LinkedHashSet<>();
                 for (Integer projectId : database.sceneDao().getProjectIdsWithErrors())
                 {
-                    if (projectId != null && !bookWaitsForGenre(projectId))
+                    if (projectId != null)
+                    {
+                        projects.add(projectId);
+                    }
+                }
+                projects.addAll(PremiumKeys.takeBlockedProjects(application, provider));
+                for (int projectId : projects)
+                {
+                    if (!bookWaitsForGenre(projectId))
                     {
                         enqueueReadyScenes(projectId);
                     }
@@ -838,16 +860,19 @@ public class SceneAudioOrchestrator
     }
 
     /**
-     * Pure: the provider that holds the automatic path back, the first {@code needed} one that is
-     * {@code paused} (enum order), or null. A paused provider the jobs do not need holds nothing back.
+     * Pure: the provider that holds the automatic path back, the first {@code needed} one (enum order)
+     * that is {@code paused} or {@code notReady} (no validated key: an edited key not validated again,
+     * whose jobs would send nothing, or spend on translation and sounds first and then fail), or null.
+     * A provider the jobs do not need holds nothing back.
      */
     @Nullable
     static PremiumKeys.Provider autoBlockedBy(Set<PremiumKeys.Provider> needed,
-                                              Set<PremiumKeys.Provider> paused)
+                                              Set<PremiumKeys.Provider> paused,
+                                              Set<PremiumKeys.Provider> notReady)
     {
         for (PremiumKeys.Provider provider : PremiumKeys.Provider.values())
         {
-            if (needed.contains(provider) && paused.contains(provider))
+            if (needed.contains(provider) && (paused.contains(provider) || notReady.contains(provider)))
             {
                 return provider;
             }
@@ -863,14 +888,38 @@ public class SceneAudioOrchestrator
     }
 
     /**
+     * What holds the automatic path back for voices in {@code preferred} and the current sound
+     * settings ({@link #autoBlockedBy}: paused, or no validated key), or null. Reads the key vault
+     * (a decrypt) for the providers the jobs need, and only for them: a background thread.
+     */
+    @Nullable
+    static PremiumKeys.Provider autoBlockedProvider(Context ctx, VoiceMode preferred)
+    {
+        Set<PremiumKeys.Provider> needed = providersNeeded(preferred, SoundscapePreferences.isEnabled(ctx),
+                SoundscapePreferences.getSoundSource(ctx));
+        Set<PremiumKeys.Provider> notReady = EnumSet.noneOf(PremiumKeys.Provider.class);
+        for (PremiumKeys.Provider provider : needed)
+        {
+            if (!PremiumKeys.isReady(ctx, provider))
+            {
+                notReady.add(provider);
+            }
+        }
+        return autoBlockedBy(needed, PremiumKeys.pausedProviders(ctx), notReady);
+    }
+
+    /**
      * The paused premium provider that the current settings need, or null: what the scene list's
-     * banner and the processing notification name, and what holds the automatic path back. Reads
-     * preferences only (no I/O beyond them, no instance needed); any thread.
+     * banner and the processing notification name. Only the pause: a key that is merely not validated
+     * holds the automatic path back too ({@link #autoBlockedProvider}) but shows no banner (the
+     * Settings row says it). Reads preferences only (no vault, no I/O beyond them, no instance
+     * needed); any thread.
      */
     @Nullable
     public static PremiumKeys.Provider pausedProviderInUse(Context ctx)
     {
-        return autoBlockedBy(providersNeeded(ctx), PremiumKeys.pausedProviders(ctx));
+        return autoBlockedBy(providersNeeded(ctx), PremiumKeys.pausedProviders(ctx),
+                EnumSet.noneOf(PremiumKeys.Provider.class));
     }
 
     /**
@@ -995,21 +1044,22 @@ public class SceneAudioOrchestrator
         VoiceMode mode = effectiveMode(preferredMode, activeLang != null ? activeLang : bookLang);
 
         // An automatic job queued before its provider was paused (the rest of one
-        // enqueueReadyScenes call, say) sends nothing and stores nothing: an empty or rejected
-        // account is not asked again by every scene still in the queue. A manual Generate ended
-        // the pause before it queued, so it always tries.
+        // enqueueReadyScenes call, say), or before its key was edited and not validated again, sends
+        // nothing and stores nothing: an empty or rejected account is not asked again by every scene
+        // still in the queue. Its book is remembered, so the VALID verdict queues it again (it has no
+        // stored error to be found by). A manual Generate ended the pause before it queued, so it
+        // always tries.
         if (!force)
         {
-            PremiumKeys.Provider paused = autoBlockedBy(
-                    providersNeeded(preferredMode, SoundscapePreferences.isEnabled(application),
-                            SoundscapePreferences.getSoundSource(application)),
-                    PremiumKeys.pausedProviders(application));
-            if (paused != null)
+            PremiumKeys.Provider blocked = autoBlockedProvider(application, preferredMode);
+            if (blocked != null)
             {
-                Log.i(TAG, "scene " + sceneId + ": " + paused + " is paused - the automatic job sends nothing");
-                String reason = PremiumKeys.pausedReason(application, paused);
-                fireError(listener, PremiumFailureText.banner(application, paused,
-                        reason != null ? reason : ""));
+                Log.i(TAG, "scene " + sceneId + ": " + blocked
+                        + " is paused or has no validated key - the automatic job sends nothing");
+                PremiumKeys.addBlockedProject(application, blocked, projectId);
+                String reason = PremiumKeys.pausedReason(application, blocked);
+                fireError(listener, PremiumFailureText.banner(application, blocked, reason != null ? reason
+                        : PremiumFailureText.reason(application, PremiumFailure.keyMissing(blocked))));
                 return;
             }
         }
@@ -1183,9 +1233,23 @@ public class SceneAudioOrchestrator
             {
                 return;
             }
-            File ambienceWav = sounds != null
-                    ? renderAmbienceForScene(projectId, scene, pageDurationUs, sounds)
-                    : null;
+            File ambienceWav = null;
+            if (sounds != null)
+            {
+                try
+                {
+                    ambienceWav = renderAmbienceForScene(projectId, scene, pageDurationUs, sounds);
+                }
+                catch (PremiumFailureException e)
+                {
+                    // An ElevenLabs sound the layers point at was forgotten ("Regenerate ElevenLabs
+                    // sounds") while the scene was voiced: no page rather than one without it, and
+                    // the next round buys it again (ONE_OFF: nothing is paused).
+                    onPremiumFailure(projectId, sceneId, e.failure);
+                    fireError(listener, PremiumFailureText.sceneError(application, e.failure));
+                    return;
+                }
+            }
 
             List<File> inputs = PageBakeRepository.excludeOutputFile(clipsInOrder, pageFile);
             inputs = PageBakeRepository.excludeOutputFile(inputs, bakedFile);
@@ -2523,21 +2587,71 @@ public class SceneAudioOrchestrator
      * one "line" spanning the whole scene with the whole page's duration — the scene's
      * byte span maps to [0, pageDurationUs] and both edges are CLOSED, which makes
      * {@link BedSegmentPlanner} fade the beds in and out at the page boundaries.
+     *
+     * <p>A failed render is a page without ambience (ambience is optional), with one exception: an
+     * ElevenLabs plan whose sound was forgotten since the sound step
+     * ({@link SceneSoundSource#writeElevenLabsLayers}) throws, so the job bakes no page.</p>
+     *
+     * @throws PremiumFailureException {@code ONE_OFF} for ElevenLabs: a sound the layers point at is gone
      */
     @Nullable
     private File renderAmbienceForScene(int projectId, Scene scene, long pageDurationUs,
-                                        SceneSoundSource.Plan sounds)
+                                        SceneSoundSource.Plan sounds) throws PremiumFailureException
     {
         if (pageDurationUs <= 0)
         {
             return null;
         }
+        if (!sounds.elevenLabs)
+        {
+            return renderAmbience(projectId, scene, pageDurationUs, sounds, null);
+        }
+        // ElevenLabs: the sounds' lock is held from the checked layer write to the end of the
+        // render, so "Regenerate ElevenLabs sounds" cannot delete a sound between them. Taken AFTER
+        // bakeLock (the caller holds it), never before: a purchase holds this lock and never the
+        // bake lock, so the two cannot wait for each other.
+        ElevenLabsSoundRepository.holdSounds();
+        try
+        {
+            List<SceneLayer> written;
+            try
+            {
+                // Throws a ONE_OFF failure when a sound the layers would point at is gone; outside
+                // the render's catch-all on purpose, which would turn it into a page without it.
+                written = sceneSoundSource.writeElevenLabsLayers(projectId, scene, sounds.outcome);
+            }
+            catch (RuntimeException e)
+            {
+                Log.w(TAG, "scene " + scene.getId() + ": could not write its ElevenLabs layers"
+                        + " - page bakes without ambience: " + e.getMessage());
+                return null;
+            }
+            return renderAmbience(projectId, scene, pageDurationUs, sounds, written);
+        }
+        finally
+        {
+            ElevenLabsSoundRepository.releaseSounds();
+        }
+    }
+
+    /**
+     * {@link #renderAmbienceForScene}'s render. {@code written}: the layers the caller has just
+     * written (ElevenLabs), else null (they are written or read here).
+     */
+    @Nullable
+    private File renderAmbience(int projectId, Scene scene, long pageDurationUs,
+                                SceneSoundSource.Plan sounds, @Nullable List<SceneLayer> written)
+    {
         try
         {
             ambienceLibraryRepository.ensureSeeded();
 
             List<SceneLayer> rows;
-            if (sounds.useGeneration)
+            if (written != null)
+            {
+                rows = written;
+            }
+            else if (sounds.useGeneration)
             {
                 // The job wrote these layers before its voices, minutes ago, and a project-wide
                 // PACK resolution may have replaced them since (the end of extraction, another

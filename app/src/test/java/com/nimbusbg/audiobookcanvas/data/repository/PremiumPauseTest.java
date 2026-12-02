@@ -9,7 +9,10 @@ import static org.junit.Assert.assertTrue;
 import android.app.Application;
 import android.content.Context;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.arch.core.executor.ArchTaskExecutor;
+import androidx.arch.core.executor.TaskExecutor;
 import androidx.preference.PreferenceManager;
 import androidx.room.Room;
 import androidx.test.core.app.ApplicationProvider;
@@ -17,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider;
 import com.nimbusbg.audiobookcanvas.data.listeners.CloudTtsListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.MixingProcessListener;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
+import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookData;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AudiobookProject;
 import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
@@ -26,6 +30,8 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
 import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.repository.ProjectAudioCleanup.PublicAudio;
+import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
+import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.util.GenerationPreferences;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
@@ -34,6 +40,7 @@ import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.VaultTestSupport;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences.VoiceMode;
+import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
 
 import org.junit.After;
 import org.junit.Before;
@@ -56,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -83,6 +91,7 @@ public class PremiumPauseTest
     private Application app;
     private AudiobookProjectDatabase db;
     private FakeEngine elevenLabs;
+    private FakeBaker baker;
     private SceneAudioOrchestrator orchestrator;
     private Scene scene;
 
@@ -104,7 +113,8 @@ public class PremiumPauseTest
         Map<VoiceMode, SceneAudioOrchestrator.PremiumVoiceEngine> engines = new EnumMap<>(VoiceMode.class);
         engines.put(VoiceMode.ELEVENLABS, elevenLabs);
         FakeMusic music = new FakeMusic();
-        orchestrator = new SceneAudioOrchestrator(app, db, new FakeBaker(), music, music, engines);
+        baker = new FakeBaker();
+        orchestrator = new SceneAudioOrchestrator(app, db, baker, music, music, engines);
         File folder = new File(app.getExternalFilesDir(null), FOLDER);
         assertTrue(folder.mkdirs() || folder.isDirectory());
 
@@ -332,7 +342,7 @@ public class PremiumPauseTest
         PremiumKeys.clearPause(app, EL);
         elevenLabs.hold();
 
-        orchestrator.resumeAfterPauseCleared();
+        orchestrator.resumeAfterPauseCleared(EL);
 
         long deadline = System.currentTimeMillis() + 20_000;
         while (orchestrator.getPendingSceneCount() == 0 && System.currentTimeMillis() < deadline)
@@ -342,7 +352,250 @@ public class PremiumPauseTest
         assertTrue("the failed scene's book is queued again", orchestrator.getPendingSceneCount() > 0);
     }
 
+    // ---- books held back before any job ran (no stored error) ----------------------------------
+
+    @Test
+    public void pausedProvider_autoEnqueue_remembersTheBook()
+    {
+        validatedKey();
+        PremiumKeys.setPaused(app, EL, "out of credits");
+
+        orchestrator.enqueueReadyScenes(1);
+
+        assertEquals(Collections.singleton(1), PremiumKeys.blockedProjects(app, EL));
+        assertTrue(PremiumKeys.blockedProjects(app, PremiumKeys.Provider.SONIOX).isEmpty());
+    }
+
+    /**
+     * The pause held the book's automatic audio back before any of its jobs ran: no scene stores an
+     * error, so only the remembered book brings it back when the pause ends.
+     */
+    @Test
+    public void bookHeldBackByThePause_noStoredError_isQueuedAfterResume() throws InterruptedException
+    {
+        validatedKey();
+        PremiumKeys.setPaused(app, EL, "out of credits");
+        orchestrator.enqueueReadyScenes(1);
+        assertEquals(0, orchestrator.getPendingSceneCount());
+        assertNull("nothing ran, so nothing is stored on a scene", lastError());
+        PremiumKeys.markValidated(app, EL, "k");   // a VALID verdict ends the pause
+        elevenLabs.hold();
+
+        orchestrator.resumeAfterPauseCleared(EL);
+
+        awaitPending(orchestrator);
+        assertTrue("the held-back book is queued", orchestrator.getPendingSceneCount() > 0);
+        assertTrue("and forgotten", PremiumKeys.blockedProjects(app, EL).isEmpty());
+    }
+
+    /** A key that was edited and not validated again holds the automatic path back: nothing is queued. */
+    @Test
+    public void keyNotValidated_autoEnqueueQueuesNothingAndRemembersTheBook()
+    {
+        PremiumKeys.setKey(app, EL, "k");   // stored, never validated
+
+        orchestrator.enqueueReadyScenes(1);
+
+        assertEquals(0, orchestrator.getPendingSceneCount());
+        assertEquals(0, elevenLabs.calls.get());
+        assertEquals(Collections.singleton(1), PremiumKeys.blockedProjects(app, EL));
+    }
+
+    /**
+     * An automatic job queued while the key was validated, started after an edit: it sends nothing,
+     * stores nothing and pauses nothing (nothing was tried), and its book is remembered.
+     */
+    @Test
+    public void keyNotValidated_queuedAutoJobSendsNothingAndRemembersTheBook()
+    {
+        PremiumKeys.setKey(app, EL, "k");
+
+        runJob(false);
+
+        assertEquals(0, elevenLabs.calls.get());
+        assertNull(lastError());
+        assertNull(PremiumKeys.pausedReason(app, EL));
+        assertEquals(Collections.singleton(1), PremiumKeys.blockedProjects(app, EL));
+    }
+
+    @Test
+    public void pausedProvider_queuedAutoJob_remembersTheBook()
+    {
+        validatedKey();
+        PremiumKeys.setPaused(app, EL, "out of credits");
+
+        runJob(false);
+
+        assertEquals(Collections.singleton(1), PremiumKeys.blockedProjects(app, EL));
+    }
+
+    /**
+     * Settings: editing the key ends the pause but resumes nothing (the new key is not validated, and
+     * the jobs could spend on translation and sounds before failing); the VALID verdict for the
+     * stored key is what queues the held-back book.
+     */
+    @Test
+    public void keyEdit_queuesNothing_validVerdictQueuesTheHeldBackBook() throws InterruptedException
+    {
+        validatedKey();
+        PremiumKeys.setPaused(app, EL, "key rejected");
+        orchestrator.enqueueReadyScenes(1);
+        elevenLabs.hold();
+        // The Timeout rule runs this body off Robolectric's main thread, and the ViewModel's LiveData
+        // insist on it: let every thread count as the main one for this test.
+        ArchTaskExecutor.getInstance().setDelegate(new TaskExecutor()
+        {
+            @Override
+            public void executeOnDiskIO(@NonNull Runnable runnable)
+            {
+                runnable.run();
+            }
+
+            @Override
+            public void postToMainThread(@NonNull Runnable runnable)
+            {
+                runnable.run();
+            }
+
+            @Override
+            public boolean isMainThread()
+            {
+                return true;
+            }
+        });
+        try
+        {
+            SettingsViewModel settings = new SettingsViewModel(app);
+            List<PremiumKeys.Provider> resumed = Collections.synchronizedList(new ArrayList<>());
+            settings.setAutomaticAudioResumeForTest(p -> {
+                resumed.add(p);
+                orchestrator.resumeAfterPauseCleared(p);
+            });
+
+            settings.onPremiumKeyEdited(EL, "new");   // the field's listener runs before the value is stored
+            PremiumKeys.setKey(app, EL, "new");        // then the field's data store
+
+            assertTrue("an edit resumes nothing", resumed.isEmpty());
+            assertNull("the edit ended the pause", PremiumKeys.pausedReason(app, EL));
+            orchestrator.enqueueReadyScenes(1);        // the next chunk, say: the new key is not validated
+            assertEquals(0, orchestrator.getPendingSceneCount());
+
+            settings.onPremiumKeyVerdict(EL, "new", ApiKeyPreferences.Verdict.VALID, "10000");
+
+            assertEquals(Collections.singletonList(EL), resumed);
+            awaitPending(orchestrator);
+            assertTrue("the VALID verdict queues the held-back book", orchestrator.getPendingSceneCount() > 0);
+            assertTrue(PremiumKeys.blockedProjects(app, EL).isEmpty());
+        }
+        finally
+        {
+            ArchTaskExecutor.getInstance().setDelegate(null);
+        }
+    }
+
+    // ---- ElevenLabs sounds forgotten while a job uses them --------------------------------------
+
+    /**
+     * "Regenerate ElevenLabs sounds" lands while the job voices the scene, after its sound step handed
+     * out the stored sound: the job's layer write finds the sound gone, so the job ends with a ONE_OFF
+     * ElevenLabs failure and no page (not a page that silently lost its ambience).
+     */
+    @Test
+    public void elevenLabsSoundForgottenWhileVoicing_failsOneOffWithoutAPage()
+    {
+        validatedKey();
+        elevenLabsSoundsFor(DESERT_BED);
+        AtomicBoolean forgotten = new AtomicBoolean();
+        elevenLabs.answer = text -> {
+            if (forgotten.compareAndSet(false, true))
+            {
+                new ElevenLabsSoundRepository(app, db).forgetProjectSounds(1);
+            }
+            return null;
+        };
+
+        runJob(true);
+
+        assertTrue(forgotten.get());
+        assertEquals("nothing is baked", 0, baker.bakes.get());
+        assertFalse(pageFile().exists());
+        String stored = lastError();
+        assertNotNull("the scene keeps its error", stored);
+        assertTrue(stored, stored.contains("ElevenLabs"));
+        assertNull("a one-off failure pauses nothing", PremiumKeys.pausedReason(app, EL));
+        assertTrue("no layer points at a forgotten sound",
+                db.sceneLayerDao().getLayersForScene(scene.getId()).isEmpty());
+    }
+
+    /** The control: the same job with its sound still stored bakes its page over that sound. */
+    @Test
+    public void elevenLabsSoundStillStored_bakesThePage()
+    {
+        validatedKey();
+        AmbienceAsset bed = elevenLabsSoundsFor(DESERT_BED);
+
+        runJob(true);
+
+        assertEquals(1, baker.bakes.get());
+        assertTrue(pageFile().isFile());
+        assertNull(lastError());
+        assertEquals(1, db.sceneLayerDao().getLayersForScene(scene.getId()).size());
+        assertEquals(bed.getId(), db.sceneLayerDao().getLayersForScene(scene.getId()).get(0).getAssetId());
+    }
+
     // ---- driving the job -----------------------------------------------------------------------
+
+    private static final Want DESERT_BED = new Want("bed", "desert", 3);
+
+    /**
+     * Turns the ElevenLabs sound source on for the scene (one bed cue) and stores the book's
+     * ElevenLabs sound for {@code want} as {@link ElevenLabsSoundRepository} stores it, so the job's
+     * sound step only reuses it (no request).
+     */
+    private AmbienceAsset elevenLabsSoundsFor(Want want)
+    {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putBoolean(SoundscapePreferences.KEY_SOUNDSCAPE_ENABLED, true)
+                .putString(SoundscapePreferences.KEY_SOUND_SOURCE, SoundscapePreferences.SOURCE_ELEVENLABS)
+                .commit();
+        scene.setSoundCuesJson("[{\"key\":\"" + want.semanticKey + "\",\"role\":\"" + want.role
+                + "\",\"intensity\":7,\"prominence\":5}]");
+        db.sceneDao().update(scene);
+        String key = ElevenLabsSoundRepository.effectKey(want);
+        File dir = ElevenLabsSoundRepository.projectDir(app, 1);
+        File file = new File(dir, ElevenLabsSoundRepository.fileName(key));
+        try
+        {
+            assertTrue(dir.isDirectory() || dir.mkdirs());
+            Files.write(file.toPath(), "a stored sound".getBytes(StandardCharsets.UTF_8));
+        }
+        catch (IOException e)
+        {
+            throw new AssertionError(e);
+        }
+        AmbienceAsset row = new AmbienceAsset(1, key, "BED", want.tier, file.getAbsolutePath(), 0, 0,
+                "GENERATED", "ElevenLabs-BYO", "elevenlabs/eleven_text_to_sound_v3/r1|genre=");
+        row.setSemanticKey(want.semanticKey);
+        row.setBundleId("elevenlabs");
+        row.setId((int) db.ambienceAssetDao().insert(row));
+        return row;
+    }
+
+    private File pageFile()
+    {
+        return new File(new File(app.getExternalFilesDir(null), FOLDER),
+                AudioFileNames.scenePageFileName(1, scene.getId(), null));
+    }
+
+    /** Waits (bounded) until a job is queued: the resume queues on its own thread. */
+    private static void awaitPending(SceneAudioOrchestrator jobs) throws InterruptedException
+    {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (jobs.getPendingSceneCount() == 0 && System.currentTimeMillis() < deadline)
+        {
+            Thread.sleep(10);
+        }
+    }
 
     private void validatedKey()
     {
@@ -458,6 +711,8 @@ public class PremiumPauseTest
     /** The bake without MediaCodec: it writes the output file and reports. */
     private static final class FakeBaker implements SceneAudioOrchestrator.PageBaker
     {
+        final AtomicInteger bakes = new AtomicInteger();
+
         @Override
         public long getDurationUs(File file)
         {
@@ -468,6 +723,7 @@ public class PremiumPauseTest
         public void bakePage(List<File> lineClips, File ambienceWav, File outputFile,
                              MixingProcessListener listener)
         {
+            bakes.incrementAndGet();
             try
             {
                 Files.write(outputFile.toPath(), "page".getBytes(StandardCharsets.UTF_8));

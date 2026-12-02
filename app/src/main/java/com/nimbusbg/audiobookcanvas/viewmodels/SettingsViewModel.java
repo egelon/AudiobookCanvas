@@ -322,11 +322,19 @@ public class SettingsViewModel extends AndroidViewModel
             new java.util.EnumMap<>(PremiumKeys.Provider.class);
 
     /**
-     * A provider's pause ended through its key (changed, or validated again). {@code PremiumKeys}
-     * (util) cannot reach the scene jobs, so this is where the automatic path is resumed.
+     * A VALID verdict for a provider's stored key: the automatic scene audio it held back (paused, or
+     * no validated key) may go on. {@code PremiumKeys} (util) cannot reach the scene jobs, so this is
+     * where the automatic path is resumed ({@link SceneAudioOrchestrator#resumeAfterPauseCleared}).
      */
-    private final Runnable pauseEnded =
-            () -> SceneAudioOrchestrator.getInstance(getApplication()).resumeAfterPauseCleared();
+    private volatile java.util.function.Consumer<PremiumKeys.Provider> resumeAutomaticAudio =
+            p -> SceneAudioOrchestrator.getInstance(getApplication()).resumeAfterPauseCleared(p);
+
+    /** Test seam: what a VALID verdict resumes (production: the scene-job queue's singleton). */
+    @androidx.annotation.VisibleForTesting
+    public void setAutomaticAudioResumeForTest(java.util.function.Consumer<PremiumKeys.Provider> resume)
+    {
+        resumeAutomaticAudio = resume;
+    }
 
     /** Status of a premium provider's key (Soniox / ElevenLabs); same states as the OpenAI key. */
     public LiveData<KeyState> getPremiumKeyState(PremiumKeys.Provider p)
@@ -361,23 +369,18 @@ public class SettingsViewModel extends AndroidViewModel
     /**
      * For a key value that is about to be saved (the field's change listener runs before the value is
      * stored). A key that differs from the stored one ends the old key's validation and the provider's
-     * pause: both belonged to the old key. The key itself is stored by the field's data store. A
-     * pause that ends here resumes the automatic scene audio of the books with a failed scene
-     * ({@link SceneAudioOrchestrator#resumeAfterPauseCleared}).
+     * pause: both belonged to the old key. The key itself is stored by the field's data store. It
+     * resumes NOTHING: the new key is not validated, so the automatic path stays held back for the
+     * provider (no validated key) until a VALID verdict ({@link #onPremiumKeyVerdict}); resuming here
+     * ran jobs that could spend on translation and sounds before failing on the key.
      */
     public void onPremiumKeyEdited(PremiumKeys.Provider p, String newValue)
     {
         String trimmed = newValue == null ? "" : newValue.trim();
         if (!trimmed.equals(PremiumKeys.getKey(getApplication(), p)))
         {
-            // Read before the clear wipes it.
-            boolean wasPaused = PremiumKeys.pausedReason(getApplication(), p) != null;
             PremiumKeys.clearValidation(getApplication(), p);
             PremiumKeys.clearPause(getApplication(), p);
-            if (wasPaused)
-            {
-                pauseEnded.run();
-            }
         }
         // The stored key is still the old one here, so the state is derived from the new value:
         // a new key is never validated (its hash is not the stored one) unless it is the validated key.
@@ -395,41 +398,8 @@ public class SettingsViewModel extends AndroidViewModel
             return;
         }
         state.setValue(new KeyState(KeyStatus.CHECKING, null));
-        com.nimbusbg.audiobookcanvas.data.listeners.KeyVerdictListener listener = (verdict, detail) ->
-        {
-            // The user may have edited the key while the check was in flight: only a verdict about the
-            // key that is still stored is kept.
-            boolean stillCurrent = key.equals(PremiumKeys.getKey(getApplication(), p));
-            if (stillCurrent && verdict == ApiKeyPreferences.Verdict.VALID)
-            {
-                // Read before markValidated ends the pause; a pause that ends here resumes the
-                // automatic scene audio of the books with a failed scene.
-                boolean wasPaused = PremiumKeys.pausedReason(getApplication(), p) != null;
-                PremiumKeys.markValidated(getApplication(), p, key);
-                if (wasPaused)
-                {
-                    pauseEnded.run();
-                }
-            }
-            else if (stillCurrent && verdict == ApiKeyPreferences.Verdict.INVALID)
-            {
-                PremiumKeys.clearValidation(getApplication(), p);
-            }
-            if (verdict == ApiKeyPreferences.Verdict.UNVERIFIED)
-            {
-                // Never unlocks, never revokes: a transient failure says nothing about the key.
-                state.postValue(new KeyState(KeyStatus.UNVERIFIED, detail));
-            }
-            else if (stillCurrent)
-            {
-                state.postValue(new KeyState(verdict == ApiKeyPreferences.Verdict.VALID
-                        ? KeyStatus.VALID : KeyStatus.INVALID, verdict == ApiKeyPreferences.Verdict.VALID ? detail : null));
-            }
-            else
-            {
-                state.postValue(derivePremiumState(p, PremiumKeys.getKey(getApplication(), p)));
-            }
-        };
+        com.nimbusbg.audiobookcanvas.data.listeners.KeyVerdictListener listener =
+                (verdict, detail) -> applyPremiumVerdict(p, key, state, verdict, detail);
         if (p == PremiumKeys.Provider.SONIOX)
         {
             new SonioxTtsRepository(getApplication()).validateKey(key, listener);
@@ -437,6 +407,55 @@ public class SettingsViewModel extends AndroidViewModel
         else
         {
             new ElevenLabsTtsRepository(getApplication()).validateKey(key, listener);
+        }
+    }
+
+    /**
+     * The provider's verdict on {@code checkedKey} (production: from {@link #validatePremiumKey}, on
+     * OkHttp's dispatcher). Main thread here, as a test calls it.
+     */
+    @androidx.annotation.VisibleForTesting
+    public void onPremiumKeyVerdict(PremiumKeys.Provider p, String checkedKey, ApiKeyPreferences.Verdict verdict,
+                                    String detail)
+    {
+        applyPremiumVerdict(p, checkedKey, premiumState(p), verdict, detail);
+    }
+
+    /**
+     * Keeps a verdict only for the key that is still stored. VALID records it and resumes the
+     * automatic scene audio for the provider, ALWAYS: the pause may already be gone (a key edit
+     * clears it) while books are still held back for want of a validated key. INVALID clears the
+     * validation; UNVERIFIED changes nothing. {@code state} was made on the main thread; it is only
+     * posted to here.
+     */
+    private void applyPremiumVerdict(PremiumKeys.Provider p, String key, MutableLiveData<KeyState> state,
+                                     ApiKeyPreferences.Verdict verdict, String detail)
+    {
+        // The user may have edited the key while the check was in flight: only a verdict about the
+        // key that is still stored is kept.
+        boolean stillCurrent = key.equals(PremiumKeys.getKey(getApplication(), p));
+        if (stillCurrent && verdict == ApiKeyPreferences.Verdict.VALID)
+        {
+            PremiumKeys.markValidated(getApplication(), p, key);
+            resumeAutomaticAudio.accept(p);
+        }
+        else if (stillCurrent && verdict == ApiKeyPreferences.Verdict.INVALID)
+        {
+            PremiumKeys.clearValidation(getApplication(), p);
+        }
+        if (verdict == ApiKeyPreferences.Verdict.UNVERIFIED)
+        {
+            // Never unlocks, never revokes: a transient failure says nothing about the key.
+            state.postValue(new KeyState(KeyStatus.UNVERIFIED, detail));
+        }
+        else if (stillCurrent)
+        {
+            state.postValue(new KeyState(verdict == ApiKeyPreferences.Verdict.VALID
+                    ? KeyStatus.VALID : KeyStatus.INVALID, verdict == ApiKeyPreferences.Verdict.VALID ? detail : null));
+        }
+        else
+        {
+            state.postValue(derivePremiumState(p, PremiumKeys.getKey(getApplication(), p)));
         }
     }
 

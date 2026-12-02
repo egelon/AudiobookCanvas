@@ -23,6 +23,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SoundBundle;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Outcome;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenRepository.Want;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.soundgen.Sa3Engine;
 
 import org.junit.After;
@@ -849,6 +850,106 @@ public class SoundSourceLayersTest
             List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
             assertEquals(2, layers.size());
             assertEquals(packBed.getId(), layerOf(layers, "BED").getAssetId());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /**
+     * A Regenerate (forgetProjectSounds) between the sound step and the layer write: the write checks,
+     * under the sounds' lock, that every sound it would point at is still stored, and fails ONE_OFF
+     * for ElevenLabs instead of writing layers over deleted rows (or dropping them).
+     */
+    @Test
+    public void writeElevenLabsLayers_soundForgotten_failsOneOffAndWritesNothing() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+            assertTrue("an ElevenLabs plan", plan.elevenLabs);
+            assertEquals(2, db.sceneLayerDao().getLayersForScene(scene.getId()).size());
+
+            new ElevenLabsSoundRepository(context, db).forgetProjectSounds(projectId);
+            assertTrue("the forget took the layers with it (CASCADE)",
+                    db.sceneLayerDao().getLayersForScene(scene.getId()).isEmpty());
+
+            try
+            {
+                paid.writeElevenLabsLayers(projectId, scene, plan.outcome);
+                throw new AssertionError("expected a PremiumFailureException");
+            }
+            catch (PremiumFailureException e)
+            {
+                assertEquals(PremiumKeys.Provider.ELEVENLABS, e.failure.provider);
+                assertEquals(PremiumFailure.Kind.ONE_OFF, e.failure.kind);
+                assertFalse("the auto path retries it", e.failure.isAccountLevel());
+            }
+            assertTrue("no layer is written over a forgotten sound",
+                    db.sceneLayerDao().getLayersForScene(scene.getId()).isEmpty());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** The same check with the sounds still stored writes the layers over them. */
+    @Test
+    public void writeElevenLabsLayers_soundsStored_writesTheLayers() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+            db.sceneLayerDao().replaceLayersForScene(scene.getId(), Collections.<SceneLayer>emptyList());
+
+            List<SceneLayer> written = paid.writeElevenLabsLayers(projectId, scene, plan.outcome);
+
+            assertEquals(2, written.size());
+            List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
+            assertEquals(plan.outcome.assets.get(DESERT_BED).getId(), layerOf(layers, "BED").getAssetId());
+            assertEquals(plan.outcome.assets.get(FOOTSTEPS).getId(), layerOf(layers, "ONESHOT").getAssetId());
+        }
+        finally
+        {
+            server.shutdown();
+        }
+    }
+
+    /** A sound whose FILE is gone is gone too: the retry buys it again, a page without it is never baked. */
+    @Test
+    public void writeElevenLabsLayers_soundFileGone_failsOneOff() throws Exception
+    {
+        MockWebServer server = new MockWebServer();
+        server.start();
+        try
+        {
+            server.enqueue(new MockResponse().setBody("ID3bed"));
+            server.enqueue(new MockResponse().setBody("ID3shot"));
+            SceneSoundSource paid = elevenLabsSource(server);
+            SceneSoundSource.Plan plan = paid.prepareElevenLabs(projectId, scene, progress);
+            assertTrue(new File(plan.outcome.assets.get(FOOTSTEPS).getFilePath()).delete());
+
+            try
+            {
+                paid.writeElevenLabsLayers(projectId, scene, plan.outcome);
+                throw new AssertionError("expected a PremiumFailureException");
+            }
+            catch (PremiumFailureException e)
+            {
+                assertEquals(PremiumFailure.Kind.ONE_OFF, e.failure.kind);
+            }
         }
         finally
         {

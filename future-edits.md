@@ -461,8 +461,8 @@ bytes or the debug engine, so they were not done with the fix.
   like the column writes of `projectProcessingState`.
   *Why not now:* the window is milliseconds and the next job of that scene puts it right; the
   tiler belongs to the analysis pass and has no test of its own yet to change it under.
-- **Jobs resumed after extraction run without the processing service.** A key fixed after the
-  run ended resumes the failed books' scene jobs (`resumeAfterPauseCleared`) with no foreground
+- **Jobs resumed after extraction run without the processing service.** A key validated after
+  the run ended resumes the failed and held-back books' scene jobs (`resumeAfterPauseCleared`) with no foreground
   service or wake lock, like a manual Generate; with the screen off they may stall.
   *Way out:* start the processing service (or a small audio-only one) while resumed jobs run.
   *Why not now:* the same holds for every manual Generate today; it belongs to a wider look at

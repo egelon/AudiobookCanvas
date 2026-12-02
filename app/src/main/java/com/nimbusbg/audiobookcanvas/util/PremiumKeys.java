@@ -11,6 +11,7 @@ import com.nimbusbg.audiobookcanvas.R;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The Soniox and ElevenLabs keys: where they live, whether the current one has been validated,
@@ -23,6 +24,11 @@ import java.util.Set;
  * the pause ({@code premium_paused_<provider>}, the reason in words as its value). A key is
  * trimmed everywhere, so a pasted trailing newline cannot make a validated key read as
  * unvalidated.</p>
+ *
+ * <p>It also remembers the books whose automatic scene audio a provider held back
+ * ({@code premium_blocked_projects_<provider>}, comma-separated project ids): a book held back
+ * before any of its jobs ran stores no scene error, so this list is the only way the resume after
+ * a VALID verdict finds it again. A key change does not clear it; the resume takes it.</p>
  */
 public final class PremiumKeys {
 
@@ -30,6 +36,9 @@ public final class PremiumKeys {
 
     private static final String VALIDATED_HASH_SUFFIX = "_validated_hash";
     private static final String PAUSED_PREFIX = "premium_paused_";
+    private static final String BLOCKED_PREFIX = "premium_blocked_projects_";
+    /** Guards every read-modify-write of the held-back lists (job threads, the DB executor, the resume thread). */
+    private static final Object BLOCKED_LOCK = new Object();
 
     private PremiumKeys() {
     }
@@ -121,6 +130,68 @@ public final class PremiumKeys {
             }
         }
         return paused;
+    }
+
+    /**
+     * Remembers that the automatic path held the book's scene audio back for {@code p} (paused, or
+     * no validated key). Any thread.
+     */
+    public static void addBlockedProject(Context ctx, Provider p, int projectId) {
+        synchronized (BLOCKED_LOCK) {
+            Set<Integer> ids = blockedProjects(ctx, p);
+            if (ids.add(projectId)) {
+                writeBlocked(ctx, p, ids);
+            }
+        }
+    }
+
+    /** The books held back for {@code p}, in id order; empty when none. Any thread. */
+    public static Set<Integer> blockedProjects(Context ctx, Provider p) {
+        Set<Integer> ids = new TreeSet<>();
+        String stored;
+        synchronized (BLOCKED_LOCK) {
+            stored = prefs(ctx).getString(BLOCKED_PREFIX + slug(p), null);
+        }
+        if (stored == null) {
+            return ids;
+        }
+        for (String part : stored.split(",")) {
+            String trimmed = part.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            try {
+                ids.add(Integer.parseInt(trimmed));
+            } catch (NumberFormatException ignored) {
+                // Not an id: skipped.
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * The books held back for {@code p}, and the list cleared, in one step: a book held back again
+     * right after (another provider still blocks it) is recorded anew, never wiped. Any thread.
+     */
+    public static Set<Integer> takeBlockedProjects(Context ctx, Provider p) {
+        synchronized (BLOCKED_LOCK) {
+            Set<Integer> ids = blockedProjects(ctx, p);
+            if (!ids.isEmpty()) {
+                prefs(ctx).edit().remove(BLOCKED_PREFIX + slug(p)).commit();
+            }
+            return ids;
+        }
+    }
+
+    private static void writeBlocked(Context ctx, Provider p, Set<Integer> ids) {
+        StringBuilder joined = new StringBuilder();
+        for (Integer id : ids) {
+            if (joined.length() > 0) {
+                joined.append(',');
+            }
+            joined.append(id);
+        }
+        prefs(ctx).edit().putString(BLOCKED_PREFIX + slug(p), joined.toString()).commit();
     }
 
     /** The provider's name as the user reads it. */

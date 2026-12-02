@@ -519,20 +519,43 @@ public class SceneAudioOrchestratorModeTest
     public void autoBlockedBy_otherEngine_notBlocked()
     {
         assertNull(SceneAudioOrchestrator.autoBlockedBy(
-                EnumSet.noneOf(PremiumKeys.Provider.class), EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+                EnumSet.noneOf(PremiumKeys.Provider.class), EnumSet.of(PremiumKeys.Provider.ELEVENLABS),
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
         assertNull(SceneAudioOrchestrator.autoBlockedBy(
-                EnumSet.of(PremiumKeys.Provider.SONIOX), EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+                EnumSet.of(PremiumKeys.Provider.SONIOX), EnumSet.of(PremiumKeys.Provider.ELEVENLABS),
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
     }
 
     @Test
     public void autoBlockedBy_pausedNeeded_blocks()
     {
         assertEquals(PremiumKeys.Provider.ELEVENLABS, SceneAudioOrchestrator.autoBlockedBy(
-                EnumSet.of(PremiumKeys.Provider.ELEVENLABS), EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS), EnumSet.of(PremiumKeys.Provider.ELEVENLABS),
+                EnumSet.noneOf(PremiumKeys.Provider.class)));
         assertEquals("the first in enum order", PremiumKeys.Provider.SONIOX, SceneAudioOrchestrator.autoBlockedBy(
-                EnumSet.allOf(PremiumKeys.Provider.class), EnumSet.allOf(PremiumKeys.Provider.class)));
-        assertNull("nothing paused", SceneAudioOrchestrator.autoBlockedBy(
-                EnumSet.allOf(PremiumKeys.Provider.class), EnumSet.noneOf(PremiumKeys.Provider.class)));
+                EnumSet.allOf(PremiumKeys.Provider.class), EnumSet.allOf(PremiumKeys.Provider.class),
+                EnumSet.noneOf(PremiumKeys.Provider.class)));
+        assertNull("nothing paused, every key validated", SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.allOf(PremiumKeys.Provider.class), EnumSet.noneOf(PremiumKeys.Provider.class),
+                EnumSet.noneOf(PremiumKeys.Provider.class)));
+    }
+
+    /**
+     * A needed provider without a validated key holds the automatic path back too (an edited key that
+     * was not validated again): a job would send nothing and fail, or spend on what it can do first.
+     */
+    @Test
+    public void autoBlockedBy_neededWithoutValidatedKey_blocks()
+    {
+        assertEquals(PremiumKeys.Provider.ELEVENLABS, SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS), EnumSet.noneOf(PremiumKeys.Provider.class),
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+        assertEquals("the first in enum order, paused or not ready", PremiumKeys.Provider.SONIOX,
+                SceneAudioOrchestrator.autoBlockedBy(EnumSet.allOf(PremiumKeys.Provider.class),
+                        EnumSet.of(PremiumKeys.Provider.ELEVENLABS), EnumSet.of(PremiumKeys.Provider.SONIOX)));
+        assertNull("a provider the jobs do not need holds nothing back", SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.of(PremiumKeys.Provider.SONIOX), EnumSet.noneOf(PremiumKeys.Provider.class),
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
     }
 
     private static Set<Integer> jobs(Integer... sceneIds)

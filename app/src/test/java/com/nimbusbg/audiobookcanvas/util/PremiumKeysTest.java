@@ -144,6 +144,47 @@ public class PremiumKeysTest {
     }
 
     @Test
+    public void blockedProjects_rememberedPerProviderUnderTheDocumentedPreference() {
+        assertEquals(Collections.emptySet(), PremiumKeys.blockedProjects(ctx, EL));
+
+        PremiumKeys.addBlockedProject(ctx, EL, 7);
+        PremiumKeys.addBlockedProject(ctx, EL, 3);
+        PremiumKeys.addBlockedProject(ctx, EL, 7);   // once is enough
+        PremiumKeys.addBlockedProject(ctx, SNX, 9);
+
+        assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList(3, 7)), PremiumKeys.blockedProjects(ctx, EL));
+        assertEquals(Collections.singleton(9), PremiumKeys.blockedProjects(ctx, SNX));
+        assertEquals("3,7", PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getString("premium_blocked_projects_elevenlabs", null));
+        assertFalse("not a pause key", PremiumKeys.isPauseKey("premium_blocked_projects_elevenlabs"));
+    }
+
+    @Test
+    public void takeBlockedProjects_returnsThemAndClearsOnlyThatProvider() {
+        PremiumKeys.addBlockedProject(ctx, EL, 4);
+        PremiumKeys.addBlockedProject(ctx, SNX, 5);
+
+        assertEquals(Collections.singleton(4), PremiumKeys.takeBlockedProjects(ctx, EL));
+
+        assertEquals(Collections.emptySet(), PremiumKeys.blockedProjects(ctx, EL));
+        assertEquals(Collections.emptySet(), PremiumKeys.takeBlockedProjects(ctx, EL));
+        assertEquals(Collections.singleton(5), PremiumKeys.blockedProjects(ctx, SNX));
+    }
+
+    @Test
+    public void blockedProjects_survivesAKeyChangeAndIgnoresJunk() {
+        PremiumKeys.setKey(ctx, EL, "a");
+        PremiumKeys.addBlockedProject(ctx, EL, 2);
+        PremiumKeys.setKey(ctx, EL, "b");   // a new key ends the pause, not the list of books held back
+
+        assertEquals(Collections.singleton(2), PremiumKeys.blockedProjects(ctx, EL));
+
+        PreferenceManager.getDefaultSharedPreferences(ctx).edit()
+                .putString("premium_blocked_projects_elevenlabs", "2,,x, 6 ").commit();
+        assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList(2, 6)), PremiumKeys.blockedProjects(ctx, EL));
+    }
+
+    @Test
     public void displayName_readsStringResources() {
         assertEquals("Soniox", PremiumKeys.displayName(ctx, SNX));
         assertEquals("ElevenLabs", PremiumKeys.displayName(ctx, EL));

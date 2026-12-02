@@ -1,6 +1,8 @@
 package com.nimbusbg.audiobookcanvas.views;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.Toast;
 
@@ -8,9 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
 
 import com.nimbusbg.audiobookcanvas.R;
-import com.nimbusbg.audiobookcanvas.data.repository.ElevenLabsSoundRepository;
-
-import java.util.concurrent.Executor;
+import com.nimbusbg.audiobookcanvas.viewmodels.ProjectWithMetadataViewModel;
 
 /**
  * The project screen's "Regenerate ElevenLabs sounds" button. It shows only while the book has
@@ -18,39 +18,34 @@ import java.util.concurrent.Executor;
  * costs); confirming deletes those sounds, rows and files, and nothing another generator stored.
  * The scene jobs after that buy them again: no sound is ever bought again without this choice.
  *
- * <p>Counting and deleting touch the database and the disk, so they run on the executor given;
- * the result comes back to the main thread through the button.</p>
+ * <p>View only: the count and the delete belong to the screen's ViewModel
+ * ({@link ProjectWithMetadataViewModel#getElevenLabsSoundCount},
+ * {@link ProjectWithMetadataViewModel#forgetElevenLabsSounds}), which runs them off the main
+ * thread. The button follows the count LiveData, so it changes whenever the count is posted (a
+ * refresh, a delete), not only when the screen resumes.</p>
  */
 final class RegenerateElevenLabsSection
 {
     static final String REQUEST_KEY = "regenerate_elevenlabs_request";
     static final String DIALOG_TAG = "confirm_regenerate_elevenlabs";
 
-    /** The book's stored ElevenLabs sounds. A seam, so a test hands in a repository over its own database. */
-    interface Sounds
-    {
-        int count(int projectId);
-
-        void forget(int projectId);
-    }
-
     private final Fragment host;
-    private final View button;
     private final int projectId;
-    private final Sounds sounds;
-    private final Executor io;
+    private final ProjectWithMetadataViewModel model;
     /** The count the button was last shown for; the dialog names it. Main thread only. */
     private int shownCount;
 
     RegenerateElevenLabsSection(@NonNull Fragment host, @NonNull View button, int projectId,
-                                @NonNull Sounds sounds, @NonNull Executor io)
+                                @NonNull ProjectWithMetadataViewModel model)
     {
         this.host = host;
-        this.button = button;
         this.projectId = projectId;
-        this.sounds = sounds;
-        this.io = io;
+        this.model = model;
         button.setOnClickListener(v -> confirm());
+        model.getElevenLabsSoundCount(projectId).observe(host.getViewLifecycleOwner(), count -> {
+            shownCount = count == null ? 0 : count;
+            button.setVisibility(shownCount > 0 ? View.VISIBLE : View.GONE);
+        });
         // Registered on every view (re)creation, so a confirmation still on screen after a rotation
         // delivers its result to the new view.
         host.getChildFragmentManager().setFragmentResultListener(REQUEST_KEY, host.getViewLifecycleOwner(),
@@ -62,36 +57,10 @@ final class RegenerateElevenLabsSection
                 });
     }
 
-    /** The sounds of the real repository, over the app database. */
-    static Sounds of(Context context)
-    {
-        final ElevenLabsSoundRepository repository = new ElevenLabsSoundRepository(context);
-        return new Sounds()
-        {
-            @Override
-            public int count(int projectId)
-            {
-                return repository.countProjectSounds(projectId);
-            }
-
-            @Override
-            public void forget(int projectId)
-            {
-                repository.forgetProjectSounds(projectId);
-            }
-        };
-    }
-
-    /** Shows or hides the button for what the book has stored now. */
+    /** Counts what the book has stored now (scene jobs may have bought sounds since). */
     void refresh()
     {
-        io.execute(() -> {
-            final int count = sounds.count(projectId);
-            button.post(() -> {
-                shownCount = count;
-                button.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
-            });
-        });
+        model.refreshElevenLabsSoundCount(projectId);
     }
 
     private void confirm()
@@ -111,14 +80,11 @@ final class RegenerateElevenLabsSection
 
     private void regenerate()
     {
-        // The application context: the screen may be gone when the delete is done.
+        // The application context: the screen may be gone when the delete is done. The new count
+        // reaches the button through the LiveData.
         final Context app = host.requireContext().getApplicationContext();
-        io.execute(() -> {
-            sounds.forget(projectId);
-            button.post(() -> {
-                Toast.makeText(app, R.string.elevenlabs_regenerate_done, Toast.LENGTH_SHORT).show();
-                refresh();
-            });
-        });
+        final Handler main = new Handler(Looper.getMainLooper());
+        model.forgetElevenLabsSounds(projectId, () -> main.post(
+                () -> Toast.makeText(app, R.string.elevenlabs_regenerate_done, Toast.LENGTH_SHORT).show()));
     }
 }

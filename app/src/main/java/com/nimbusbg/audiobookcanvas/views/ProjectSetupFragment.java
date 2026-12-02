@@ -21,7 +21,6 @@ import androidx.navigation.Navigation;
 import androidx.navigation.fragment.NavHostFragment;
 
 import com.nimbusbg.audiobookcanvas.R;
-import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.databinding.ProjectSetupFragmentBinding;
 import com.nimbusbg.audiobookcanvas.util.BookCloth;
@@ -275,12 +274,12 @@ public class ProjectSetupFragment extends Fragment
             }
         });
 
-        // Next to "Clear audio cache": shown only while the book has stored ElevenLabs sounds.
+        // Next to "Clear audio cache": shown only while the book has stored ElevenLabs sounds (the
+        // ViewModel counts them; the button follows its count).
         if (getArguments() != null)
         {
             regenerateElevenLabs = new RegenerateElevenLabsSection(this, binding.regenerateElevenLabsSoundsBtn,
-                    getArguments().getInt("projectID"), RegenerateElevenLabsSection.of(requireContext()),
-                    AudiobookProjectDatabase.databaseWriteExecutor);
+                    getArguments().getInt("projectID"), projectWithMetadataViewModel);
         }
 
         // Re-registered on every view (re)creation so the confirmation dialogs can deliver

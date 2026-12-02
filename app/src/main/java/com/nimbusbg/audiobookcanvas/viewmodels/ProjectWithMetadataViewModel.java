@@ -6,6 +6,8 @@ import android.icu.util.Calendar;
 import android.os.Build;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.preference.PreferenceManager;
@@ -27,6 +29,7 @@ import com.nimbusbg.audiobookcanvas.data.local.entities.TextBlock;
 import com.nimbusbg.audiobookcanvas.data.local.relations.BlockStateSummary;
 import com.nimbusbg.audiobookcanvas.data.local.relations.ProjectWithMetadata;
 import com.nimbusbg.audiobookcanvas.data.repository.AudiobookRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.ElevenLabsSoundRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.MediaStorageRepository;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.DeleteConfirmation;
@@ -37,10 +40,14 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 public class ProjectWithMetadataViewModel extends AndroidViewModel
 {
@@ -54,6 +61,19 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     
     
     private LiveData<List<ProjectWithMetadata>> allProjectsWithMetadata;
+
+    /** The book's ElevenLabs sounds (the project screen's "Regenerate ElevenLabs sounds"). */
+    private final Supplier<ElevenLabsSoundRepository> elevenLabsSounds;
+    /**
+     * Counting and forgetting them. Not {@link #statsExecutor}: a forget waits for a scene job that
+     * is buying sounds (the repository's lock), which can take minutes.
+     */
+    private final Executor elevenLabsSoundsExecutor;
+    /** The executor above when this ViewModel made it (shut down with it), else null. */
+    @Nullable
+    private final ExecutorService ownSoundsExecutor;
+    /** Per book: the ViewModel is shared by the screens of the nav graph, so by every book opened. */
+    private final Map<Integer, MutableLiveData<Integer>> elevenLabsSoundCounts = new HashMap<>();
     
     public void createEmptyNewProject()
     {
@@ -75,8 +95,46 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     
     public ProjectWithMetadataViewModel(@NonNull Application application)
     {
+        this(application, null, null);
+    }
+
+    /**
+     * Test seam: the book's ElevenLabs sounds over a repository and an executor of the test's
+     * choosing (null = the app database's repository, built on first use, and this ViewModel's own
+     * thread).
+     */
+    @VisibleForTesting
+    public ProjectWithMetadataViewModel(@NonNull Application application,
+                                        @Nullable ElevenLabsSoundRepository elevenLabsSounds,
+                                        @Nullable Executor elevenLabsSoundsExecutor)
+    {
         super(application);
-    
+        this.elevenLabsSounds = elevenLabsSounds != null ? () -> elevenLabsSounds
+                : new Supplier<ElevenLabsSoundRepository>()
+                {
+                    private ElevenLabsSoundRepository built;
+
+                    @Override
+                    public synchronized ElevenLabsSoundRepository get()
+                    {
+                        if (built == null)
+                        {
+                            built = new ElevenLabsSoundRepository(application);
+                        }
+                        return built;
+                    }
+                };
+        if (elevenLabsSoundsExecutor != null)
+        {
+            this.elevenLabsSoundsExecutor = elevenLabsSoundsExecutor;
+            this.ownSoundsExecutor = null;
+        }
+        else
+        {
+            this.ownSoundsExecutor = Executors.newSingleThreadExecutor();
+            this.elevenLabsSoundsExecutor = ownSoundsExecutor;
+        }
+
         preferences = PreferenceManager.getDefaultSharedPreferences(application.getApplicationContext());
         
         repository = new AudiobookRepository(application);
@@ -251,6 +309,56 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
         repository.clearLineClipCache(id, onDeleteListener);
     }
     
+    /**
+     * How many ElevenLabs sounds the book has stored ({@code ElevenLabsSoundRepository
+     * .countProjectSounds}); null until the first {@link #refreshElevenLabsSoundCount} answers.
+     * Main thread.
+     */
+    public LiveData<Integer> getElevenLabsSoundCount(int projectId)
+    {
+        return elevenLabsSoundCount(projectId);
+    }
+
+    /** Counts the book's ElevenLabs sounds again, off the main thread, and posts the count. */
+    public void refreshElevenLabsSoundCount(int projectId)
+    {
+        final MutableLiveData<Integer> count = elevenLabsSoundCount(projectId);
+        elevenLabsSoundsExecutor.execute(() -> count.postValue(elevenLabsSounds.get().countProjectSounds(projectId)));
+    }
+
+    /**
+     * Deletes the book's ElevenLabs sounds, rows and files (the user confirmed: the next scene jobs
+     * buy them again), off the main thread; then posts the count again and calls {@code onDone} on
+     * that thread. Waits for a scene job that is buying sounds.
+     */
+    public void forgetElevenLabsSounds(int projectId, @Nullable DeletedItemListener onDone)
+    {
+        final MutableLiveData<Integer> count = elevenLabsSoundCount(projectId);
+        elevenLabsSoundsExecutor.execute(() -> {
+            ElevenLabsSoundRepository sounds = elevenLabsSounds.get();
+            sounds.forgetProjectSounds(projectId);
+            count.postValue(sounds.countProjectSounds(projectId));
+            if (onDone != null)
+            {
+                onDone.onDelete();
+            }
+        });
+    }
+
+    private MutableLiveData<Integer> elevenLabsSoundCount(int projectId)
+    {
+        synchronized (elevenLabsSoundCounts)
+        {
+            MutableLiveData<Integer> count = elevenLabsSoundCounts.get(projectId);
+            if (count == null)
+            {
+                count = new MutableLiveData<>();
+                elevenLabsSoundCounts.put(projectId, count);
+            }
+            return count;
+        }
+    }
+
     //TODO: do the same for the other methods of the repository
     
     public LiveData<List<ProjectWithMetadata>> getAllProjectsWithMetadata()
@@ -306,6 +414,11 @@ public class ProjectWithMetadataViewModel extends AndroidViewModel
     protected void onCleared()
     {
         statsExecutor.shutdown();
+        if (ownSoundsExecutor != null)
+        {
+            // A forget already queued still runs to its end.
+            ownSoundsExecutor.shutdown();
+        }
         super.onCleared();
     }
 

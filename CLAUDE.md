@@ -51,7 +51,7 @@ JAVA_HOME='/f/Programs/Android Studio/jbr' ./gradlew assembleDebug --console=pla
 
 - Android SDK lives at `F:\Programs\Android_SDK`, configured in `local.properties` (`sdk.dir`, not in VCS).
 - Gradle wrapper 8.10.2, AGP 8.8.0, `compileSdk 35`, `minSdk 29`, `targetSdk 33`. (AGP must stay ≥ 8.6.0 — required by `compileSdk 35` and by the `navigation`/`lifecycle` deps.)
-- Tests: a real suite exists — ~90 JUnit/Robolectric unit classes under `test/` (analysis parsers, ingestion/DRM, util, repositories) and 6 instrumented classes under `androidTest/` (incl. `MigrationTest`, `SoundGenCoexistenceTest`). Run units: `./gradlew :app:testDebugUnitTest`; single instrumented test: `./gradlew :app:connectedDebugAndroidTest --tests <ClassName>`.
+- Tests: a real suite exists — ~90 JUnit/Robolectric unit classes under `test/` (analysis parsers, ingestion/DRM, util, repositories) and 7 instrumented classes under `androidTest/` (incl. `MigrationTest`, `SoundGenCoexistenceTest`, `SecureKeyStoreKeystoreTest`). Run units: `./gradlew :app:testDebugUnitTest`; single instrumented test: `./gradlew :app:connectedDebugAndroidTest --tests <ClassName>`.
 
 ## Runtime configuration
 
