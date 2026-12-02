@@ -507,4 +507,8 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="model_activity_cooling_hot">Phone is warm: waiting for it to cool… %1$s</string>
     <string name="model_activity_cooling_temp">Battery %1$s °C: waiting until %2$s °C… %3$s</string>
     <string name="processing_notification_step">Step %1$d of %2$d: %3$s</string>
+    <string name="premium_provider_soniox">Soniox</string>
+    <string name="premium_provider_elevenlabs">ElevenLabs</string>
+    <string name="premium_key_credits_left">%1$,d credits left</string>
+    <string name="premium_key_no_account_read">Key accepted; it can\'t read your account, so credits aren\'t shown</string>
 </resources>
