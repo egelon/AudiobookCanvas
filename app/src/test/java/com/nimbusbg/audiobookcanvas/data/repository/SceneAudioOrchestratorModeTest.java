@@ -469,6 +469,50 @@ public class SceneAudioOrchestratorModeTest
         assertTrue("it does count for another scene's batch", SceneAudioOrchestrator.anotherJobBusy(jobs(7), 9));
     }
 
+    // ---- the premium pause: which providers a job needs, and whether the auto path waits ----
+
+    /** ElevenLabs sounds under Android voices need ElevenLabs, and only it. */
+    @Test
+    public void providersNeeded_elevenLabsSoundsWithAndroidVoices()
+    {
+        assertEquals(EnumSet.of(PremiumKeys.Provider.ELEVENLABS),
+                SceneAudioOrchestrator.providersNeeded(VoiceMode.ON_DEVICE, true, "elevenlabs"));
+    }
+
+    @Test
+    public void providersNeeded_premiumVoicesNeedTheirProvider_soundsOnlyWithTheSoundscapeOn()
+    {
+        assertEquals(EnumSet.of(PremiumKeys.Provider.SONIOX),
+                SceneAudioOrchestrator.providersNeeded(VoiceMode.SONIOX, false, "elevenlabs"));
+        assertEquals(EnumSet.of(PremiumKeys.Provider.SONIOX, PremiumKeys.Provider.ELEVENLABS),
+                SceneAudioOrchestrator.providersNeeded(VoiceMode.SONIOX, true, "elevenlabs"));
+        assertEquals(EnumSet.of(PremiumKeys.Provider.ELEVENLABS),
+                SceneAudioOrchestrator.providersNeeded(VoiceMode.ELEVENLABS, true, "packs"));
+        assertTrue(SceneAudioOrchestrator.providersNeeded(VoiceMode.OPENAI, true, "generate").isEmpty());
+        assertTrue(SceneAudioOrchestrator.providersNeeded(VoiceMode.KITTEN, true, null).isEmpty());
+    }
+
+    /** A book on another engine keeps auto-generating while ElevenLabs is paused. */
+    @Test
+    public void autoBlockedBy_otherEngine_notBlocked()
+    {
+        assertNull(SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.noneOf(PremiumKeys.Provider.class), EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+        assertNull(SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.of(PremiumKeys.Provider.SONIOX), EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+    }
+
+    @Test
+    public void autoBlockedBy_pausedNeeded_blocks()
+    {
+        assertEquals(PremiumKeys.Provider.ELEVENLABS, SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.of(PremiumKeys.Provider.ELEVENLABS), EnumSet.of(PremiumKeys.Provider.ELEVENLABS)));
+        assertEquals("the first in enum order", PremiumKeys.Provider.SONIOX, SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.allOf(PremiumKeys.Provider.class), EnumSet.allOf(PremiumKeys.Provider.class)));
+        assertNull("nothing paused", SceneAudioOrchestrator.autoBlockedBy(
+                EnumSet.allOf(PremiumKeys.Provider.class), EnumSet.noneOf(PremiumKeys.Provider.class)));
+    }
+
     private static Set<Integer> jobs(Integer... sceneIds)
     {
         return new HashSet<>(Arrays.asList(sceneIds));

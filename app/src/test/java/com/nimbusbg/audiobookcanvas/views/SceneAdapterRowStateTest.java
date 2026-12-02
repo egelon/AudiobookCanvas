@@ -12,44 +12,62 @@ import org.junit.Test;
  */
 public class SceneAdapterRowStateTest
 {
-    // rowState(running, jobWaits, soundsDeferred, ready, reviewed)
+    // rowState(running, jobWaits, soundsDeferred, ready, reviewed, failed)
 
     @Test
     public void aRunningJob_showsGenerating_orWaitingWhileItWaits_whateverElseIsTrue()
     {
-        assertEquals(RowState.GENERATING, SceneAdapter.rowState(true, false, false, true, false));
-        assertEquals(RowState.GENERATING, SceneAdapter.rowState(true, false, true, true, true));
-        assertEquals(RowState.WAITING_JOB, SceneAdapter.rowState(true, true, false, true, false));
-        assertEquals(RowState.WAITING_JOB, SceneAdapter.rowState(true, true, true, true, true));
+        assertEquals(RowState.GENERATING, SceneAdapter.rowState(true, false, false, true, false, false));
+        assertEquals(RowState.GENERATING, SceneAdapter.rowState(true, false, true, true, true, false));
+        assertEquals(RowState.WAITING_JOB, SceneAdapter.rowState(true, true, false, true, false, false));
+        assertEquals(RowState.WAITING_JOB, SceneAdapter.rowState(true, true, true, true, true, false));
     }
 
     @Test
     public void aReadySceneHeldBackForTheGenre_showsWaiting_reviewedOrNot()
     {
-        assertEquals(RowState.WAITING_GENRE, SceneAdapter.rowState(false, false, true, true, false));
-        assertEquals(RowState.WAITING_GENRE, SceneAdapter.rowState(false, false, true, true, true));
+        assertEquals(RowState.WAITING_GENRE, SceneAdapter.rowState(false, false, true, true, false, false));
+        assertEquals(RowState.WAITING_GENRE, SceneAdapter.rowState(false, false, true, true, true, false));
     }
 
     @Test
     public void aSceneStillBeingExtracted_isNotHeldBackForTheGenre()
     {
-        assertEquals(RowState.EXTRACTING, SceneAdapter.rowState(false, false, true, false, false));
+        assertEquals(RowState.EXTRACTING, SceneAdapter.rowState(false, false, true, false, false, false));
     }
 
     @Test
     public void withNothingRunningOrHeldBack_theReviewStatesAreAsBefore()
     {
-        assertEquals(RowState.REVIEWED, SceneAdapter.rowState(false, false, false, true, true));
-        assertEquals(RowState.REVIEWED, SceneAdapter.rowState(false, false, false, false, true));
-        assertEquals(RowState.NEEDS_REVIEW, SceneAdapter.rowState(false, false, false, true, false));
-        assertEquals(RowState.EXTRACTING, SceneAdapter.rowState(false, false, false, false, false));
+        assertEquals(RowState.REVIEWED, SceneAdapter.rowState(false, false, false, true, true, false));
+        assertEquals(RowState.REVIEWED, SceneAdapter.rowState(false, false, false, false, true, false));
+        assertEquals(RowState.NEEDS_REVIEW, SceneAdapter.rowState(false, false, false, true, false, false));
+        assertEquals(RowState.EXTRACTING, SceneAdapter.rowState(false, false, false, false, false, false));
     }
 
     /** A wait flag without a running job means nothing: only a running job can wait. */
     @Test
     public void jobWaits_isIgnoredWithoutARunningJob()
     {
-        assertEquals(RowState.NEEDS_REVIEW, SceneAdapter.rowState(false, true, false, true, false));
+        assertEquals(RowState.NEEDS_REVIEW, SceneAdapter.rowState(false, true, false, true, false, false));
+    }
+
+    /** A premium failure stored on the scene shows FAILED while nothing runs for it, over every idle state. */
+    @Test
+    public void rowState_failedShownWhenIdle()
+    {
+        assertEquals(RowState.FAILED, SceneAdapter.rowState(false, false, false, true, false, true));
+        assertEquals(RowState.FAILED, SceneAdapter.rowState(false, false, false, true, true, true));
+        assertEquals(RowState.FAILED, SceneAdapter.rowState(false, false, true, true, false, true));
+        assertEquals(RowState.FAILED, SceneAdapter.rowState(false, false, false, false, false, true));
+    }
+
+    /** A job running again for a failed scene shows what it does, not the old failure. */
+    @Test
+    public void rowState_runningBeatsFailed()
+    {
+        assertEquals(RowState.GENERATING, SceneAdapter.rowState(true, false, false, true, false, true));
+        assertEquals(RowState.WAITING_JOB, SceneAdapter.rowState(true, true, false, true, true, true));
     }
 
     @Test

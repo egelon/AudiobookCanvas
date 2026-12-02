@@ -181,6 +181,28 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- PREMIUM PAUSE BANNER: automatic scene audio is paused for a premium provider -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/premiumPauseBanner"
+                app:cardBackgroundColor="?attr/colorErrorContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/screen_margin"
+                android:layout_marginEnd="@dimen/screen_margin"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/premiumPauseText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="@dimen/space_md"
+                    android:textAppearance="@style/TextAppearance.Audiobook.Body"
+                    android:textColor="?attr/colorOnErrorContainer"
+                    tools:text="ElevenLabs is paused: out of credits. Fix it, then validate the key again or press Generate." />
+            </com.google.android.material.card.MaterialCardView>
+
             <!-- 2) CAST SO FAR PANEL (collapsible) -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Audiobook.Card.Section"

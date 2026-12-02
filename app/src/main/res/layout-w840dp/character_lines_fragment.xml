@@ -85,6 +85,17 @@
                 android:visibility="gone"
                 tools:text="@string/stage_baking" />
 
+            <!-- Why the last job baked no page (e.g. "ElevenLabs: out of credits"), under the stage label -->
+            <TextView
+                android:id="@+id/generationErrorText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_xs"
+                android:textAppearance="@style/TextAppearance.Audiobook.Caption"
+                android:textColor="@color/status_error"
+                android:visibility="gone"
+                tools:text="ElevenLabs: out of credits" />
+
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/generateAudioProgressBar"
                 style="@style/Widget.Audiobook.LinearProgress"

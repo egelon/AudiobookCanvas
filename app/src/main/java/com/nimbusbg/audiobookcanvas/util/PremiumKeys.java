@@ -108,6 +108,11 @@ public final class PremiumKeys {
         prefs(ctx).edit().remove(PAUSED_PREFIX + slug(p)).apply();
     }
 
+    /** Whether a default-preferences key is a provider's pause (for change listeners). */
+    public static boolean isPauseKey(@Nullable String prefKey) {
+        return prefKey != null && prefKey.startsWith(PAUSED_PREFIX);
+    }
+
     public static Set<Provider> pausedProviders(Context ctx) {
         Set<Provider> paused = EnumSet.noneOf(Provider.class);
         for (Provider p : Provider.values()) {

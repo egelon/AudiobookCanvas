@@ -17,20 +17,21 @@ public class ProcessingNotificationTextTest
     private static final String CREATING = "Creating sounds for scene 12 (2 of 4)";
     private static final String MAKING = "Sound generator · creating 'desert' bed (intense)";
     private static final String WAITING = "Sounds wait for the analysis model (5 scenes queued)";
+    private static final String PAUSED = "ElevenLabs is paused: out of credits. Fix it, then validate the key again or press Generate.";
 
-    // notificationText(chunk, step, heat, sounds, soundsDetail, soundsBusy)
+    // notificationText(chunk, step, heat, sounds, soundsDetail, soundsBusy, premiumPaused)
 
     @Test
     public void withoutTheGenerator_theNotificationIsAsBefore()
     {
-        assertEquals(CHUNK, ProcessingService.notificationText(CHUNK, null, null, null, null, false)[0]);
-        assertNull(ProcessingService.notificationText(CHUNK, null, null, null, null, false)[1]);
+        assertEquals(CHUNK, ProcessingService.notificationText(CHUNK, null, null, null, null, false, null)[0]);
+        assertNull(ProcessingService.notificationText(CHUNK, null, null, null, null, false, null)[1]);
 
-        String[] cloud = ProcessingService.notificationText(CHUNK, STEP, null, null, null, false);
+        String[] cloud = ProcessingService.notificationText(CHUNK, STEP, null, null, null, false, null);
         assertEquals(CHUNK + " · " + STEP, cloud[0]);
         assertEquals(CHUNK + "\n" + STEP, cloud[1]);
 
-        String[] onDevice = ProcessingService.notificationText(CHUNK, STEP, HEAT, null, null, false);
+        String[] onDevice = ProcessingService.notificationText(CHUNK, STEP, HEAT, null, null, false, null);
         assertEquals(CHUNK + " · " + HEAT, onDevice[0]);
         assertEquals(CHUNK + "\n" + STEP + "\n" + HEAT, onDevice[1]);
     }
@@ -38,7 +39,7 @@ public class ProcessingNotificationTextTest
     @Test
     public void whileTheGeneratorWorks_itsLineTakesTheCollapsedPlace_andItsOwnExpandedLines()
     {
-        String[] text = ProcessingService.notificationText(CHUNK, STEP, HEAT, CREATING, MAKING, true);
+        String[] text = ProcessingService.notificationText(CHUNK, STEP, HEAT, CREATING, MAKING, true, null);
 
         assertEquals(CHUNK + " · " + CREATING, text[0]);
         assertEquals(CHUNK + "\n" + STEP + "\n" + CREATING + "\n" + MAKING + "\n" + HEAT, text[1]);
@@ -47,7 +48,7 @@ public class ProcessingNotificationTextTest
     @Test
     public void whileTheGeneratorWorks_withNoAnalysisStep_theExpandedTextStillHasItsLines()
     {
-        String[] text = ProcessingService.notificationText(CHUNK, null, null, CREATING, MAKING, true);
+        String[] text = ProcessingService.notificationText(CHUNK, null, null, CREATING, MAKING, true, null);
 
         assertEquals(CHUNK + " · " + CREATING, text[0]);
         assertEquals(CHUNK + "\n" + CREATING + "\n" + MAKING, text[1]);
@@ -57,11 +58,11 @@ public class ProcessingNotificationTextTest
     @Test
     public void whileTheGeneratorWaits_itsLineIsOnlyAddedToTheExpandedText()
     {
-        String[] cloud = ProcessingService.notificationText(CHUNK, STEP, null, WAITING, null, false);
+        String[] cloud = ProcessingService.notificationText(CHUNK, STEP, null, WAITING, null, false, null);
         assertEquals(CHUNK + " · " + STEP, cloud[0]);
         assertEquals(CHUNK + "\n" + STEP + "\n" + WAITING, cloud[1]);
 
-        String[] onDevice = ProcessingService.notificationText(CHUNK, STEP, HEAT, WAITING, null, false);
+        String[] onDevice = ProcessingService.notificationText(CHUNK, STEP, HEAT, WAITING, null, false, null);
         assertEquals(CHUNK + " · " + HEAT, onDevice[0]);
         assertEquals(CHUNK + "\n" + STEP + "\n" + WAITING + "\n" + HEAT, onDevice[1]);
     }
@@ -70,9 +71,22 @@ public class ProcessingNotificationTextTest
     @Test
     public void whileTheGeneratorWaits_andNothingElseIsShown_itsLineIsTheCollapsedOne()
     {
-        String[] text = ProcessingService.notificationText(CHUNK, null, null, WAITING, null, false);
+        String[] text = ProcessingService.notificationText(CHUNK, null, null, WAITING, null, false, null);
 
         assertEquals(CHUNK + " · " + WAITING, text[0]);
         assertEquals(CHUNK + "\n" + WAITING, text[1]);
+    }
+
+    /** A paused premium provider is one more line of the expanded text; the collapsed line stays as it was. */
+    @Test
+    public void notificationText_premiumPausedIsExpandedLine()
+    {
+        String[] alone = ProcessingService.notificationText(CHUNK, null, null, null, null, false, PAUSED);
+        assertEquals(CHUNK, alone[0]);
+        assertEquals(CHUNK + "\n" + PAUSED, alone[1]);
+
+        String[] busy = ProcessingService.notificationText(CHUNK, STEP, HEAT, CREATING, MAKING, true, PAUSED);
+        assertEquals(CHUNK + " · " + CREATING, busy[0]);
+        assertEquals(CHUNK + "\n" + STEP + "\n" + CREATING + "\n" + MAKING + "\n" + HEAT + "\n" + PAUSED, busy[1]);
     }
 }

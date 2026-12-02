@@ -1,11 +1,13 @@
 package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
+import android.content.Context;
 import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.preference.PreferenceManager;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.R;
@@ -20,8 +22,10 @@ import com.nimbusbg.audiobookcanvas.data.listeners.TtsInitListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.TtsUtteranceListener;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
+import com.nimbusbg.audiobookcanvas.data.local.entities.BlockState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.CharacterLine;
 import com.nimbusbg.audiobookcanvas.data.local.entities.LineTranslation;
+import com.nimbusbg.audiobookcanvas.data.local.entities.ProjectProcessingState;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.SceneLayer;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
@@ -31,10 +35,12 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatResponse;
 import com.nimbusbg.audiobookcanvas.data.network.TranslationLine;
 import com.nimbusbg.audiobookcanvas.util.AudioFileNames;
 import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
+import com.nimbusbg.audiobookcanvas.util.GenerationPreferences;
 import com.nimbusbg.audiobookcanvas.util.PerformanceTags;
 import com.nimbusbg.audiobookcanvas.util.PremiumFailureText;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
+import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
@@ -101,7 +107,13 @@ import okhttp3.Response;
  * line). A job with lines to voice and no validated key sends nothing; an account-level failure
  * (rejected key, no credits, a missing permission) stops the job's sending; and ANY failure, or
  * any line still without a clip, means no page and an error naming the provider
- * ({@link JobFailure}, {@link #onPremiumFailure}). Clips already voiced stay cached.</p>
+ * ({@link JobFailure}, {@link #onPremiumFailure}). Clips already voiced stay cached. The failed
+ * scene stores that error ({@code scene.last_error}, cleared when its page is published), and an
+ * account-level failure PAUSES the provider for the automatic path ({@link PremiumKeys#setPaused}):
+ * {@link #enqueueReadyScenes} queues nothing, and an automatic job already queued sends nothing,
+ * while a job would need a paused provider ({@link #providersNeeded}, {@link #autoBlockedBy}). The
+ * pause ends with a manual Generate ({@code enqueueScene(force=true)}) or a changed or re-validated
+ * key ({@link #resumeAfterPauseCleared} then queues the books with a failed scene again).</p>
  *
  * <p><b>Clips are content-addressed</b> ({@link AudioFileNames#clipFileName}): the name
  * is a digest of voiceMode|voice|lang|text|instructions — text/instructions exactly as the
@@ -170,6 +182,11 @@ public class SceneAudioOrchestrator
      * OpenAI's: a 429 at the cap fails the whole scene.
      */
     static final int PREMIUM_MAX_ATTEMPTS = 5;
+    /**
+     * The stored {@code sound_source} value for ElevenLabs sounds (Settings → Soundscape). Read here
+     * as the raw preference so the pause rule knows the source before that choice is offered.
+     */
+    static final String SOUND_SOURCE_ELEVENLABS = "elevenlabs";
     /** Generous wait for the per-scene translation completion (a gpt-6.2-sol reasoning call). */
     private static final long TRANSLATION_TIMEOUT_SECONDS = 240;
     /**
@@ -215,6 +232,11 @@ public class SceneAudioOrchestrator
     /** Delayed re-dispatch of rate-limited TTS requests (429/5xx backoff). */
     private final java.util.concurrent.ScheduledExecutorService retryScheduler =
             Executors.newScheduledThreadPool(1);
+    /**
+     * Runs {@link #resumeAfterPauseCleared}'s DB reads and queueing off the caller's thread, and off
+     * {@link #jobExecutor} (it would wait behind the running jobs) and {@link #retryScheduler}.
+     */
+    private final ExecutorService resumeExecutor = Executors.newSingleThreadExecutor();
     /**
      * The global TTS budget: acquired (blocking, on a job thread) before every OpenAI
      * TTS dispatch and released when its terminal callback lands, so at most
@@ -423,10 +445,21 @@ public class SceneAudioOrchestrator
      * {@code onEnd} (the auto-generate path); the manual button passes true to
      * re-bake after review edits (missing/invalidated clips re-synthesize, warm
      * ones are free).
+     *
+     * <p>A manual Generate ({@code force}) always tries: it first ends the pause of every premium
+     * provider the job would need ({@link #providersNeeded}). If the job fails at account level
+     * again, it pauses the provider again.</p>
      */
     public void enqueueScene(int projectId, int sceneId, boolean force,
                              @Nullable SceneAudioListener listener)
     {
+        if (force)
+        {
+            for (PremiumKeys.Provider provider : providersNeeded(application))
+            {
+                PremiumKeys.clearPause(application, provider);
+            }
+        }
         synchronized (pending)
         {
             if (!pending.add(sceneId))
@@ -654,10 +687,17 @@ public class SceneAudioOrchestrator
      * chunks done, per {@code SceneReadiness}) with {@code force=false}, so scenes
      * whose page already exists are skipped almost for free. Callers gate on
      * {@code GenerationPreferences.isAutoGenerateAudio} and must already be on a
-     * background thread (the readiness computation does sync DB reads).
+     * background thread (the readiness computation does sync DB reads). Queues nothing while a
+     * premium provider the jobs would need is paused ({@link #pausedProviderInUse}).
      */
     public void enqueueReadyScenes(int projectId)
     {
+        PremiumKeys.Provider paused = pausedProviderInUse(application);
+        if (paused != null)
+        {
+            Log.i(TAG, "project " + projectId + ": " + paused + " is paused - no automatic scene audio");
+            return;
+        }
         List<Scene> scenes = database.sceneDao().getScenesByProjectIdSync(projectId);
         List<TextBlock> blocks = database.projectWithTextBlocksDao()
                 .getTextBlocksByProjectIdSync(projectId);
@@ -694,6 +734,131 @@ public class SceneAudioOrchestrator
             }
             enqueueScene(projectId, scene.getId(), false, null);
         }
+    }
+
+    /**
+     * The automatic path again, after a premium provider's pause ended through its key (changed,
+     * or validated again; {@code SettingsViewModel} calls this). Every book with a failed scene
+     * ({@code SceneDao.getProjectIdsWithErrors}) gets {@link #enqueueReadyScenes}, while
+     * auto-generate is on: without this, a key fixed after extraction has finished would resume
+     * nothing. A book whose automatic sounds still wait for the genre is left to the processing
+     * pass (the same rule as {@code ProcessTextFileViewModel.autoEnqueueSceneAudio}). Returns at
+     * once; the reads and the queueing run on a background thread.
+     */
+    public void resumeAfterPauseCleared()
+    {
+        resumeExecutor.execute(() -> {
+            try
+            {
+                if (!GenerationPreferences.isAutoGenerateAudio(application))
+                {
+                    return;
+                }
+                for (Integer projectId : database.sceneDao().getProjectIdsWithErrors())
+                {
+                    if (projectId != null && !soundsWaitForGenre(projectId))
+                    {
+                        enqueueReadyScenes(projectId);
+                    }
+                }
+            }
+            catch (RuntimeException e)
+            {
+                Log.w(TAG, "resuming scene audio after a premium pause failed: " + e);
+            }
+        });
+    }
+
+    /**
+     * Whether the book's automatic scene audio still waits for its genre to settle: the scene jobs
+     * would generate their sounds on the phone ({@link #resolveUseGeneration}) and the processing
+     * pass has not reached {@link SoundGenPolicy#SETTLE_CHUNKS} chunks nor finished. Sync DB reads.
+     */
+    private boolean soundsWaitForGenre(int projectId)
+    {
+        boolean useGeneration = resolveUseGeneration(SoundscapePreferences.isEnabled(application),
+                SoundscapePreferences.prefersGeneration(application),
+                SoundGenSupport.isDeviceSupported(application), soundGenModelRepository.isInstalled());
+        if (!useGeneration)
+        {
+            return false;
+        }
+        List<TextBlock> blocks = database.projectWithTextBlocksDao().getTextBlocksByProjectIdSync(projectId);
+        boolean extractionFinished = blocks != null && !blocks.isEmpty();
+        for (TextBlock block : blocks == null ? new ArrayList<TextBlock>() : blocks)
+        {
+            if (block.getState() != BlockState.NOT_REVIEWED && block.getState() != BlockState.REVIEWED)
+            {
+                extractionFinished = false;
+                break;
+            }
+        }
+        ProjectProcessingState state = database.projectProcessingStateDao().getByProjectId(projectId);
+        int lastProcessedChunkIndex = state == null ? -1 : state.getLastProcessedChunkIndex();
+        return SoundGenPolicy.defersAutomaticSounds(true, lastProcessedChunkIndex, extractionFinished);
+    }
+
+    /**
+     * Pure: the premium providers a scene job would call. SONIOX when the voices are Soniox's;
+     * ELEVENLABS when the voices are ElevenLabs' or, with the soundscape on, its sounds are.
+     */
+    static Set<PremiumKeys.Provider> providersNeeded(VoiceMode preferred, boolean soundscapeEnabled,
+                                                     @Nullable String soundSource)
+    {
+        Set<PremiumKeys.Provider> needed = EnumSet.noneOf(PremiumKeys.Provider.class);
+        if (preferred == VoiceMode.SONIOX)
+        {
+            needed.add(PremiumKeys.Provider.SONIOX);
+        }
+        if (preferred == VoiceMode.ELEVENLABS
+                || (soundscapeEnabled && SOUND_SOURCE_ELEVENLABS.equals(soundSource)))
+        {
+            needed.add(PremiumKeys.Provider.ELEVENLABS);
+        }
+        return needed;
+    }
+
+    /**
+     * Pure: the provider that holds the automatic path back, the first {@code needed} one that is
+     * {@code paused} (enum order), or null. A paused provider the jobs do not need holds nothing back.
+     */
+    @Nullable
+    static PremiumKeys.Provider autoBlockedBy(Set<PremiumKeys.Provider> needed,
+                                              Set<PremiumKeys.Provider> paused)
+    {
+        for (PremiumKeys.Provider provider : PremiumKeys.Provider.values())
+        {
+            if (needed.contains(provider) && paused.contains(provider))
+            {
+                return provider;
+            }
+        }
+        return null;
+    }
+
+    /** {@link #providersNeeded(VoiceMode, boolean, String)} for the current settings. */
+    static Set<PremiumKeys.Provider> providersNeeded(Context ctx)
+    {
+        return providersNeeded(VoicePreferences.getVoiceMode(ctx), SoundscapePreferences.isEnabled(ctx),
+                storedSoundSource(ctx));
+    }
+
+    /** The stored {@code sound_source} value as it is ({@link #SOUND_SOURCE_ELEVENLABS} included). */
+    private static String storedSoundSource(Context ctx)
+    {
+        return PreferenceManager.getDefaultSharedPreferences(ctx).getString(
+                SoundscapePreferences.KEY_SOUND_SOURCE, SoundscapePreferences.DEFAULT_SOUND_SOURCE);
+    }
+
+    /**
+     * The paused premium provider that the current settings need, or null: what the scene list's
+     * banner and the processing notification name, and what holds the automatic path back. Reads
+     * preferences only (no I/O beyond them, no instance needed); any thread.
+     */
+    @Nullable
+    public static PremiumKeys.Provider pausedProviderInUse(Context ctx)
+    {
+        return autoBlockedBy(providersNeeded(ctx), PremiumKeys.pausedProviders(ctx));
     }
 
     /**
@@ -816,6 +981,26 @@ public class SceneAudioOrchestrator
         String activeLang = activeLang();
         VoiceMode preferredMode = VoicePreferences.getVoiceMode(application);
         VoiceMode mode = effectiveMode(preferredMode, activeLang != null ? activeLang : bookLang);
+
+        // An automatic job queued before its provider was paused (the rest of one
+        // enqueueReadyScenes call, say) sends nothing and stores nothing: an empty or rejected
+        // account is not asked again by every scene still in the queue. A manual Generate ended
+        // the pause before it queued, so it always tries.
+        if (!force)
+        {
+            PremiumKeys.Provider paused = autoBlockedBy(
+                    providersNeeded(preferredMode, SoundscapePreferences.isEnabled(application),
+                            storedSoundSource(application)),
+                    PremiumKeys.pausedProviders(application));
+            if (paused != null)
+            {
+                Log.i(TAG, "scene " + sceneId + ": " + paused + " is paused - the automatic job sends nothing");
+                String reason = PremiumKeys.pausedReason(application, paused);
+                fireError(listener, PremiumFailureText.banner(application, paused,
+                        reason != null ? reason : ""));
+                return;
+            }
+        }
 
         // Read here for the translation step only; the lines that are voiced and baked are
         // read again after the sound step (see there).
@@ -1013,6 +1198,13 @@ public class SceneAudioOrchestrator
             return;
         }
         publishCopy(bakedFile, pageFile);
+        // The scene has its page: an error stored by an earlier attempt is over. Written only when
+        // there is one, so a publish does not re-emit the scene list for nothing.
+        Scene published = database.sceneDao().getSceneByIdSync(sceneId);
+        if (published != null && published.getLastError() != null)
+        {
+            database.sceneDao().setLastError(sceneId, null);
+        }
         try
         {
             musicExport.moveFileToMusicDirectory(bakedFile, musicRelPath);
@@ -1035,11 +1227,19 @@ public class SceneAudioOrchestrator
 
     /**
      * A premium job ended without a page because of {@code f} (called on the job thread, before
-     * the listener hears the error). Nothing yet: the stored scene error and the provider's pause
-     * hang off this hook.
+     * the listener hears the error). The scene stores the error in words
+     * ({@link PremiumFailureText#sceneError}), replacing an earlier one; an account-level failure
+     * also pauses the provider for the automatic path ({@link PremiumKeys#setPaused}, the reason
+     * in words). The pause is written FIRST: the scene row's update re-emits the scene list, and
+     * the banner it refreshes must already see the pause. A one-off failure pauses nothing.
      */
     void onPremiumFailure(int projectId, int sceneId, PremiumFailure f)
     {
+        if (f.isAccountLevel())
+        {
+            PremiumKeys.setPaused(application, f.provider, PremiumFailureText.reason(application, f));
+        }
+        database.sceneDao().setLastError(sceneId, PremiumFailureText.sceneError(application, f));
     }
 
     /** The scene's lines as they are stored right now, in reading order. */

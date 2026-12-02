@@ -49,6 +49,9 @@ import java.util.Set;
  * bar saying what it is doing or waiting for ({@link #setSceneStatus}); a ready scene whose
  * automatic audio is held back until the book's genre settles shows <b>Waiting</b> and why
  * ({@link #setDeferredUntilChunk}). A wait must never look like a stuck scene.</p>
+ *
+ * <p>A scene whose last premium job baked no page ({@code scene.last_error}, stored by the audio
+ * orchestrator) shows <b>Failed</b> with those words as its caption while nothing runs for it.</p>
  */
 public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
 {
@@ -129,8 +132,10 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
         // What this scene's audio job is doing, when one is actively running.
         SceneStatus job = sceneStatus.get(scene.getId());
         boolean reviewed = "REVIEWED".equals(scene.getState());
+        String lastError = scene.getLastError();
+        boolean failed = lastError != null && !lastError.trim().isEmpty();
         RowState state = rowState(job != null, job != null && job.waiting, deferredUntilChunk != null,
-                readyIds.contains(scene.getId()), reviewed);
+                readyIds.contains(scene.getId()), reviewed, failed);
 
         // State re-tints the row in place: pill (ink dot + container + on-container
         // text) and, for scenes waiting on the user, a warmer card ground.
@@ -162,7 +167,11 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
         }
 
         String caption = job != null ? job.caption : null;
-        if (state == RowState.WAITING_GENRE)
+        if (state == RowState.FAILED)
+        {
+            caption = lastError;
+        }
+        else if (state == RowState.WAITING_GENRE)
         {
             caption = context.getString(R.string.scene_caption_wait_genre,
                     deferredChunk(processedChunks, deferredUntilChunk), deferredUntilChunk);
@@ -210,25 +219,31 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
     }
 
     /** What a row's pill says, in the order {@link #rowState} tries them. */
-    enum RowState { GENERATING, WAITING_JOB, WAITING_GENRE, REVIEWED, NEEDS_REVIEW, EXTRACTING }
+    enum RowState { GENERATING, WAITING_JOB, FAILED, WAITING_GENRE, REVIEWED, NEEDS_REVIEW, EXTRACTING }
 
     /**
      * Pure: a row's state. A running audio job wins (waiting, when it waits for something else
-     * to finish); then a READY scene whose automatic audio is held back for the genre, reviewed
-     * or not (both are queued once it settles); then the review states as before.
+     * to finish); then a scene whose last premium job failed (its stored error); then a READY
+     * scene whose automatic audio is held back for the genre, reviewed or not (both are queued
+     * once it settles); then the review states as before.
      *
      * @param running        an audio job for the scene is actively running
      * @param jobWaits       that job is waiting; means nothing without {@code running}
      * @param soundsDeferred automatic audio is held back until the book's genre has settled
      * @param ready          every chunk overlapping the scene is processed
      * @param reviewed       the user marked the scene reviewed
+     * @param failed         the scene stores the error of a premium job that baked no page
      */
     static RowState rowState(boolean running, boolean jobWaits, boolean soundsDeferred, boolean ready,
-                             boolean reviewed)
+                             boolean reviewed, boolean failed)
     {
         if (running)
         {
             return jobWaits ? RowState.WAITING_JOB : RowState.GENERATING;
+        }
+        if (failed)
+        {
+            return RowState.FAILED;
         }
         if (soundsDeferred && ready)
         {
@@ -267,8 +282,8 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
     }
 
     /**
-     * Generating → in progress; waiting → waiting; REVIEWED → done; ready-but-unreviewed → review;
-     * else processing. A scene held back for the genre still waits on the user until it is
+     * Generating → in progress; waiting → waiting; failed → error (it waits on the user: a key or
+     * credits to fix); REVIEWED → done; ready-but-unreviewed → review; else processing. A scene held back for the genre still waits on the user until it is
      * reviewed, so it keeps that card ground: only its pill and caption change.
      */
     private static StatusStyle statusStyle(RowState state, boolean reviewed)
@@ -281,6 +296,9 @@ public class SceneAdapter extends RecyclerView.Adapter<SceneAdapter.SceneHolder>
             case WAITING_JOB:
                 return new StatusStyle(R.color.status_waiting, R.color.status_waiting_container,
                         R.color.status_waiting_on_container, R.string.review_scene_status_waiting, false);
+            case FAILED:
+                return new StatusStyle(R.color.status_error, R.color.status_error_container,
+                        R.color.status_error_on_container, R.string.review_scene_status_failed, true);
             case WAITING_GENRE:
                 return new StatusStyle(R.color.status_waiting, R.color.status_waiting_container,
                         R.color.status_waiting_on_container, R.string.review_scene_status_waiting, !reviewed);

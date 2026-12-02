@@ -531,5 +531,8 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="premium_reason_missing_permission">the key lacks a permission</string>
     <string name="premium_reason_server">the service failed (HTTP %1$d)</string>
     <string name="premium_reason_failed">the request failed</string>
+    <!-- The scene list's banner and the processing notification's line while a provider is paused
+         (PremiumFailureText.banner): "<provider> is paused: <reason>. …" -->
+    <string name="premium_paused_banner">%1$s is paused: %2$s. Fix it, then validate the key again or press Generate.</string>
     <string name="premium_preview_failed">The voice sample could not be made. Check your key in Settings.</string>
 </resources>

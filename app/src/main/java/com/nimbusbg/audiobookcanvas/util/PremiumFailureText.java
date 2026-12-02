@@ -44,4 +44,16 @@ public final class PremiumFailureText
         return ctx.getString(R.string.premium_scene_error,
                 PremiumKeys.displayName(ctx, f.provider), reason(ctx, f));
     }
+
+    /**
+     * Why automatic generation is paused for {@code provider}, and how it ends: the scene list's
+     * banner and the processing notification's line ("ElevenLabs is paused: out of credits. Fix it,
+     * then validate the key again or press Generate.").
+     *
+     * @param reason the stored pause reason ({@link PremiumKeys#pausedReason}), already in words
+     */
+    public static String banner(Context ctx, PremiumKeys.Provider provider, String reason)
+    {
+        return ctx.getString(R.string.premium_paused_banner, PremiumKeys.displayName(ctx, provider), reason);
+    }
 }

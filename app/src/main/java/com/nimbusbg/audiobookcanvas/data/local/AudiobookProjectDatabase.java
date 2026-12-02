@@ -68,7 +68,8 @@ import java.util.concurrent.Executors;
 // legacy MusicTrack entity is gone. Pre-release: NO migration by design — the
 // destructive fallback wipes dev installs (see data/CLAUDE.md).
 // v14: characterLine gains nullable mood + performance (Kitten TTS markup). Again NO migration.
-}, version = 14, exportSchema = true)
+// v15: scene.last_error, no migration (pre-release).
+}, version = 15, exportSchema = true)
 
 @TypeConverters({Converters.class})
 

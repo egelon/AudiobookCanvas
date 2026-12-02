@@ -14,6 +14,7 @@ import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.OpenRouterConnect;
+import com.nimbusbg.audiobookcanvas.data.repository.SceneAudioOrchestrator;
 import com.nimbusbg.audiobookcanvas.data.repository.SonioxTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.ElevenLabsTtsRepository;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
@@ -320,6 +321,13 @@ public class SettingsViewModel extends AndroidViewModel
     private final java.util.Map<PremiumKeys.Provider, MutableLiveData<KeyState>> premiumKeyState =
             new java.util.EnumMap<>(PremiumKeys.Provider.class);
 
+    /**
+     * A provider's pause ended through its key (changed, or validated again). {@code PremiumKeys}
+     * (util) cannot reach the scene jobs, so this is where the automatic path is resumed.
+     */
+    private final Runnable pauseEnded =
+            () -> SceneAudioOrchestrator.getInstance(getApplication()).resumeAfterPauseCleared();
+
     /** Status of a premium provider's key (Soniox / ElevenLabs); same states as the OpenAI key. */
     public LiveData<KeyState> getPremiumKeyState(PremiumKeys.Provider p)
     {
@@ -353,15 +361,23 @@ public class SettingsViewModel extends AndroidViewModel
     /**
      * For a key value that is about to be saved (the field's change listener runs before the value is
      * stored). A key that differs from the stored one ends the old key's validation and the provider's
-     * pause: both belonged to the old key. The key itself is stored by the field's data store.
+     * pause: both belonged to the old key. The key itself is stored by the field's data store. A
+     * pause that ends here resumes the automatic scene audio of the books with a failed scene
+     * ({@link SceneAudioOrchestrator#resumeAfterPauseCleared}).
      */
     public void onPremiumKeyEdited(PremiumKeys.Provider p, String newValue)
     {
         String trimmed = newValue == null ? "" : newValue.trim();
         if (!trimmed.equals(PremiumKeys.getKey(getApplication(), p)))
         {
+            // Read before the clear wipes it.
+            boolean wasPaused = PremiumKeys.pausedReason(getApplication(), p) != null;
             PremiumKeys.clearValidation(getApplication(), p);
             PremiumKeys.clearPause(getApplication(), p);
+            if (wasPaused)
+            {
+                pauseEnded.run();
+            }
         }
         // The stored key is still the old one here, so the state is derived from the new value:
         // a new key is never validated (its hash is not the stored one) unless it is the validated key.
@@ -386,7 +402,14 @@ public class SettingsViewModel extends AndroidViewModel
             boolean stillCurrent = key.equals(PremiumKeys.getKey(getApplication(), p));
             if (stillCurrent && verdict == ApiKeyPreferences.Verdict.VALID)
             {
+                // Read before markValidated ends the pause; a pause that ends here resumes the
+                // automatic scene audio of the books with a failed scene.
+                boolean wasPaused = PremiumKeys.pausedReason(getApplication(), p) != null;
                 PremiumKeys.markValidated(getApplication(), p, key);
+                if (wasPaused)
+                {
+                    pauseEnded.run();
+                }
             }
             else if (stillCurrent && verdict == ApiKeyPreferences.Verdict.INVALID)
             {

@@ -1,5 +1,6 @@
 package com.nimbusbg.audiobookcanvas.data.local.dao;
 
+import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.room.Dao;
 import androidx.room.Insert;
@@ -80,4 +81,14 @@ public interface SceneDao extends BaseDao<Scene> {
     // shows in the scene list (which is ordered by start_offset).
     @Query("SELECT COUNT(*) FROM scene WHERE project_id = :projectId AND start_offset <= :startOffset")
     int countScenesUpTo(int projectId, long startOffset);
+
+    // The scene's stored premium failure in words, or null to clear it (a published page). Column
+    // write only, never a whole row: the job threads are this column's one writer.
+    @Query("UPDATE scene SET last_error = :error WHERE id = :sceneId")
+    void setLastError(int sceneId, @Nullable String error);
+
+    // Projects with at least one scene whose last premium job failed: the books the automatic
+    // path resumes when a provider's pause ends.
+    @Query("SELECT DISTINCT project_id FROM scene WHERE last_error IS NOT NULL")
+    List<Integer> getProjectIdsWithErrors();
 }

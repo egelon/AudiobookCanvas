@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -15,6 +16,7 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.lifecycle.Observer;
+import androidx.preference.PreferenceManager;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
@@ -23,6 +25,8 @@ import com.nimbusbg.audiobookcanvas.data.repository.SoundGenActivity;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
+import com.nimbusbg.audiobookcanvas.util.PremiumFailureText;
+import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SoundGenActivityText;
 import com.nimbusbg.audiobookcanvas.views.MainActivity;
 
@@ -34,8 +38,9 @@ import com.nimbusbg.audiobookcanvas.views.MainActivity;
  * Doze the radio/CPU out from under those executors, (b) hold a partial {@link
  * PowerManager.WakeLock} so the CPU stays awake with the screen off, and (c) show an
  * ongoing progress notification (also the FGS requirement): the chunk, the analysis
- * model's step, the phone's heat and, while the on-device sound generator works or waits,
- * its line ({@link #notificationText} says which goes where).
+ * model's step, the phone's heat, while the on-device sound generator works or waits,
+ * its line, and while a premium provider the scene jobs need is paused, why
+ * ({@link #notificationText} says which goes where).
  *
  * <p>Controlled with three intents:
  * <ul>
@@ -118,6 +123,15 @@ public class ProcessingService extends Service {
             refreshNotification();
         };
         SoundGenActivity.get().observeForever(soundGenObserver);
+        // A premium provider paused or resumed (a scene job's account-level failure, a key fixed in
+        // Settings): refresh, so the notification's pause line is current. Preferences keep their
+        // listeners weakly, so it lives in a field.
+        pauseListener = (prefs, key) -> {
+            if (PremiumKeys.isPauseKey(key)) {
+                refreshNotification();
+            }
+        };
+        PreferenceManager.getDefaultSharedPreferences(this).registerOnSharedPreferenceChangeListener(pauseListener);
     }
 
     /** Re-posts the notification with the latest counts; nothing to refresh until it is shown. */
@@ -135,6 +149,7 @@ public class ProcessingService extends Service {
     private String lastModelKey = "";
     private Observer<SoundGenActivity.State> soundGenObserver;
     private String lastSoundKey = "";
+    private SharedPreferences.OnSharedPreferenceChangeListener pauseListener;
     private boolean foreground;
     private int lastProcessed, lastTotal, lastCurrent;
 
@@ -180,6 +195,10 @@ public class ProcessingService extends Service {
         }
         if (soundGenObserver != null) {
             SoundGenActivity.get().removeObserver(soundGenObserver);
+        }
+        if (pauseListener != null) {
+            PreferenceManager.getDefaultSharedPreferences(this)
+                    .unregisterOnSharedPreferenceChangeListener(pauseListener);
         }
         releaseWakeLock();
         super.onDestroy();
@@ -265,7 +284,13 @@ public class ProcessingService extends Service {
         String[] soundLines = soundLines(sound);
         boolean soundsBusy = sound != null && (sound.phase == SoundGenActivity.Phase.LOADING
                 || sound.phase == SoundGenActivity.Phase.GENERATING);
-        String[] shown = notificationText(text, modelLine, heat, soundLines[0], soundLines[1], soundsBusy);
+        // A premium provider the scene jobs need is paused: say why and how it ends (preferences
+        // only; this never creates the scene-job queue).
+        PremiumKeys.Provider paused = SceneAudioOrchestrator.pausedProviderInUse(this);
+        String pausedReason = paused != null ? PremiumKeys.pausedReason(this, paused) : null;
+        String premiumPaused = pausedReason != null ? PremiumFailureText.banner(this, paused, pausedReason) : null;
+        String[] shown = notificationText(text, modelLine, heat, soundLines[0], soundLines[1], soundsBusy,
+                premiumPaused);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.processing_notification_title))
                 .setContentText(shown[0])
@@ -309,14 +334,17 @@ public class ProcessingService extends Service {
      * Pure: where the notification's lines go. [0] is the collapsed line: the chunk plus ONE more
      * thing, by priority a WORKING sound generator's line, the heat (on-device model), the
      * analysis step, a waiting generator's line. [1] is the expanded text, one line each in the
-     * order chunk, step, sounds, what is being made, heat; null when the chunk is all there is.
+     * order chunk, step, sounds, what is being made, heat, premium pause; null when the chunk is
+     * all there is.
      *
-     * @param soundsBusy the generator is loading or making a sound (not waiting, not failed): only
-     *                   then does its line take the collapsed place from the analysis step
+     * @param soundsBusy    the generator is loading or making a sound (not waiting, not failed): only
+     *                      then does its line take the collapsed place from the analysis step
+     * @param premiumPaused why automatic scene audio is paused for a premium provider; only ever a
+     *                      line of the expanded text, never the collapsed one
      */
     static String[] notificationText(String chunk, @Nullable String step, @Nullable String heat,
                                      @Nullable String sounds, @Nullable String soundsDetail,
-                                     boolean soundsBusy) {
+                                     boolean soundsBusy, @Nullable String premiumPaused) {
         String second = soundsBusy && sounds != null ? sounds
                 : heat != null ? heat
                 : step != null ? step
@@ -324,7 +352,7 @@ public class ProcessingService extends Service {
         String collapsed = second != null ? chunk + " · " + second : chunk;
         StringBuilder expanded = new StringBuilder(chunk);
         boolean more = false;
-        for (String line : new String[]{step, sounds, soundsDetail, heat}) {
+        for (String line : new String[]{step, sounds, soundsDetail, heat, premiumPaused}) {
             if (line != null) {
                 expanded.append('\n').append(line);
                 more = true;
