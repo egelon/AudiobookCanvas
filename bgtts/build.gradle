@@ -1,0 +1,56 @@
+// Bulgarian voice engine (release library): bgmtts2 ("Глас БГ", MIT) - a Java port of its text
+// frontend (normalizer, neural-stress input, G2P) plus a small JNI runner for its three ONNX graphs
+// on the ONNX Runtime that sherpa-onnx already ships in the APK (dlopen'd; no ORT dependency here).
+// No CPU-feature gate: plain arm64-v8a / x86_64. Model files are downloaded by the app, never
+// committed. See bgtts/README.md.
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'com.nimbusbg.bgtts'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        minSdk 29
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        externalNativeBuild {
+            cmake {
+                // Self-contained .so (nothing else in the APK ships libc++_shared.so); 16 KB page-size
+                // compatible ELF, as :kittentts.
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.all {
+            // -Dbgtts.fixture=<path>: run the parity test on a freshly generated fixture (README).
+            if (System.getProperty('bgtts.fixture') != null) {
+                systemProperty 'bgtts.fixture', System.getProperty('bgtts.fixture')
+            }
+            if (System.getProperty('bgtts.fuzz') != null) {
+                systemProperty 'bgtts.fuzz', System.getProperty('bgtts.fuzz')
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+}

@@ -43,6 +43,7 @@ import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
+import com.nimbusbg.audiobookcanvas.util.BgTtsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
@@ -216,6 +217,7 @@ public class SceneAudioOrchestrator
     private final TtsRepository ttsRepository;
     private final LocalTtsRepository localTtsRepository;
     private final KittenTtsRepository kittenTtsRepository;
+    private final BgTtsRepository bgTtsRepository;
     private final TranslationRepository translationRepository;
     private final SoundGenModelRepository soundGenModelRepository;
     private final SceneSoundSource sceneSoundSource;
@@ -277,6 +279,8 @@ public class SceneAudioOrchestrator
     private final Map<Integer, Integer> runningSceneNumbers = new ConcurrentHashMap<>();
     /** A Kitten engine release is already waiting for the queue to go idle. */
     private final AtomicBoolean kittenReleaseScheduled = new AtomicBoolean(false);
+    /** A Bulgarian engine release is already waiting for the queue to go idle. */
+    private final AtomicBoolean bgReleaseScheduled = new AtomicBoolean(false);
     /**
      * What each ACTIVELY-RUNNING job is doing (not merely queued — with a small job pool
      * a queue entry can wait minutes, and an indicator that long reads as stuck). Guarded
@@ -398,6 +402,7 @@ public class SceneAudioOrchestrator
         this.ttsRepository = new TtsRepository(application);
         this.localTtsRepository = new LocalTtsRepository(application);
         this.kittenTtsRepository = new KittenTtsRepository(application);
+        this.bgTtsRepository = new BgTtsRepository(application);
         this.translationRepository = new TranslationRepository(database);
         this.soundGenModelRepository = new SoundGenModelRepository(application);
         this.sceneSoundSource = new SceneSoundSource(application, database,
@@ -542,6 +547,21 @@ public class SceneAudioOrchestrator
             idleNotifier.runWhenIdle(() -> {
                 kittenReleaseScheduled.set(false);
                 KittenTtsRepository.releaseEngine(null);
+            });
+        }
+    }
+
+    /**
+     * Frees the Bulgarian engine (its graphs and ONNX Runtime arenas, a few hundred MB) once the queue
+     * drains, as {@link #scheduleKittenRelease} does for Kitten; it reloads in well under a second.
+     */
+    private void scheduleBgRelease()
+    {
+        if (bgReleaseScheduled.compareAndSet(false, true))
+        {
+            idleNotifier.runWhenIdle(() -> {
+                bgReleaseScheduled.set(false);
+                BgTtsRepository.releaseEngine(null);
             });
         }
     }
@@ -1184,7 +1204,9 @@ public class SceneAudioOrchestrator
         // legacy block-named clips, and the obsolete voice-mode marker. The folder is shared
         // with other books, so the live set is every project's. The preferred engine's clips
         // stay live too, so a temporary fallback never evicts them.
-        gcOrphanClips(projectId, folder, gcLiveModes(preferredMode, mode), preferredMode, activeLang);
+        gcOrphanClips(projectId, folder,
+                gcLiveModes(preferredMode, mode, activeLang != null ? activeLang : bookLang),
+                preferredMode, activeLang);
 
         // 1) Synthesize every line whose clip is missing (warm clips are free).
         JobFailure jobFailure = new JobFailure();
@@ -1572,6 +1594,12 @@ public class SceneAudioOrchestrator
                 Log.e(TAG, "Kitten model failed to load — not baking");
                 return null;
             }
+            if (mode == VoiceMode.BG_NEURAL && !bgTtsRepository.awaitEngineLoaded())
+            {
+                // Same as LOCAL_NEURAL: no bake rather than a page missing every new line.
+                Log.e(TAG, "Bulgarian model failed to load — not baking");
+                return null;
+            }
             if (VoicePreferences.isPremium(mode)
                     && !PremiumKeys.isReady(application, providerOf(mode)))
             {
@@ -1585,6 +1613,10 @@ public class SceneAudioOrchestrator
             if (mode == VoiceMode.KITTEN)
             {
                 scheduleKittenRelease();
+            }
+            if (mode == VoiceMode.BG_NEURAL)
+            {
+                scheduleBgRelease();
             }
             final CountDownLatch allLines = new CountDownLatch(toSynthesize.size());
             final AtomicInteger done = new AtomicInteger(0);
@@ -1623,6 +1655,10 @@ public class SceneAudioOrchestrator
                 else if (mode == VoiceMode.LOCAL_NEURAL)
                 {
                     synthesizeLocal(input.text, voice, lang, new File(folder, clipName), advance);
+                }
+                else if (mode == VoiceMode.BG_NEURAL)
+                {
+                    synthesizeBg(input.text, voice, lang, new File(folder, clipName), advance);
                 }
                 else if (mode == VoiceMode.KITTEN)
                 {
@@ -1731,6 +1767,17 @@ public class SceneAudioOrchestrator
             String gender = character != null ? character.getGender() : null;
             return KittenVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
         }
+        if (mode == VoiceMode.BG_NEURAL)
+        {
+            // Same contract, over the Bulgarian catalog.
+            if (BgTtsVoices.isBgVoice(stored))
+            {
+                return stored.trim();
+            }
+            String name = character != null ? character.getName() : speaker;
+            String gender = character != null ? character.getGender() : null;
+            return BgTtsVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
+        }
         if (mode == VoiceMode.SONIOX)
         {
             // Same contract again, over the Soniox catalog: never another engine's voice.
@@ -1834,7 +1881,7 @@ public class SceneAudioOrchestrator
                 return new SpokenInput(PerformanceTags.elevenLabsText(line.getMood(),
                         line.getPerformance(), spokenText, translated), null);
             default:
-                // ON_DEVICE / LOCAL_NEURAL speak plain text.
+                // ON_DEVICE / LOCAL_NEURAL / BG_NEURAL speak plain text.
                 return new SpokenInput(spokenText, null);
         }
     }
@@ -2256,6 +2303,32 @@ public class SceneAudioOrchestrator
         return Math.min(0.5, 0.5 * (linesDone + partial) / totalLines);
     }
 
+    private void synthesizeBg(String spokenText, String voice, String lang, File clip, Runnable advance)
+    {
+        bgTtsRepository.synthesizeToFile(spokenText, voice, lang, clip, new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+                // One engine thread for all jobs: starting is progress (see synthesizeLocal).
+                touchSynthesis();
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                advance.run();
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e(TAG, "Bulgarian TTS error for " + s);
+                advance.run();
+            }
+        });
+    }
+
     private void synthesizeKitten(String spokenText, String voice, String lang, File clip,
                                   Runnable advance,
                                   java.util.function.BiConsumer<Integer, Integer> pieceProgress)
@@ -2302,8 +2375,9 @@ public class SceneAudioOrchestrator
         VoiceMode mode = probeEffectiveMode(preferred, speechLang);
         if (mode != preferred)
         {
-            Log.w(TAG, preferred + " unavailable for " + speechLang + " (unsupported device, model "
-                    + "missing or language unsupported) — using the Android TTS engine for this job");
+            Log.w(TAG, preferred + " → " + mode + " for " + speechLang + (mode == VoiceMode.BG_NEURAL
+                    ? " (the Bulgarian model speaks Bulgarian for the on-device model choices)"
+                    : " (unsupported device, model missing or language unsupported)"));
         }
         return mode;
     }
@@ -2313,7 +2387,9 @@ public class SceneAudioOrchestrator
     {
         boolean localReady = preferred == VoiceMode.LOCAL_NEURAL && localTtsRepository.isReady(speechLang);
         boolean kittenReady = preferred == VoiceMode.KITTEN && kittenTtsRepository.isReady(speechLang);
-        return resolveEffectiveMode(preferred, localReady, kittenReady);
+        boolean bgReady = VoicePreferences.prefersBulgarianModel(preferred, speechLang)
+                && bgTtsRepository.isReady(speechLang);
+        return resolveEffectiveMode(preferred, localReady, kittenReady, bgReady);
     }
 
     /**
@@ -2323,6 +2399,23 @@ public class SceneAudioOrchestrator
      */
     static VoiceMode resolveEffectiveMode(VoiceMode preferred, boolean localReady, boolean kittenReady)
     {
+        return resolveEffectiveMode(preferred, localReady, kittenReady, false);
+    }
+
+    /**
+     * Pure: as {@link #resolveEffectiveMode(VoiceMode, boolean, boolean)}, but first an on-device MODEL
+     * choice (LOCAL_NEURAL or KITTEN) becomes BG_NEURAL when {@code bgReady}: the speech is Bulgarian
+     * ({@link VoicePreferences#prefersBulgarianModel}) and the Bulgarian model is installed on a
+     * supported device. Without it the old rules apply (Supertonic speaks Bulgarian too; Kitten falls
+     * back to the Android engine). {@code bgReady} for any other preferred mode is ignored.
+     */
+    static VoiceMode resolveEffectiveMode(VoiceMode preferred, boolean localReady, boolean kittenReady,
+                                          boolean bgReady)
+    {
+        if (bgReady && (preferred == VoiceMode.LOCAL_NEURAL || preferred == VoiceMode.KITTEN))
+        {
+            return VoiceMode.BG_NEURAL;
+        }
         if (preferred == VoiceMode.LOCAL_NEURAL && !localReady)
         {
             return VoiceMode.ON_DEVICE;
@@ -2341,8 +2434,22 @@ public class SceneAudioOrchestrator
      */
     static Set<VoiceMode> gcLiveModes(VoiceMode preferred, VoiceMode effective)
     {
+        return gcLiveModes(preferred, effective, null);
+    }
+
+    /**
+     * Pure: {@link #gcLiveModes(VoiceMode, VoiceMode)}, plus BG_NEURAL whenever the Bulgarian model is
+     * the preferred engine's voice for {@code speechLang} ({@link VoicePreferences#prefersBulgarianModel}):
+     * a job that fell back while that model is missing or re-downloading must not evict its clips.
+     */
+    static Set<VoiceMode> gcLiveModes(VoiceMode preferred, VoiceMode effective, @Nullable String speechLang)
+    {
         Set<VoiceMode> modes = EnumSet.of(effective);
         modes.add(preferred);
+        if (VoicePreferences.prefersBulgarianModel(preferred, speechLang))
+        {
+            modes.add(VoiceMode.BG_NEURAL);
+        }
         return modes;
     }
 
@@ -2360,6 +2467,8 @@ public class SceneAudioOrchestrator
                 return mode.name() + "/" + LocalTtsRepository.CLIP_KEY;
             case KITTEN:
                 return mode.name() + "/" + KittenTtsRepository.CLIP_KEY;
+            case BG_NEURAL:
+                return mode.name() + "/" + BgTtsRepository.CLIP_KEY;
             case SONIOX:
                 return mode.name() + "/" + SonioxTtsRepository.CLIP_KEY;
             case ELEVENLABS:
@@ -2574,7 +2683,8 @@ public class SceneAudioOrchestrator
         LineClipSweeper.sweep(database, folder, projectId, (id, bookLang) -> id == projectId
                 ? jobModes
                 : gcLiveModes(preferredMode,
-                        probeEffectiveMode(preferredMode, activeLang != null ? activeLang : bookLang)));
+                        probeEffectiveMode(preferredMode, activeLang != null ? activeLang : bookLang),
+                        activeLang != null ? activeLang : bookLang));
     }
 
     /** The scene whose span contains {@code startByte} (the line-membership tie-break). */

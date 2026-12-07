@@ -12,6 +12,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.google.gson.Gson;
+import com.nimbusbg.audiobookcanvas.data.repository.BgTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.ModelActivity;
 import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
@@ -62,6 +63,7 @@ import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.SpanResolver;
 import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
+import com.nimbusbg.audiobookcanvas.util.BgTtsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
 import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
@@ -241,9 +243,17 @@ public class ProcessTextFileViewModel extends AndroidViewModel
         // Auto-assign a gender-appropriate voice from the ACTIVE engine's catalog (OpenAI,
         // Supertonic, Kitten, Soniox or ElevenLabs, round-robin so same-gender characters
         // differ); the Android engine falls back to a random on-device voice.
+        final BgTtsRepository bgTtsRepository = new BgTtsRepository(application);
         voiceNameProvider = (gender) ->
         {
             VoiceMode mode = VoicePreferences.getVoiceMode(application);
+            // A Bulgarian book read by the Bulgarian model gets that model's voices (reads file sizes:
+            // the provider runs on the database executor).
+            String bookLang = chainLanguage();
+            if (VoicePreferences.prefersBulgarianModel(mode, bookLang) && bgTtsRepository.isReady(bookLang))
+            {
+                return BgTtsVoices.voiceForGender(gender, openAiVoiceSeq.getAndIncrement());
+            }
             if (mode == VoiceMode.OPENAI)
             {
                 return VoicePreferences.openAiVoiceForGender(gender, openAiVoiceSeq.getAndIncrement());

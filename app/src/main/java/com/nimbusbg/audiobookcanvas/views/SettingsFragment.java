@@ -19,6 +19,7 @@ import androidx.preference.PreferenceFragmentCompat;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.repository.BgTtsModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
@@ -44,6 +45,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
     private static final String KEY_SUPERTONIC_MODEL = "supertonic_model";
     private static final String KEY_KITTEN_MODEL = "kitten_model";
     private static final String KEY_KITTEN_LICENCE = "kitten_licence";
+    private static final String KEY_BG_TTS_MODEL = "bg_tts_model";
     private static final String KEY_SOUNDGEN_MODEL = "soundgen_model";
     private static final String KEY_SOUNDGEN_LICENCE = "soundgen_licence";
     private static final String SOUNDGEN_NOTICE_ASSET = "soundgen/NOTICE.txt";
@@ -721,6 +723,94 @@ public class SettingsFragment extends PreferenceFragmentCompat
         });
 
         setUpKitten(enginePreference);
+        setUpBgTts();
+    }
+
+    /**
+     * The Bulgarian voice model row: download / resume / remove. Not an engine choice of its own:
+     * with an on-device model engine chosen, a Bulgarian book is read by it once installed
+     * ({@code VoicePreferences.forSpeech}). Hidden on a device whose ABI it cannot run on.
+     */
+    private void setUpBgTts()
+    {
+        Preference modelPreference = findPreference(KEY_BG_TTS_MODEL);
+        if (modelPreference == null)
+        {
+            return;
+        }
+        if (!settingsViewModel.isBgTtsSupported())
+        {
+            modelPreference.setVisible(false);
+            return;
+        }
+        settingsViewModel.getBgTtsModelState().observe(this, state -> {
+            switch (state.status)
+            {
+                case DOWNLOADING:
+                    modelPreference.setEnabled(false);
+                    modelPreference.setSummary("retrying".equals(state.detail)
+                            ? getString(R.string.bg_tts_model_summary_retrying, state.percent)
+                            : getString(R.string.bg_tts_model_summary_downloading, state.percent));
+                    break;
+                case PAUSED:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(getString(R.string.bg_tts_model_summary_paused, state.percent));
+                    break;
+                case INSTALLED:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(R.string.bg_tts_model_summary_installed);
+                    break;
+                case ERROR:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(getString(R.string.bg_tts_model_summary_error,
+                            state.detail != null ? state.detail : "?"));
+                    break;
+                default:
+                    modelPreference.setEnabled(true);
+                    modelPreference.setSummary(R.string.bg_tts_model_summary_missing);
+                    break;
+            }
+        });
+        modelPreference.setOnPreferenceClickListener(preference -> {
+            BgTtsModelRepository.State state = settingsViewModel.getBgTtsModelState().getValue();
+            boolean installed = state != null && state.status == BgTtsModelRepository.Status.INSTALLED;
+            boolean resumable = !installed && state != null && state.percent > 0
+                    && (state.status == BgTtsModelRepository.Status.PAUSED
+                    || state.status == BgTtsModelRepository.Status.ERROR);
+            String message;
+            if (installed)
+            {
+                message = getString(R.string.bg_tts_delete_message);
+            }
+            else if (resumable)
+            {
+                long leftMb = BgTtsModelRepository.DOWNLOAD_BYTES / (1024 * 1024) * (100 - state.percent) / 100;
+                message = getString(R.string.bg_tts_resume_message, state.percent, leftMb);
+            }
+            else
+            {
+                message = getString(R.string.bg_tts_download_message);
+            }
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(installed ? R.string.bg_tts_delete_title
+                            : resumable ? R.string.kitten_resume_title : R.string.bg_tts_download_title)
+                    .setMessage(message)
+                    .setPositiveButton(installed ? R.string.kitten_delete_confirm
+                                    : resumable ? R.string.kitten_resume_confirm : R.string.kitten_download_confirm,
+                            (dialog, which) -> {
+                                if (installed)
+                                {
+                                    settingsViewModel.deleteBgTtsModel();
+                                }
+                                else
+                                {
+                                    settingsViewModel.downloadBgTtsModel();
+                                }
+                            })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        });
     }
 
     /**

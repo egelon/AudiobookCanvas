@@ -152,6 +152,11 @@
             android:persistent="false"
             android:selectable="false"
             app:summary="@string/kitten_model_licence" />
+        <Preference
+            android:key="bg_tts_model"
+            android:persistent="false"
+            android:title="@string/bg_tts_model_title"
+            app:summary="@string/bg_tts_model_summary_missing" />
         <SwitchPreferenceCompat
             app:widgetLayout="@layout/misc_preference_material_switch"
             android:defaultValue="true"

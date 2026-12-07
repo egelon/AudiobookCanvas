@@ -17,6 +17,8 @@ rootProject.name = "Audiobook Canvas"
 include ':app'
 // KittenTTS 2 voice engine (llama.cpp LM + ONNX decoder, arm64, CPU-gated). See kittentts/README.md.
 include ':kittentts'
+// Bulgarian voice engine (bgmtts2: Java frontend + ONNX graphs on sherpa-onnx's ONNX Runtime). See bgtts/README.md.
+include ':bgtts'
 // DEBUG-ONLY on-device LLM spike (upstream llama.cpp JNI). See llamaspike/README.md.
 include ':llamaspike'
 // Sound-effect generation engine (Stable Audio 3 small-sfx on LiteRT, release library). See soundgen/README.md.

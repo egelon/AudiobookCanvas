@@ -24,6 +24,9 @@ import com.nimbusbg.audiobookcanvas.data.repository.PremiumFailure;
 import com.nimbusbg.audiobookcanvas.data.repository.SonioxTtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TtsRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenTtsRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.BgTtsRepository;
+import com.nimbusbg.audiobookcanvas.util.BgTtsVoices;
+import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
 import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
 import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
@@ -50,6 +53,7 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     private final TtsRepository ttsRepository;
     private final LocalTtsRepository localTtsRepository;
     private final KittenTtsRepository kittenTtsRepository;
+    private final BgTtsRepository bgTtsRepository;
     private final SonioxTtsRepository sonioxTtsRepository;
     private final ElevenLabsTtsRepository elevenLabsTtsRepository;
     private int projectId;
@@ -79,6 +83,7 @@ public class CharacterSettingsViewModel extends AndroidViewModel
         this.ttsRepository = new TtsRepository(application);
         this.localTtsRepository = new LocalTtsRepository(application);
         this.kittenTtsRepository = new KittenTtsRepository(application);
+        this.bgTtsRepository = new BgTtsRepository(application);
         this.sonioxTtsRepository = new SonioxTtsRepository(application);
         this.elevenLabsTtsRepository = new ElevenLabsTtsRepository(application);
         this.gptApiRepository = new GptApiRepository(application);
@@ -147,11 +152,35 @@ public class CharacterSettingsViewModel extends AndroidViewModel
     }
     
     /**
-     * @return the active voice mode (ON_DEVICE vs OPENAI) resolved from preferences.
+     * @return the engine whose voices this book is spoken with: the Settings choice, except that an
+     *         on-device model choice speaks Bulgarian with the Bulgarian model when it is installed
+     *         ({@link VoicePreferences#forSpeech}; the scene job's rule agrees). The speech language is
+     *         the translation target while translation is on, else the book's. Reads a few file sizes.
      */
     public VoiceMode getVoiceMode()
     {
-        return VoicePreferences.getVoiceMode(getApplication());
+        VoiceMode preferred = VoicePreferences.getVoiceMode(getApplication());
+        String speechLang = speechLanguage();
+        boolean bgReady = VoicePreferences.prefersBulgarianModel(preferred, speechLang)
+                && bgTtsRepository.isReady(speechLang);
+        return VoicePreferences.forSpeech(preferred, speechLang, bgReady);
+    }
+
+    /** The language lines are spoken in: the translation target while translation is on, else the book's. */
+    private String speechLanguage()
+    {
+        if (TranslationPreferences.isTranslateEnabled(getApplication()))
+        {
+            return TranslationPreferences.getTargetLanguage(getApplication());
+        }
+        MetadataWithCharacters metadata = metadataWithCharacters != null ? metadataWithCharacters.getValue() : null;
+        return metadata != null && metadata.audiobookData != null ? metadata.audiobookData.getLanguage() : null;
+    }
+
+    /** @return the Bulgarian model's voice ids (spinner contents in BG_NEURAL mode). */
+    public List<String> getBgVoices()
+    {
+        return BgTtsVoices.ALL_VOICES;
     }
 
     /** @return the Supertonic voice ids (used to populate the spinner in LOCAL_NEURAL mode). */
@@ -196,30 +225,36 @@ public class CharacterSettingsViewModel extends AndroidViewModel
      */
     public void previewVoice(String voice)
     {
-        if (getVoiceMode() == VoiceMode.ON_DEVICE)
+        VoiceMode mode = getVoiceMode();
+        if (mode == VoiceMode.ON_DEVICE)
         {
             ttsRepository.playVoiceSample(voice, voiceSampleText);
             return;
         }
-        if (getVoiceMode() == VoiceMode.LOCAL_NEURAL)
+        if (mode == VoiceMode.BG_NEURAL)
+        {
+            previewBgVoice(voice);
+            return;
+        }
+        if (mode == VoiceMode.LOCAL_NEURAL)
         {
             previewLocalVoice(voice);
             return;
         }
 
-        if (getVoiceMode() == VoiceMode.KITTEN)
+        if (mode == VoiceMode.KITTEN)
         {
             previewKittenVoice(voice);
             return;
         }
 
-        if (getVoiceMode() == VoiceMode.SONIOX)
+        if (mode == VoiceMode.SONIOX)
         {
             previewPremiumVoice(VoiceMode.SONIOX, voice, sonioxTtsRepository::synthesize);
             return;
         }
 
-        if (getVoiceMode() == VoiceMode.ELEVENLABS)
+        if (mode == VoiceMode.ELEVENLABS)
         {
             previewPremiumVoice(VoiceMode.ELEVENLABS, voice, elevenLabsTtsRepository::synthesize);
             return;
@@ -302,6 +337,37 @@ public class CharacterSettingsViewModel extends AndroidViewModel
             public void OnUtteranceError(String s)
             {
                 Log.e("CharacterSettingsVM", "Supertonic preview failed for " + voice);
+            }
+        });
+    }
+
+    /**
+     * Bulgarian-model preview: a fixed Bulgarian sentence on the engine's own thread into one reused WAV,
+     * then posted to {@link #getSampleReady()}. Only reached while the model is ready ({@link #getVoiceMode}).
+     */
+    private void previewBgVoice(String voice)
+    {
+        File sample = mediaStorageRepository.getAudioFile(
+                mediaStorageRepository.getAppDirectory().getAbsolutePath(), "voice_sample.wav");
+        bgTtsRepository.synthesizeToFile("Ето как звучи избраният глас.", voice, "bg_BG", sample,
+                new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                sampleReady.postValue(sample.getAbsolutePath());
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e("CharacterSettingsVM", "Bulgarian preview failed for " + voice);
+                previewError.postValue(R.string.bg_tts_preview_failed);
             }
         });
     }

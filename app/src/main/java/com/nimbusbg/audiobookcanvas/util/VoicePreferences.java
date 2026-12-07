@@ -32,7 +32,14 @@ public final class VoicePreferences {
         /** Synthesize through Soniox's cloud TTS on the user's own key (premium; never falls back). */
         SONIOX,
         /** Synthesize through ElevenLabs' cloud TTS on the user's own key (premium; never falls back). */
-        ELEVENLABS
+        ELEVENLABS,
+        /**
+         * Synthesize on the device with the downloaded Bulgarian model, bgmtts2 ({@code :bgtts}). NEVER
+         * chosen or stored in Settings ({@link #resolveMode} never returns it): it is what an on-device
+         * MODEL choice ({@link #LOCAL_NEURAL} or {@link #KITTEN}) means for Bulgarian speech while that
+         * model is installed ({@link #forSpeech}).
+         */
+        BG_NEURAL
     }
 
     /** Preference key for the "Voice engine" choice (ListPreference: system / local_neural / kitten / openai / soniox / elevenlabs). */
@@ -125,7 +132,7 @@ public final class VoicePreferences {
         return legacyHq ? VoiceMode.OPENAI : VoiceMode.ON_DEVICE;
     }
 
-    /** The {@link #KEY_VOICE_ENGINE} value that selects {@code mode}. */
+    /** The {@link #KEY_VOICE_ENGINE} value that selects {@code mode} ({@code BG_NEURAL} is never stored: "system"). */
     public static String engineValueFor(VoiceMode mode) {
         switch (mode) {
             case LOCAL_NEURAL:
@@ -141,6 +148,26 @@ public final class VoicePreferences {
             default:
                 return ENGINE_SYSTEM;
         }
+    }
+
+    /**
+     * Pure: the on-device MODEL choices ({@link VoiceMode#LOCAL_NEURAL}, {@link VoiceMode#KITTEN})
+     * speak Bulgarian with the Bulgarian model whenever it is ready, whatever the chosen one is.
+     */
+    public static boolean prefersBulgarianModel(VoiceMode preferred, String speechLang) {
+        return (preferred == VoiceMode.LOCAL_NEURAL || preferred == VoiceMode.KITTEN)
+                && BgTtsVoices.supportsLanguage(speechLang);
+    }
+
+    /**
+     * Pure: the engine whose voices a book in {@code speechLang} is spoken with, before any fallback
+     * for a missing model: {@link VoiceMode#BG_NEURAL} when {@link #prefersBulgarianModel} and the
+     * Bulgarian model is ready ({@code bgReady}), else {@code preferred}. The voice picker and the
+     * automatic voice assignment ask it; the scene job's own rule is
+     * {@code SceneAudioOrchestrator.resolveEffectiveMode}, which agrees.
+     */
+    public static VoiceMode forSpeech(VoiceMode preferred, String speechLang, boolean bgReady) {
+        return bgReady && prefersBulgarianModel(preferred, speechLang) ? VoiceMode.BG_NEURAL : preferred;
     }
 
     /**

@@ -9,6 +9,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.BgTtsModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
@@ -54,6 +55,7 @@ public class SettingsViewModel extends AndroidViewModel
     private final GptApiRepository gptApiRepository;
     private final SupertonicModelRepository supertonicModelRepository;
     private final KittenModelRepository kittenModelRepository;
+    private final BgTtsModelRepository bgTtsModelRepository;
     private final SoundGenModelRepository soundGenModelRepository;
     private final MutableLiveData<KeyState> keyState = new MutableLiveData<>();
 
@@ -63,6 +65,7 @@ public class SettingsViewModel extends AndroidViewModel
         gptApiRepository = new GptApiRepository(application);
         supertonicModelRepository = new SupertonicModelRepository(application);
         kittenModelRepository = new KittenModelRepository(application);
+        bgTtsModelRepository = new BgTtsModelRepository(application);
         soundGenModelRepository = new SoundGenModelRepository(application);
         refreshKeyState();
         refreshCloudKeyState();
@@ -88,6 +91,28 @@ public class SettingsViewModel extends AndroidViewModel
     public void deleteSupertonicModel()
     {
         supertonicModelRepository.delete();
+    }
+
+    /** Process-wide install state of the Bulgarian voice model (survives this screen). */
+    public LiveData<BgTtsModelRepository.State> getBgTtsModelState()
+    {
+        return bgTtsModelRepository.getState();
+    }
+
+    public void downloadBgTtsModel()
+    {
+        bgTtsModelRepository.download();
+    }
+
+    public void deleteBgTtsModel()
+    {
+        bgTtsModelRepository.delete();
+    }
+
+    /** Device can run the Bulgarian model (an arm64-v8a or x86_64 ABI; no CPU gate). */
+    public boolean isBgTtsSupported()
+    {
+        return com.nimbusbg.bgtts.BgTtsSupport.isDeviceSupported();
     }
 
     /** Process-wide install state of the Kitten model (survives this screen). */
