@@ -3,6 +3,9 @@ package com.nimbusbg.audiobookcanvas.data.analysis;
 import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 import com.nimbusbg.audiobookcanvas.data.local.entities.AmbienceAsset;
@@ -66,14 +69,28 @@ public final class SoundscapeSelector {
 
     /**
      * Ambience-bus budget: all concurrent BED layers together must sit at or below
-     * this. Split across beds by relative prominence so three beds don't turn to mud
+     * this. Split across beds by relative prominence so four beds don't turn to mud
      * (a lone bed takes the whole budget and still sits low in the mix).
      */
     static final int BED_BUS_BUDGET = 15;
-    /** At most this many concurrent BED layers per scene (lowest-prominence dropped past it). */
-    static final int MAX_BEDS = 3;
-    /** At most this many concurrent ONESHOT layers per scene (lowest-prominence dropped past it). */
-    static final int MAX_ONESHOT_POOLS = 3;
+    /**
+     * At most this many concurrent BED layers per scene (lowest-prominence dropped past it):
+     * the place bed, up to two layered beds the text describes (weather, fire, a crowd, a
+     * vehicle) and a mood bed (owner decision 2026-12-03, raised from 3).
+     */
+    static final int MAX_BEDS = 4;
+    /**
+     * At most this many ONESHOT layers (distinct keys) per scene, lowest-prominence dropped past it; each
+     * fires at its text moments (owner decision 2026-12-02, raised from 3).
+     */
+    static final int MAX_ONESHOT_POOLS = 6;
+    /**
+     * A one-shot the timing pass looked at and could not pin to a text moment (an empty {@code at}) fires at
+     * most this often, at random: sparse, never a pattern (owner decision 2026-12-02). A one-shot it never
+     * looked at (no timing: a failed timing pass, a book made before it) keeps the
+     * cue's density.
+     */
+    static final int UNTIMED_ONESHOT_MAX_PER_MIN = 1;
     /** The genre-neutral bundle every project owns; used as the precedence fallback below the project genre. */
     static final String CORE_BUNDLE = "core";
     /** Cue-object {@code role} values (the {@code sound_cues} JSON), matched case-insensitively. */
@@ -138,19 +155,28 @@ public final class SoundscapeSelector {
             return out;
         }
         List<CueJson> raw;
+        List<CueTiming> timing = new ArrayList<>();
         try {
             raw = new Gson().fromJson(soundCuesJson, CUE_LIST_TYPE);
+            if (raw != null) {
+                JsonArray items = JsonParser.parseString(soundCuesJson).getAsJsonArray();
+                for (JsonElement item : items) {
+                    timing.add(item.isJsonObject() ? CueTiming.fromCue(item.getAsJsonObject()) : null);
+                }
+            }
         } catch (RuntimeException malformed) {
             return out; // never throw — a bad cue array simply yields no cues.
         }
         if (raw == null) {
             return out;
         }
-        for (CueJson c : raw) {
+        for (int i = 0; i < raw.size(); i++) {
+            CueJson c = raw.get(i);
             if (c == null) {
                 continue;
             }
-            out.add(new SoundCue(c.key, c.role, c.intensity, c.prominence, c.densityPerMin, c.distance));
+            out.add(new SoundCue(c.key, c.role, c.intensity, c.prominence, c.densityPerMin, c.distance,
+                    i < timing.size() ? timing.get(i) : null));
         }
         return out;
     }
@@ -199,14 +225,18 @@ public final class SoundscapeSelector {
      * neither {@code bed} nor {@code oneshot}. Otherwise the cue's category is
      * {@link #CATEGORY_BED} for role {@code bed} and {@link #CATEGORY_ONESHOT} for role
      * {@code oneshot}, and {@code lookup} is asked for the asset. A null answer drops only
-     * that cue.
+     * that cue. A cue with a {@link SemanticVocabulary#BODY_KEYS} key (a character's own body or
+     * voice sound) is skipped on every path: the voice engines perform those.
      *
      * <p><b>Caps:</b> at most {@link #MAX_BEDS} beds and {@link #MAX_ONESHOT_POOLS} one-shots;
      * the lowest-{@code prominence} cues beyond a cap are dropped (ties keep the lowest asset
-     * id). <b>Volume:</b> concurrent BED prominences are normalized so their volumes sum to at
-     * most {@link #BED_BUS_BUDGET}; one-shots use {@link #ONESHOT_VOLUME} scaled by prominence
-     * out of 10. One-shot frequency comes from {@code cue.densityPerMin}, defaulting to
-     * {@link #oneshotFrequencyFor(int)} when null.
+     * id), except that the scene's overall bed (its first {@link SemanticVocabulary#isSettingKey}
+     * bed) is always kept, first. <b>Volume:</b> concurrent BED prominences are normalized so
+     * their volumes sum to at most {@link #BED_BUS_BUDGET}; one-shots use {@link #ONESHOT_VOLUME}
+     * scaled by prominence out of 10. One-shot frequency comes from {@code cue.densityPerMin},
+     * defaulting to {@link #oneshotFrequencyFor(int)} when null; at most
+     * {@link #UNTIMED_ONESHOT_MAX_PER_MIN} for a one-shot the timing pass found no moment for. Each layer
+     * carries its cue's {@link CueTiming} (null = untimed).
      *
      * @param lookup picks each cue's asset; a null lookup resolves nothing.
      * @return beds first (in cue order, post-cap) then one-shots, plus whatever keys the
@@ -226,6 +256,9 @@ public final class SoundscapeSelector {
         for (SoundCue cue : cues) {
             if (cue == null || cue.key == null || !SemanticVocabulary.contains(cue.key)) {
                 continue; // review-note validation: unknown keys are dropped.
+            }
+            if (SemanticVocabulary.BODY_KEYS.contains(cue.key)) {
+                continue; // a character's own body / voice sound is the voice engine's, never an effect
             }
             String role = cue.role == null ? "" : cue.role.trim().toLowerCase(Locale.ROOT);
             final String category;
@@ -249,8 +282,26 @@ public final class SoundscapeSelector {
             }
         }
 
-        // Caps: keep the highest-prominence cues, drop the rest (ties -> lowest asset id).
-        beds = applyCap(beds, MAX_BEDS);
+        // Caps: keep the highest-prominence cues, drop the rest (ties -> lowest asset id). The
+        // scene's OVERALL bed (its first setting-key bed, the place itself) is always kept: a
+        // layered bed may start late, and without it the scene would be silent until then.
+        Resolved overall = null;
+        for (Resolved r : beds) {
+            if (SemanticVocabulary.isSettingKey(r.cue.key)) {
+                overall = r;
+                break;
+            }
+        }
+        if (overall != null && beds.size() > MAX_BEDS) {
+            List<Resolved> others = new ArrayList<>(beds);
+            others.remove(overall);
+            List<Resolved> kept = new ArrayList<>();
+            kept.add(overall);
+            kept.addAll(applyCap(others, MAX_BEDS - 1));
+            beds = kept;
+        } else {
+            beds = applyCap(beds, MAX_BEDS);
+        }
         oneshots = applyCap(oneshots, MAX_ONESHOT_POOLS);
 
         // Beds: normalize concurrent prominences onto the ambience-bus budget.
@@ -259,19 +310,50 @@ public final class SoundscapeSelector {
             bedProminenceSum += Math.max(0, r.cue.prominence);
         }
         int bedCount = beds.size();
-        for (Resolved r : beds) {
-            layers.add(new SceneLayerSpec(
-                    r.asset.getId(), ROLE_BED,
-                    bedVolume(r.cue.prominence, bedProminenceSum, bedCount), null));
+        int[] bedVolumes = new int[bedCount];
+        int bedVolumeSum = 0;
+        for (int i = 0; i < bedCount; i++) {
+            bedVolumes[i] = bedVolume(beds.get(i).cue.prominence, bedProminenceSum, bedCount);
+            bedVolumeSum += bedVolumes[i];
+        }
+        // Each share is rounded on its own, so the rounded shares can pass the budget (4.5 + 4 +
+        // 3.5 + 3 -> 16). Take the excess back one unit at a time from the bed that rounding
+        // raised the most (ties: the later bed). A set that fits keeps its volumes unchanged.
+        while (bedVolumeSum > BED_BUS_BUDGET && bedProminenceSum > 0) {
+            int pick = -1;
+            double most = -Double.MAX_VALUE;
+            for (int i = 0; i < bedCount; i++) {
+                double exact = (double) BED_BUS_BUDGET * Math.max(0, beds.get(i).cue.prominence)
+                        / bedProminenceSum;
+                double raised = bedVolumes[i] - exact;
+                if (bedVolumes[i] > 0 && raised >= most) {
+                    most = raised;
+                    pick = i;
+                }
+            }
+            if (pick < 0) {
+                break;
+            }
+            bedVolumes[pick]--;
+            bedVolumeSum--;
+        }
+        for (int i = 0; i < bedCount; i++) {
+            layers.add(new SceneLayerSpec(beds.get(i).asset.getId(), ROLE_BED, bedVolumes[i], null,
+                    beds.get(i).cue.timing));
         }
 
-        // One-shots: prominence-scaled volume; density from the cue (default by intensity).
+        // One-shots: prominence-scaled volume; density from the cue (default by intensity). A one-shot
+        // the timing pass looked at and could not pin to a text moment (an EMPTY 'at') fires sparsely;
+        // one it was never asked about (no timing: a failed pass, an older book) keeps it.
         for (Resolved r : oneshots) {
             Integer freq = r.cue.densityPerMin != null
                     ? Math.max(0, r.cue.densityPerMin)
                     : oneshotFrequencyFor(r.cue.intensity);
+            if (r.cue.timing != null && r.cue.timing.isAtGiven() && r.cue.timing.getAt().isEmpty()) {
+                freq = Math.min(freq, UNTIMED_ONESHOT_MAX_PER_MIN);
+            }
             layers.add(new SceneLayerSpec(
-                    r.asset.getId(), ROLE_ONESHOT, oneshotVolume(r.cue.prominence), freq));
+                    r.asset.getId(), ROLE_ONESHOT, oneshotVolume(r.cue.prominence), freq, r.cue.timing));
         }
 
         return new ResolveResult(layers, unowned);
@@ -482,19 +564,27 @@ public final class SoundscapeSelector {
         private final String role;
         private final int volume;
         private final Integer oneshotFrequencyPerMin; // null for a bed
+        @Nullable private final CueTiming timing;     // where it is heard; null = untimed
 
         public SceneLayerSpec(int assetId, String role, int volume,
                               Integer oneshotFrequencyPerMin) {
+            this(assetId, role, volume, oneshotFrequencyPerMin, null);
+        }
+
+        public SceneLayerSpec(int assetId, String role, int volume,
+                              Integer oneshotFrequencyPerMin, @Nullable CueTiming timing) {
             this.assetId = assetId;
             this.role = role;
             this.volume = volume;
             this.oneshotFrequencyPerMin = oneshotFrequencyPerMin;
+            this.timing = timing;
         }
 
         public int getAssetId() { return assetId; }
         public String getRole() { return role; }
         public int getVolume() { return volume; }
         public Integer getOneshotFrequencyPerMin() { return oneshotFrequencyPerMin; }
+        @Nullable public CueTiming getTiming() { return timing; }
     }
 
     /**
@@ -513,15 +603,22 @@ public final class SoundscapeSelector {
         private final int prominence;
         private final Integer densityPerMin; // one-shots only; null -> default by intensity
         private final String distance;       // far|mid|near (advisory)
+        @Nullable private final CueTiming timing; // where in the text it is heard; null = untimed
 
         public SoundCue(String key, String role, int intensity, int prominence,
                         Integer densityPerMin, String distance) {
+            this(key, role, intensity, prominence, densityPerMin, distance, null);
+        }
+
+        public SoundCue(String key, String role, int intensity, int prominence,
+                        Integer densityPerMin, String distance, @Nullable CueTiming timing) {
             this.key = key;
             this.role = role;
             this.intensity = intensity;
             this.prominence = prominence;
             this.densityPerMin = densityPerMin;
             this.distance = distance;
+            this.timing = timing;
         }
 
         public String getKey() { return key; }
@@ -530,6 +627,7 @@ public final class SoundscapeSelector {
         public int getProminence() { return prominence; }
         public Integer getDensityPerMin() { return densityPerMin; }
         public String getDistance() { return distance; }
+        @Nullable public CueTiming getTiming() { return timing; }
     }
 
     /**

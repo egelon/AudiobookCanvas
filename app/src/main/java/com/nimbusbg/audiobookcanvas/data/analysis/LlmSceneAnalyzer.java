@@ -124,14 +124,47 @@ public final class LlmSceneAnalyzer {
             long[] span = sceneByteSpan(chunkStartOffset, lines, startLine, endLine);
             SceneDraft draft = new SceneDraft(
                     span[0], span[1], s.valence, s.arousal, s.description, s.participants, null);
-            // Carry the raw genre-neutral cues verbatim (resolved to assets later).
-            draft.setSoundCuesJson(s.soundCues == null ? null : s.soundCues.toString());
+            // Carry the raw genre-neutral cues verbatim (resolved to assets later); timed cues'
+            // chunk-relative byte spans become absolute in the book.
+            draft.setSoundCuesJson(s.soundCues == null ? null
+                    : cuesInBook(s.soundCues, chunkStartOffset).toString());
             // The wire format uses "" for third-person scenes (strict schema, no
             // nullables); normalize so downstream only ever sees null-or-name.
             draft.setPovCharacter(normalizePovCharacter(s.povCharacter));
             result.add(new ParsedScene(draft, s.continuesOpen, s.openAtEnd));
         }
         return result;
+    }
+
+    /**
+     * A scene's {@code sound_cues} with each cue's timing ({@link CueTiming}: {@code at}, {@code from},
+     * {@code until}, UTF-8 byte spans in the chunk text, from the chain's timing pass) moved to absolute
+     * book offsets. Other fields and untimed cues are unchanged; a non-array is returned as it is.
+     */
+    static com.google.gson.JsonElement cuesInBook(com.google.gson.JsonElement cues, long chunkStartOffset) {
+        if (cues == null || !cues.isJsonArray()) {
+            return cues;
+        }
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        for (com.google.gson.JsonElement e : cues.getAsJsonArray()) {
+            if (!e.isJsonObject()) {
+                out.add(e);
+                continue;
+            }
+            com.google.gson.JsonObject c = e.getAsJsonObject().deepCopy();
+            CueTiming t = CueTiming.fromCue(c);
+            c.remove("at");
+            c.remove("from");
+            c.remove("until");
+            if (t != null) {
+                com.google.gson.JsonObject abs = t.shifted(chunkStartOffset).toJsonObject();
+                for (String k : abs.keySet()) {
+                    c.add(k, abs.get(k));
+                }
+            }
+            out.add(c);
+        }
+        return out;
     }
 
     /**
@@ -204,8 +237,10 @@ public final class LlmSceneAnalyzer {
                     incoming.startOffset, first.getEndOffset(),
                     mergedValence, mergedArousal, mergedDescription,
                     first.getParticipantNames(), first.getParticipantIds());
-            // Scene content/cues come from the current chunk's first scene; preserve them.
+            // Scene content/cues come from the current chunk's first scene; preserve them. The
+            // stored earlier part's TIMED cues are merged in on persist (SceneRepository).
             merged.setSoundCuesJson(first.getSoundCuesJson());
+            merged.setContinuationFrom(first.getStartOffset());
             merged.setPovCharacter(first.getPovCharacter());
             toPersist.set(0, merged);
         }

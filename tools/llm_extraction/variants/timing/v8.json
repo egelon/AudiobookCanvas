@@ -1,0 +1,14 @@
+{
+ "note": "v5nb, new_bed list dropped; every 'sounds' item gets 'continues' (bool): a continuing bed-capable key (or CONTINUOUS_OF of a one-moment key: cheer -> festive_crowd) becomes a bed from that unit; keys = one-shots + BED_CAPABLE not already a scene bed",
+ "opts": {
+  "find": 8,
+  "find_keys": "oneshot",
+  "narration_only": true,
+  "no_shot_slots": true,
+  "list_name": "sounds",
+  "no_body": true,
+  "continues": true
+ },
+ "system": "You are a book-processing extractor. A novel is read one chunk at a time, in order. For the CURRENT chunk you do ONE job only: say WHERE in the text sounds are heard, so the audiobook can play each one right after the words that describe it. The chunk is shown cut into numbered units (U000, U001, ...) in reading order, grouped under its scenes. Each scene lists its 'beds' (continuous ambience) and its 'preferred one-shots' (short sounds already chosen for it). A unit describes a sound when it names the sound, or when it narrates the action that makes it (someone walks away, a horse stamps, a blade is drawn); a unit that only names a thing, a place or a feeling does not. For each 'bed_<sound>' give 'start': the unit where the text says this continuous sound begins, or 'scene_start' when it is already there as the scene opens or the text gives no beginning; and 'end': the unit where the text says it stops, or 'scene_end' when it goes on. Then give 'sounds': go through the scene's narration units in order and list EVERY sound a unit describes starting or happening, each with 'at' (the unit), 'key' (the best sound from the allowed keys; use a preferred one-shot when it fits) and 'continues': true when the sound keeps going after that moment (rain begins to fall, a crowd starts shouting, a cab drives off, an engine starts), false when it is over at once (a door slams, a shot, a cry). Leave out sounds that are only remembered, imagined or denied, and the characters' spoken words. 'scene_start' and 'scene_end' are normal answers.\nAllowed keys: {vocab}",
+ "user": "[Scenes]\n{scenes}\n[Output]"
+}

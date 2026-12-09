@@ -3,6 +3,8 @@ package com.nimbusbg.audiobookcanvas.data.analysis;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Controlled vocabulary of genre-neutral semantic sound-cue keys.
@@ -70,6 +72,46 @@ public final class SemanticVocabulary {
 
     /** Comma-separated join of {@link #KEYS}, computed once (used in LLM prompts). */
     public static final String KEYS_CSV = String.join(", ", KEYS);
+
+    /**
+     * Keys that can be the continuous ambience of a place: weather, water, landscape, room, crowd,
+     * machinery (the lab's {@code PLACE_KEYS}).
+     */
+    public static final Set<String> PLACE_KEYS = keySet("airship", "arcane_hum", "battle_distant", "birdsong",
+            "blizzard", "cave", "cicadas", "crowd_murmur", "desert", "dripping", "dungeon_cell", "encampment",
+            "festive_crowd", "fire", "forest", "forge", "frogs", "garden", "hail", "harbor", "insects", "interior_room",
+            "jungle", "library", "machine_hum", "market", "meadow", "mine", "mountain", "night_wildlife", "ocean", "plaza",
+            "rain", "rain_on_window", "rapids", "river", "ruins", "sailing_ship", "sandstorm", "snowfall", "storm", "swamp",
+            "temple", "throne_room", "train", "underwater", "volcano", "waterfall", "wildfire", "wind");
+
+    /**
+     * Event-type continuous sounds: their START is something the text narrates (weather breaks, a fire
+     * catches, a crowd erupts, a vehicle sets off, machinery or bells start). A scene's LAYERED beds, the
+     * only beds that may start or stop inside a scene (the lab's {@code LAYER_KEYS}).
+     */
+    public static final Set<String> LAYER_KEYS = keySet("airship", "alarm", "arcane_hum", "battle_distant", "bells",
+            "blizzard", "bubbling", "cart", "commotion", "crowd_murmur", "festive_crowd", "fire", "gears", "hail",
+            "machine_hum", "portal", "pouring", "rain", "reactor", "rowboat", "sailing_ship", "sandstorm", "siege",
+            "siren", "snowfall", "storm", "swarm", "train", "vehicle_engine", "wildfire", "wind");
+
+    /**
+     * A character's own body or voice sound. Never a soundscape effect (owner decision 2026-12-02): the
+     * voice engines perform these from the delivery pass's tags.
+     */
+    public static final Set<String> BODY_KEYS = keySet("breathing", "gasp", "laughter", "panting", "scream", "sigh",
+            "snoring", "sobbing", "whispers");
+
+    private static Set<String> keySet(String... keys) {
+        return Collections.unmodifiableSet(new TreeSet<>(Arrays.asList(keys)));
+    }
+
+    /**
+     * A SETTING key: the place itself (a room, a landscape, water, wildlife, a hall), which plays through
+     * the whole scene: a place key that is not an event-type one.
+     */
+    public static boolean isSettingKey(String key) {
+        return PLACE_KEYS.contains(key) && !LAYER_KEYS.contains(key);
+    }
 
     /**
      * @return {@code true} if {@code key} is one of the controlled vocabulary keys.

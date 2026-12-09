@@ -5,7 +5,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Can this phone run the on-device analysis model (Gemma 4 E4B, ~4.6 GB GGUF + ~0.9 GB context)?
+ * Can this phone run the on-device analysis model (Gemma 4 E4B, a ~4.6-5.2 GB Q4_0 GGUF + ~0.9 GB context)?
  * Pure, JVM-tested; the engine (debug builds: {@code LocalGemmaFactory}) gathers the facts.
  *
  * <ul>

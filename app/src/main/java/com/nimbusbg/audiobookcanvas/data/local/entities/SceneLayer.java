@@ -60,6 +60,10 @@ public class SceneLayer implements Serializable {
     @ColumnInfo(name = "seed", defaultValue = "0")
     private long seed;
 
+    // NULLABLE (v16): where in the text the layer is heard, CueTiming JSON in absolute book bytes; null = untimed.
+    @ColumnInfo(name = "timing_json")
+    private String timingJson;
+
     public SceneLayer(int sceneId, int assetId, @NonNull String role, int volume,
                       Integer oneshotFrequencyPerMin, long seed) {
         this.sceneId = sceneId;
@@ -121,6 +125,14 @@ public class SceneLayer implements Serializable {
 
     public long getSeed() {
         return seed;
+    }
+
+    public String getTimingJson() {
+        return timingJson;
+    }
+
+    public void setTimingJson(String timingJson) {
+        this.timingJson = timingJson;
     }
 
     public void setSeed(long seed) {

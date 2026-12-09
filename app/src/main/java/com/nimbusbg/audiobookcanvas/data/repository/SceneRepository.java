@@ -2,6 +2,7 @@ package com.nimbusbg.audiobookcanvas.data.repository;
 
 import android.app.Application;
 
+import com.nimbusbg.audiobookcanvas.data.analysis.ContinuedSceneCues;
 import com.nimbusbg.audiobookcanvas.data.listeners.InsertedMultipleItemsListener;
 import com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase;
 import com.nimbusbg.audiobookcanvas.data.local.dao.BookSourceDao;
@@ -119,6 +120,31 @@ public class SceneRepository {
      * @param bookSourceId stamped on each scene (FK → {@code bookSource})
      * @param analysisSource provenance tag stored on each scene (e.g. {@code "ondevice"} / {@code "llm"})
      */
+    /**
+     * Each CONTINUED draft ({@code continuationFrom >= 0}) takes the stored earlier part's sound cues merged
+     * with its own ({@link ContinuedSceneCues#merge}). The earlier part is the stored scene that starts where
+     * the draft starts, else the one whose span holds that byte: tiling may have moved its start (a leading
+     * gap extends the first scene back to 0). Pure over its arguments; mutates the drafts' cue JSON only.
+     */
+    static void mergeContinuedCues(List<SceneDraft> drafts, List<Scene> stored) {
+        if (drafts == null || stored == null) { return; }
+        for (SceneDraft d : drafts) {
+            if (d.getContinuationFrom() < 0) { continue; }
+            Scene part = null;
+            for (Scene old : stored) {
+                if (old.getStartOffset() == d.getStartOffset()) { part = old; break; }
+                if (part == null && old.getStartOffset() <= d.getStartOffset()
+                        && d.getStartOffset() < old.getEndOffset()) {
+                    part = old;
+                }
+            }
+            if (part != null) {
+                d.setSoundCuesJson(ContinuedSceneCues.merge(
+                        part.getSoundCuesJson(), d.getSoundCuesJson(), d.getContinuationFrom()));
+            }
+        }
+    }
+
     public void persistScenes(int projectId, int bookSourceId, List<SceneDraft> drafts,
                               String analysisSource, InsertedMultipleItemsListener listener) {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
@@ -131,6 +157,14 @@ public class SceneRepository {
                 for (SceneDraft d : drafts) {
                     if (d.getStartOffset() < minStart) { minStart = d.getStartOffset(); }
                     if (d.getEndOffset() > maxEnd) { maxEnd = d.getEndOffset(); }
+                }
+                // A continued scene: merge the stored earlier part's timed sound cues into the
+                // draft before that row is replaced (ContinuedSceneCues; untimed lists unchanged).
+                for (SceneDraft d : drafts) {
+                    if (d.getContinuationFrom() >= 0) {
+                        mergeContinuedCues(drafts, sceneDao.getScenesByProjectIdSync(projectId));
+                        break;
+                    }
                 }
                 sceneDao.deleteScenesInRange(projectId, minStart, maxEnd);
 

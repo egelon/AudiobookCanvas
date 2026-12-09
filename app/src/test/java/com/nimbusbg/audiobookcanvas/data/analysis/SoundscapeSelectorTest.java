@@ -68,8 +68,9 @@ public class SoundscapeSelectorTest {
 
     @Test
     public void resolverCapsAndBudget_holdTheirRecordedValues() {
-        assertEquals(3, SoundscapeSelector.MAX_BEDS);
-        assertEquals(3, SoundscapeSelector.MAX_ONESHOT_POOLS);
+        assertEquals(4, SoundscapeSelector.MAX_BEDS);
+        assertEquals(6, SoundscapeSelector.MAX_ONESHOT_POOLS);
+        assertEquals(1, SoundscapeSelector.UNTIMED_ONESHOT_MAX_PER_MIN);
         assertEquals(15, SoundscapeSelector.BED_BUS_BUDGET);
     }
 }

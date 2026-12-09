@@ -57,6 +57,13 @@ public final class GeminiClient implements LlmClient
             throws IOException
     {
         int budget = Math.max(maxTokens, 8192);
+        if ("timing".equals(name))
+        {
+            // The timing schema lists every sentence id per slot: far past what Gemini compiles. Relaxed up
+            // front, so no refused request costs the free quota; the decoder drops ids still outside it.
+            JsonObject d = generate(system, user, relax(schema, 0), seed, budget);
+            return d == null ? null : snap(d, schema).getAsJsonObject();
+        }
         try
         {
             return generate(system, user, schema, seed, budget);

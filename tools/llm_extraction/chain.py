@@ -4,8 +4,11 @@ exact production JSON (book_profile, cast, scene_breakdown, ner_block) per chunk
 
 python -I chain.py <config.json> [--chunks 0,1,2,...] [--seed 1] [--tag name] [--until speakers]
 --until speakers stops each chunk after the speaker pass (profile, cast, speakers only): for a book whose
-reference has speakers only (PDNC), half the model calls.
+reference has speakers only (PDNC), half the model calls. --until sound skips only the delivery pass (upstream for
+the sound-timing pass on a book with no scene reference).
 config = {"profile": "v1", "cast": "v3", "speakers": "v8", "scenes": "v3", "sound": "v1", "delivery": "v1"}
+(+ "timing": "<variant>" runs pass 7 after the assembly, on the scene_breakdown the app stores: each scene's
+sound_cues become the timed list, see lab/timing.py timing_to_cues; a failed timing pass leaves them untimed)
 Writes runs/chain/<tag>/c<chunk>.json (assembled production JSON + per-pass stats) and summary.json.
 """
 import json, os, sys, time
@@ -14,6 +17,7 @@ from lab.common import (RUNS, ROOT, call, load_json, save_json, chunk, segments,
                         corrections)
 from lab.passes import PASSES
 import lab.passes2 as P2
+import lab.timing as T  # registers the sound-timing pass (pass 7)
 
 
 def arg(name, default):
@@ -27,7 +31,16 @@ TAG = arg("--tag", os.path.splitext(os.path.basename(sys.argv[1]))[0] + f"_s{SEE
 UNTIL = arg("--until", "delivery")
 OUT = os.path.join(RUNS, "chain", TAG)
 V = {p: load_json(os.path.join(ROOT, "variants", p, CFG[p] + ".json")) for p in
-     ("profile", "cast", "speakers", "scenes", "sound", "delivery")}
+     ("profile", "cast", "speakers", "scenes", "sound", "delivery", "timing") if p in CFG}
+
+
+# LAB_RECORD=<dir>: write every request as the phone spike's replay file (LlmSpikeActivity `--es run replay`),
+# with the PC's reply, so the phone can answer the chain's REAL requests (built from real upstream output).
+# The files quote the book: <dir> belongs under runs/ (gitignored).
+RECORD = os.environ.get("LAB_RECORD")
+_record_n = {}
+if RECORD:
+    os.makedirs(RECORD, exist_ok=True)
 
 
 def run(pass_name, i, upstream, stats):
@@ -41,6 +54,14 @@ def run(pass_name, i, upstream, stats):
         if data is not None:
             break
     stats[pass_name] = info
+    if RECORD:  # the phone spike's replay format: this exact request, with the PC's reply
+        _record_n[i] = _record_n.get(i, 0) + 1
+        label = f"c{i:03d}_{_record_n[i]:02d}{pass_name}"
+        save_json(os.path.join(RECORD, label + ".json"), {
+            "label": label, "pass": pass_name, "variant": CFG[pass_name], "chunk": i, "seed": seed,
+            "system": req["system"], "user": req["user"], "schema": req["schema"], "max_tokens": req["max_tokens"],
+            "pc_reply": (raw or {}).get("content"), "pc_info": info,
+            "upstream": upstream if pass_name == "timing" else None})
     if data is None:
         raise RuntimeError(f"chunk {i} pass {pass_name}: no JSON (stop={info['stop']}) {info.get('error', '')[:400]}")
     return data
@@ -189,9 +210,20 @@ for i in CHUNKS:
         snd = run("sound", i, {"scenes": scenes, "genre": profile.get("genre", "")}, stats)
         for sc, cues in zip(scenes, PASSES["sound"][1](i, snd, V["sound"], n=len(scenes))):
             sc["sound_cues"] = cues
-        dd = run("delivery", i, {"speakers": speakers}, stats)
-        delivery = PASSES["delivery"][1](i, dd, V["delivery"])
+        if UNTIL != "sound":
+            dd = run("delivery", i, {"speakers": speakers}, stats)
+            delivery = PASSES["delivery"][1](i, dd, V["delivery"])
     out = assemble(i, profile, cast, speakers, scenes, delivery)
+    timing = None
+    if "timing" in V and UNTIL not in ("speakers", "sound") and out["scene_breakdown"]:
+        # pass 7: when each sound is heard, on the scenes the app stores. A failed pass leaves the cues untimed.
+        sb = out["scene_breakdown"]
+        try:
+            td = run("timing", i, {"scenes": sb}, stats)
+            timing = T.timing_decode(i, td, V["timing"], scenes=sb)
+            T.timing_to_cues(i, sb, timing)
+        except Exception as e:  # noqa: BLE001 - the app's port also leaves the chunk untimed on any failure
+            stats.setdefault("timing", {})["failed"] = f"{type(e).__name__}: {e}"[:300]
     last = out["scene_breakdown"][-1] if out["scene_breakdown"] else None
     state["open_scene"] = ({k: last[k] for k in ("description", "valence", "arousal", "participants")}
                            if last and last["open_at_end"] else None)
@@ -199,6 +231,10 @@ for i in CHUNKS:
     right, total, errs = score(i, speakers, state["roster"])
     rec = {"chunk": i, "extraction": out, "stats": stats, "speaker_right": right, "speaker_total": total,
            "speaker_errors": errs, "roster_size": len(state["roster"]), "wall_s": round(time.time() - t0, 1)}
+    if timing is not None:
+        rec["timing"] = timing
+        if T.gold(i) is not None:  # scored on the chain's own scenes
+            rec["timing_metrics"] = T.timing_score(i, timing, scenes=out["scene_breakdown"])[0]
     save_json(os.path.join(OUT, f"c{i}.json"), rec)
     summary["chunks"][str(i)] = {"speaker_acc": round(right / total, 4) if total else None,
                                  "prompt_tok": sum(s["prompt_tok"] or 0 for s in stats.values()),

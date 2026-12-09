@@ -38,6 +38,13 @@ public class SceneDraft implements Serializable {
     private String soundCuesJson;             // optional, may be null
 
     /**
+     * For a scene that CONTINUES one open at the chunk start: the byte where this chunk's part of it
+     * begins, so the stored earlier part's timed sound cues are merged in on persist
+     * ({@code ContinuedSceneCues}); -1 for every other scene.
+     */
+    private long continuationFrom = -1;
+
+    /**
      * Canonical cast name of the character whose FIRST-PERSON perspective narrates
      * this scene, or null when the scene is narrated in third person. The parser
      * normalizes the wire format's empty-string convention to null, so downstream
@@ -101,6 +108,14 @@ public class SceneDraft implements Serializable {
 
     public void setSoundCuesJson(String soundCuesJson) {
         this.soundCuesJson = soundCuesJson;
+    }
+
+    public long getContinuationFrom() {
+        return continuationFrom;
+    }
+
+    public void setContinuationFrom(long continuationFrom) {
+        this.continuationFrom = continuationFrom;
     }
 
     public String getPovCharacter() {

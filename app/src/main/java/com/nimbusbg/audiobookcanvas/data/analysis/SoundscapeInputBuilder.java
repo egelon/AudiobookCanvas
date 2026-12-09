@@ -69,6 +69,19 @@ public final class SoundscapeInputBuilder {
      */
     public static List<SceneWindow> buildWindows(long blockStartOffset, String[] rawLines,
                                                  long[] lineDurationsUs, List<SceneSpec> scenes) {
+        return buildWindows(blockStartOffset, rawLines, lineDurationsUs, scenes, null);
+    }
+
+    /**
+     * {@link #buildWindows(long, String[], long[], List)} with timed one-shots: a ONESHOT layer whose
+     * {@link CueTiming} has moments fires once at each, at the time {@code clock} gives the END of its
+     * sentence (right after the narration says it), clamped into the scene window; two fires of one layer
+     * closer than {@link OneShotScheduler#MIN_GAP_US} keep the first. Without a clock, or for a one-shot
+     * without moments, the scheduler places it as before.
+     */
+    public static List<SceneWindow> buildWindows(long blockStartOffset, String[] rawLines,
+                                                 long[] lineDurationsUs, List<SceneSpec> scenes,
+                                                 AnchorClock clock) {
         List<SceneWindow> out = new ArrayList<>();
         if (scenes == null || scenes.isEmpty()) {
             return out;
@@ -105,7 +118,10 @@ public final class SoundscapeInputBuilder {
                         File file = layer.getFilePath() == null ? null : new File(layer.getFilePath());
                         int freq = layer.getOneshotFrequencyPerMin() == null
                                 ? 0 : layer.getOneshotFrequencyPerMin();
-                        long[] times = OneShotScheduler.schedule(startUs, endUs, freq, layer.getSeed());
+                        CueTiming timing = layer.getTiming();
+                        long[] times = clock != null && timing != null && !timing.getAt().isEmpty()
+                                ? timedFires(timing, clock, startUs, endUs)
+                                : OneShotScheduler.schedule(startUs, endUs, freq, layer.getSeed());
                         oneshots.add(new SoundscapeInput(
                                 file, ROLE_ONESHOT, layer.getVolume(), startUs, endUs, false, times));
                     } else {
@@ -118,6 +134,57 @@ public final class SoundscapeInputBuilder {
             out.add(new SceneWindow(startUs, endUs, openAtStart, openAtEnd, bedLayers, oneshots));
         }
         return out;
+    }
+
+    /** The fire times of a timed one-shot: the end of each moment's sentence, in the window, gaps kept. */
+    static long[] timedFires(CueTiming timing, AnchorClock clock, long startUs, long endUs) {
+        List<Long> times = new ArrayList<>();
+        for (long[] at : timing.getAt()) {
+            times.add(Math.max(startUs, Math.min(endUs - 1, clock.timeOf(at[1]))));
+        }
+        Collections.sort(times);
+        List<Long> kept = new ArrayList<>();
+        for (long t : times) {
+            if (kept.isEmpty() || t - kept.get(kept.size() - 1) >= OneShotScheduler.MIN_GAP_US) {
+                kept.add(t);
+            }
+        }
+        long[] out = new long[kept.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = kept.get(i);
+        }
+        return out;
+    }
+
+    /**
+     * The window a BED layer of {@code window} plays in: the scene window, except that a layered bed
+     * with a {@link CueTiming} {@code from} starts at its sentence's start and one with {@code until}
+     * stops at its sentence's end (times from {@code clock}); a bound outside the window is ignored. A
+     * bed that starts or stops inside the scene does not carry over from / into the neighbour page there,
+     * so {@link BedSegmentPlanner} fades it in / out at that point.
+     */
+    public static BedSegmentPlanner.BedWindow bedWindowFor(LayerSpec bed, SceneWindow window, AnchorClock clock) {
+        long start = window.getStartUs(), end = window.getEndUs();
+        boolean openAtStart = window.isOpenAtStart(), openAtEnd = window.isOpenAtEnd();
+        CueTiming timing = bed.getTiming();
+        if (clock != null && timing != null) {
+            if (timing.getFrom() != null) {
+                long f = clock.timeOf(timing.getFrom()[0]);
+                if (f > start && f < end) {
+                    start = f;
+                    openAtStart = false;
+                }
+            }
+            if (timing.getUntil() != null) {
+                long u = clock.timeOf(timing.getUntil()[1]);
+                if (u > start && u < end) {
+                    end = u;
+                    openAtEnd = false;
+                }
+            }
+        }
+        return new BedSegmentPlanner.BedWindow(bed.getFilePath(), bed.getVolume(), start, end,
+                openAtStart, openAtEnd);
     }
 
     /**
@@ -237,14 +304,21 @@ public final class SoundscapeInputBuilder {
         private final int volume;
         private final Integer oneshotFrequencyPerMin; // null for a bed
         private final long seed;
+        private final CueTiming timing;               // where it is heard; null = untimed
 
         public LayerSpec(String filePath, String role, int volume,
                          Integer oneshotFrequencyPerMin, long seed) {
+            this(filePath, role, volume, oneshotFrequencyPerMin, seed, null);
+        }
+
+        public LayerSpec(String filePath, String role, int volume,
+                         Integer oneshotFrequencyPerMin, long seed, CueTiming timing) {
             this.filePath = filePath;
             this.role = role;
             this.volume = volume;
             this.oneshotFrequencyPerMin = oneshotFrequencyPerMin;
             this.seed = seed;
+            this.timing = timing;
         }
 
         public String getFilePath() { return filePath; }
@@ -252,6 +326,7 @@ public final class SoundscapeInputBuilder {
         public int getVolume() { return volume; }
         public Integer getOneshotFrequencyPerMin() { return oneshotFrequencyPerMin; }
         public long getSeed() { return seed; }
+        public CueTiming getTiming() { return timing; }
     }
 
     /**

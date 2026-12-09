@@ -335,13 +335,18 @@ public class SceneAudioOrchestratorModeTest
     {
         Collection<Want> wants = SceneAudioOrchestrator.wantsFor(Arrays.asList(
                 cue("cheer", "oneshot", 5, 2),
-                cue("gasp", "oneshot", 5, 9),
+                cue("gasp", "oneshot", 5, 10),   // a character's own sound: never generated
+                cue("door", "oneshot", 5, 9),
                 cue("footsteps", "oneshot", 5, 1),
-                cue("scream", "oneshot", 5, 8),
-                cue("knock", "oneshot", 5, 7)));
+                cue("knock", "oneshot", 5, 8),
+                cue("bells", "oneshot", 5, 7),
+                cue("chains", "oneshot", 5, 6),
+                cue("lock", "oneshot", 5, 5),
+                cue("whistle", "oneshot", 5, 4)));
 
-        assertEquals(new HashSet<>(Arrays.asList(new Want("oneshot", "gasp", 2), new Want("oneshot", "scream", 2),
-                new Want("oneshot", "knock", 2))), new HashSet<>(wants));
+        assertEquals(new HashSet<>(Arrays.asList(new Want("oneshot", "door", 2), new Want("oneshot", "knock", 2),
+                new Want("oneshot", "bells", 2), new Want("oneshot", "chains", 2), new Want("oneshot", "lock", 2),
+                new Want("oneshot", "whistle", 2))), new HashSet<>(wants));
     }
 
     /** There are no asset ids yet to break a tie, so the earlier cue wins. */
@@ -352,10 +357,11 @@ public class SceneAudioOrchestratorModeTest
                 cue("forest", "bed", 5, 5),
                 cue("desert", "bed", 5, 5),
                 cue("swamp", "bed", 5, 5),
-                cue("cave", "bed", 5, 5)));
+                cue("cave", "bed", 5, 5),
+                cue("meadow", "bed", 5, 5)));
 
         assertEquals(new HashSet<>(Arrays.asList(new Want("bed", "forest", 2), new Want("bed", "desert", 2),
-                new Want("bed", "swamp", 2))), new HashSet<>(wants));
+                new Want("bed", "swamp", 2), new Want("bed", "cave", 2))), new HashSet<>(wants));
     }
 
     /** A cue the cap drops is not generated, even when the kept ones share a sound. */
@@ -363,13 +369,14 @@ public class SceneAudioOrchestratorModeTest
     public void wantsForCapsCuesBeforeItDedupsThem()
     {
         Collection<Want> wants = SceneAudioOrchestrator.wantsFor(Arrays.asList(
-                cue("cave", "bed", 5, 1),
+                cue("wind", "bed", 5, 1),        // a layer, not the place: the cap may drop it
                 cue("desert", "bed", 7, 9),
                 cue("desert", "bed", 8, 8),
-                cue("forest", "bed", 5, 7)));
+                cue("forest", "bed", 5, 7),
+                cue("ruins", "bed", 5, 6)));
 
-        assertEquals(new HashSet<>(Arrays.asList(new Want("bed", "desert", 3), new Want("bed", "forest", 2))),
-                new HashSet<>(wants));
+        assertEquals(new HashSet<>(Arrays.asList(new Want("bed", "desert", 3), new Want("bed", "forest", 2),
+                new Want("bed", "ruins", 2))), new HashSet<>(wants));
     }
 
     // ---- progress ----------------------------------------------------------------------------

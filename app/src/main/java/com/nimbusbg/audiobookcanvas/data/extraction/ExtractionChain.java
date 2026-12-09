@@ -13,10 +13,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The multi-pass chunk extraction for the free cloud models (the PC lab's {@code chains/best8.json}, ported
- * from {@code tools/llm_extraction/chain.py}). Six small requests per chunk instead of gpt-6.2-sol's one:
- * profile &rarr; cast &rarr; (roster merge) &rarr; speakers &rarr; scenes &rarr; sound &rarr; delivery, each
- * pass fed its predecessors' output. The result is the SAME production JSON object
+ * The multi-pass chunk extraction for the free cloud models and the on-device one (the PC lab's
+ * {@code chains/best9.json}, on-device {@code best9_local.json}, ported from {@code tools/llm_extraction/chain.py}).
+ * Seven small requests per chunk instead of gpt-6.2-sol's one: profile &rarr; cast &rarr; (roster merge) &rarr;
+ * speakers &rarr; scenes &rarr; sound &rarr; delivery, each pass fed its predecessors' output, then the sound-timing
+ * pass on the assembled scenes ({@link ChainTiming}: where each scene's sounds are heard; best-effort). The result is the SAME production JSON object
  * ({@code book_profile, cast, scene_breakdown, ner_block}) that {@code ChunkExtractionParser} consumes, so
  * everything downstream of the extraction is unchanged.
  *
@@ -28,7 +29,7 @@ import java.util.Map;
  * <p>For a model with a context window (the on-device one) the sound pass is checked against it before
  * it is sent, and split when it does not fit: see {@link #soundCues}.</p>
  *
- * <p>SYNCHRONOUS: {@link #run} makes up to 12 model calls (six passes, a second seed each), more when the
+ * <p>SYNCHRONOUS: {@link #run} makes up to 14 model calls (seven passes, a second seed each), more when the
  * sound pass is split; must run on a background executor.</p>
  */
 public final class ExtractionChain
@@ -62,7 +63,7 @@ public final class ExtractionChain
         default void onNote(String note) { }
     }
 
-    static final int PASSES = 6;
+    static final int PASSES = 7;
     private static final int SEED = 1;
 
     private final LlmClient client;
@@ -128,7 +129,54 @@ public final class ExtractionChain
         tick(progress, "sound", 5);
         Map<String, JsonObject> delivery = ChainPasses.deliveryDecode(segs, call(ChainPasses.delivery(segs, speakers), progress, 6));
         tick(progress, "delivery", 6);
-        return ChainPasses.assemble(segs, inputLines.size(), profile, cleaned, speakers, scenes, delivery);
+        JsonObject out = ChainPasses.assemble(segs, inputLines.size(), profile, cleaned, speakers, scenes, delivery);
+        timing(segs, inputLines, out, progress);
+        tick(progress, "timing", 7);
+        return out;
+    }
+
+    /**
+     * Pass 7, on the scenes the app stores ({@code scene_breakdown}): when each sound is heard ({@link ChainTiming}),
+     * written into each scene's {@code sound_cues}. Best-effort: a pass that fails in any way (no usable JSON, a
+     * transport error, a request over the model's window) leaves the chunk's cues as the sound pass gave them,
+     * untimed, and never fails the chunk (on the phone a chunk retry costs about 20 minutes). A Stop during it
+     * ends the chain right after, and its result is dropped by the stopped caller as for any other pass.
+     */
+    /**
+     * The sound-timing pass alone, on production JSON made elsewhere (the OpenAI provider's single extraction
+     * call): {@code out}'s scenes' {@code sound_cues} get their anchors in place, exactly as pass 7 of
+     * {@link #run} does (the same segments, units, request and decode). A failure leaves them untimed.
+     */
+    public void addTiming(String chunkText, String languageCode, JsonObject out, Progress progress)
+    {
+        timing(ChainSegment.of(chunkText, languageCode), Arrays.asList(chunkText.split("\n", -1)), out, progress);
+    }
+
+    private void timing(List<ChainSegment> segs, List<String> inputLines, JsonObject out, Progress progress)
+    {
+        JsonArray sb = out.getAsJsonArray("scene_breakdown");
+        if (sb == null || sb.size() == 0) { return; }
+        List<JsonObject> scenes = new ArrayList<>();
+        for (JsonElement e : sb) { scenes.add(e.getAsJsonObject()); }
+        try
+        {
+            List<ChainUnits.Unit> units = ChainUnits.of(String.join("\n", inputLines), segs);
+            ChainPasses.Req req = ChainTiming.build(units, scenes, vocab);
+            int window = client.contextTokens();
+            int need = window > 0 ? ChainBudget.promptTokens(req.system, req.user) + req.maxTokens : 0;
+            if (!ChainBudget.fits(need, window))
+            {
+                note(progress, "timing pass: needs about " + need + " tokens, the model reads " + window
+                        + ": not sent, the chunk's sounds stay untimed");
+                return;
+            }
+            JsonObject data = call(req, progress, 7);
+            ChainTiming.toCues(scenes, ChainTiming.decode(data, units, scenes, client.onDevice()), units);
+        }
+        catch (IOException | RuntimeException e)
+        {
+            note(progress, "timing pass failed, the chunk's sounds stay untimed: " + e);
+        }
     }
 
     /**

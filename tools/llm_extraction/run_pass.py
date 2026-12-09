@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab.common import RUNS, ROOT, call, load_json, save_json
 from lab.passes import PASSES
 import lab.passes2  # registers the other passes
+import lab.timing  # registers the sound-timing pass
 
 
 def arg(name, default):

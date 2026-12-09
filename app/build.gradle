@@ -123,6 +123,8 @@ dependencies {
     // KittenTTS 2 voice engine (llama.cpp JNI + ONNX decoder on sherpa-onnx's ONNX Runtime).
     // arm64 only and CPU-gated: never load it before KittenSupport.isDeviceSupported().
     implementation project(':kittentts')
+    // Bulgarian voice engine (bgmtts2): Java frontend + three ONNX graphs on sherpa-onnx's ONNX Runtime.
+    implementation project(':bgtts')
 
     // Sound-effect generation engine (Stable Audio 3 small-sfx on LiteRT, which it exports as `api`).
     // LiteRT's AAR ships natives for several ABIs; the abiFilters above decide which are packaged.

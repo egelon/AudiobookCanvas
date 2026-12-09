@@ -30,9 +30,12 @@
         <!-- On-device LLM extraction spike (llama.cpp + GGUF via :llamaspike). Own "LLM spike"
              launcher icon (debug builds only), or launch with:
              adb shell am start -n com.nimbusbg.audiobookcanvas/.debug.LlmSpikeActivity
-             (add e.g. "- -es model qwen - -es run en" without the spaces to run hands-free). -->
+             (add e.g. "- -es model qwen - -es run en" without the spaces to run hands-free).
+             configChanges: a fold, rotation or the phone's own heat-driven display change must not
+             recreate it, because onDestroy cancels the generation in flight. -->
         <activity
             android:name=".debug.LlmSpikeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale|colorMode"
             android:exported="true"
             android:label="LLM spike"
             android:taskAffinity="com.nimbusbg.audiobookcanvas.llmspike"

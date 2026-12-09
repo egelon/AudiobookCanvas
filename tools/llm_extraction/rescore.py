@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab.common import RUNS, load_json, save_json
 from lab.passes import PASSES
 import lab.passes2  # noqa
+import lab.timing  # noqa
 PASS = sys.argv[1]
 for var in sys.argv[2:]:
     score = PASSES[PASS][2]

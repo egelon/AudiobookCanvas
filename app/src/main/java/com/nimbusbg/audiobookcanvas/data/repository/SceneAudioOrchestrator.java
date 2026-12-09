@@ -10,7 +10,10 @@ import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
 import com.nimbusbg.audiobookcanvas.R;
+import com.nimbusbg.audiobookcanvas.data.analysis.AnchorClock;
 import com.nimbusbg.audiobookcanvas.data.analysis.BedSegmentPlanner;
+import com.nimbusbg.audiobookcanvas.data.analysis.CueTiming;
+import com.nimbusbg.audiobookcanvas.data.analysis.PauseFinder;
 import com.nimbusbg.audiobookcanvas.data.analysis.SceneTranslationParser;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeInputBuilder;
 import com.nimbusbg.audiobookcanvas.data.analysis.SoundscapeSelector;
@@ -43,6 +46,7 @@ import com.nimbusbg.audiobookcanvas.util.SoundGenPolicy;
 import com.nimbusbg.audiobookcanvas.util.SoundGenSupport;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.TranslationPreferences;
+import com.nimbusbg.audiobookcanvas.util.BgTtsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
@@ -216,6 +220,7 @@ public class SceneAudioOrchestrator
     private final TtsRepository ttsRepository;
     private final LocalTtsRepository localTtsRepository;
     private final KittenTtsRepository kittenTtsRepository;
+    private final BgTtsRepository bgTtsRepository;
     private final TranslationRepository translationRepository;
     private final SoundGenModelRepository soundGenModelRepository;
     private final SceneSoundSource sceneSoundSource;
@@ -277,6 +282,8 @@ public class SceneAudioOrchestrator
     private final Map<Integer, Integer> runningSceneNumbers = new ConcurrentHashMap<>();
     /** A Kitten engine release is already waiting for the queue to go idle. */
     private final AtomicBoolean kittenReleaseScheduled = new AtomicBoolean(false);
+    /** A Bulgarian engine release is already waiting for the queue to go idle. */
+    private final AtomicBoolean bgReleaseScheduled = new AtomicBoolean(false);
     /**
      * What each ACTIVELY-RUNNING job is doing (not merely queued — with a small job pool
      * a queue entry can wait minutes, and an indicator that long reads as stuck). Guarded
@@ -398,6 +405,7 @@ public class SceneAudioOrchestrator
         this.ttsRepository = new TtsRepository(application);
         this.localTtsRepository = new LocalTtsRepository(application);
         this.kittenTtsRepository = new KittenTtsRepository(application);
+        this.bgTtsRepository = new BgTtsRepository(application);
         this.translationRepository = new TranslationRepository(database);
         this.soundGenModelRepository = new SoundGenModelRepository(application);
         this.sceneSoundSource = new SceneSoundSource(application, database,
@@ -542,6 +550,21 @@ public class SceneAudioOrchestrator
             idleNotifier.runWhenIdle(() -> {
                 kittenReleaseScheduled.set(false);
                 KittenTtsRepository.releaseEngine(null);
+            });
+        }
+    }
+
+    /**
+     * Frees the Bulgarian engine (its graphs and ONNX Runtime arenas, a few hundred MB) once the queue
+     * drains, as {@link #scheduleKittenRelease} does for Kitten; it reloads in well under a second.
+     */
+    private void scheduleBgRelease()
+    {
+        if (bgReleaseScheduled.compareAndSet(false, true))
+        {
+            idleNotifier.runWhenIdle(() -> {
+                bgReleaseScheduled.set(false);
+                BgTtsRepository.releaseEngine(null);
             });
         }
     }
@@ -1184,7 +1207,10 @@ public class SceneAudioOrchestrator
         // legacy block-named clips, and the obsolete voice-mode marker. The folder is shared
         // with other books, so the live set is every project's. The preferred engine's clips
         // stay live too, so a temporary fallback never evicts them.
-        gcOrphanClips(projectId, folder, gcLiveModes(preferredMode, mode), preferredMode, activeLang);
+        gcOrphanClips(projectId, folder,
+                gcLiveModes(preferredMode, mode, activeLang != null ? activeLang : bookLang,
+                        VoicePreferences.isBgModelEnabled(application)),
+                preferredMode, activeLang);
 
         // 1) Synthesize every line whose clip is missing (warm clips are free).
         JobFailure jobFailure = new JobFailure();
@@ -1216,12 +1242,15 @@ public class SceneAudioOrchestrator
             return;
         }
 
-        // 2) Real per-clip durations -> page length.
+        // 2) Real per-clip durations -> page length, and where each line is heard (timed sounds).
         long pageDurationUs = 0;
-        for (File clip : clipsInOrder)
+        long[] clipDurationsUs = new long[clipsInOrder.size()];
+        for (int c = 0; c < clipsInOrder.size(); c++)
         {
-            pageDurationUs += pageBakeRepository.getDurationUs(clip);
+            clipDurationsUs[c] = pageBakeRepository.getDurationUs(clipsInOrder.get(c));
+            pageDurationUs += clipDurationsUs[c];
         }
+        AnchorClock clock = anchorClock(scene, lines, clipDurationsUs, pageDurationUs);
 
         // 3+4) Ambience render + single-pass bake, SERIALIZED across the job pool:
         // MediaCodec decoder/encoder instances are a scarce device resource, and the
@@ -1247,7 +1276,8 @@ public class SceneAudioOrchestrator
             {
                 try
                 {
-                    ambienceWav = renderAmbienceForScene(projectId, scene, pageDurationUs, sounds);
+                    ambienceWav = renderAmbienceForScene(projectId, scene, pageDurationUs, clock, sounds,
+                            lines, clipsInOrder);
                 }
                 catch (PremiumFailureException e)
                 {
@@ -1572,6 +1602,12 @@ public class SceneAudioOrchestrator
                 Log.e(TAG, "Kitten model failed to load — not baking");
                 return null;
             }
+            if (mode == VoiceMode.BG_NEURAL && !bgTtsRepository.awaitEngineLoaded())
+            {
+                // Same as LOCAL_NEURAL: no bake rather than a page missing every new line.
+                Log.e(TAG, "Bulgarian model failed to load — not baking");
+                return null;
+            }
             if (VoicePreferences.isPremium(mode)
                     && !PremiumKeys.isReady(application, providerOf(mode)))
             {
@@ -1585,6 +1621,10 @@ public class SceneAudioOrchestrator
             if (mode == VoiceMode.KITTEN)
             {
                 scheduleKittenRelease();
+            }
+            if (mode == VoiceMode.BG_NEURAL)
+            {
+                scheduleBgRelease();
             }
             final CountDownLatch allLines = new CountDownLatch(toSynthesize.size());
             final AtomicInteger done = new AtomicInteger(0);
@@ -1623,6 +1663,10 @@ public class SceneAudioOrchestrator
                 else if (mode == VoiceMode.LOCAL_NEURAL)
                 {
                     synthesizeLocal(input.text, voice, lang, new File(folder, clipName), advance);
+                }
+                else if (mode == VoiceMode.BG_NEURAL)
+                {
+                    synthesizeBg(input.text, voice, lang, new File(folder, clipName), advance);
                 }
                 else if (mode == VoiceMode.KITTEN)
                 {
@@ -1731,6 +1775,17 @@ public class SceneAudioOrchestrator
             String gender = character != null ? character.getGender() : null;
             return KittenVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
         }
+        if (mode == VoiceMode.BG_NEURAL)
+        {
+            // Same contract, over the Bulgarian catalog.
+            if (BgTtsVoices.isBgVoice(stored))
+            {
+                return stored.trim();
+            }
+            String name = character != null ? character.getName() : speaker;
+            String gender = character != null ? character.getGender() : null;
+            return BgTtsVoices.defaultVoiceFor(name, gender, NARRATOR.equals(name));
+        }
         if (mode == VoiceMode.SONIOX)
         {
             // Same contract again, over the Soniox catalog: never another engine's voice.
@@ -1834,7 +1889,7 @@ public class SceneAudioOrchestrator
                 return new SpokenInput(PerformanceTags.elevenLabsText(line.getMood(),
                         line.getPerformance(), spokenText, translated), null);
             default:
-                // ON_DEVICE / LOCAL_NEURAL speak plain text.
+                // ON_DEVICE / LOCAL_NEURAL / BG_NEURAL speak plain text.
                 return new SpokenInput(spokenText, null);
         }
     }
@@ -2256,6 +2311,32 @@ public class SceneAudioOrchestrator
         return Math.min(0.5, 0.5 * (linesDone + partial) / totalLines);
     }
 
+    private void synthesizeBg(String spokenText, String voice, String lang, File clip, Runnable advance)
+    {
+        bgTtsRepository.synthesizeToFile(spokenText, voice, lang, clip, new TtsUtteranceListener()
+        {
+            @Override
+            public void OnUtteranceStart(String s)
+            {
+                // One engine thread for all jobs: starting is progress (see synthesizeLocal).
+                touchSynthesis();
+            }
+
+            @Override
+            public void OnUtteranceDone(String s)
+            {
+                advance.run();
+            }
+
+            @Override
+            public void OnUtteranceError(String s)
+            {
+                Log.e(TAG, "Bulgarian TTS error for " + s);
+                advance.run();
+            }
+        });
+    }
+
     private void synthesizeKitten(String spokenText, String voice, String lang, File clip,
                                   Runnable advance,
                                   java.util.function.BiConsumer<Integer, Integer> pieceProgress)
@@ -2302,8 +2383,9 @@ public class SceneAudioOrchestrator
         VoiceMode mode = probeEffectiveMode(preferred, speechLang);
         if (mode != preferred)
         {
-            Log.w(TAG, preferred + " unavailable for " + speechLang + " (unsupported device, model "
-                    + "missing or language unsupported) — using the Android TTS engine for this job");
+            Log.w(TAG, preferred + " → " + mode + " for " + speechLang + (mode == VoiceMode.BG_NEURAL
+                    ? " (\"Use a dedicated Bulgarian voice model\" is on and its model is installed)"
+                    : " (unsupported device, model missing or language unsupported)"));
         }
         return mode;
     }
@@ -2313,7 +2395,9 @@ public class SceneAudioOrchestrator
     {
         boolean localReady = preferred == VoiceMode.LOCAL_NEURAL && localTtsRepository.isReady(speechLang);
         boolean kittenReady = preferred == VoiceMode.KITTEN && kittenTtsRepository.isReady(speechLang);
-        return resolveEffectiveMode(preferred, localReady, kittenReady);
+        boolean bgReady = VoicePreferences.prefersBulgarianModel(application, preferred, speechLang)
+                && bgTtsRepository.isReady(speechLang);
+        return resolveEffectiveMode(preferred, localReady, kittenReady, bgReady);
     }
 
     /**
@@ -2323,6 +2407,24 @@ public class SceneAudioOrchestrator
      */
     static VoiceMode resolveEffectiveMode(VoiceMode preferred, boolean localReady, boolean kittenReady)
     {
+        return resolveEffectiveMode(preferred, localReady, kittenReady, false);
+    }
+
+    /**
+     * Pure: as {@link #resolveEffectiveMode(VoiceMode, boolean, boolean)}, but first an on-device MODEL
+     * choice (LOCAL_NEURAL or KITTEN) becomes BG_NEURAL when {@code bgReady}: the switch "Use a
+     * dedicated Bulgarian voice model" is on and the speech is Bulgarian
+     * ({@link VoicePreferences#prefersBulgarianModel}), and the Bulgarian model is installed on a
+     * supported device. Without it the old rules apply (Supertonic speaks Bulgarian too; Kitten falls
+     * back to the Android engine). {@code bgReady} for any other preferred mode is ignored.
+     */
+    static VoiceMode resolveEffectiveMode(VoiceMode preferred, boolean localReady, boolean kittenReady,
+                                          boolean bgReady)
+    {
+        if (bgReady && (preferred == VoiceMode.LOCAL_NEURAL || preferred == VoiceMode.KITTEN))
+        {
+            return VoiceMode.BG_NEURAL;
+        }
         if (preferred == VoiceMode.LOCAL_NEURAL && !localReady)
         {
             return VoiceMode.ON_DEVICE;
@@ -2341,8 +2443,24 @@ public class SceneAudioOrchestrator
      */
     static Set<VoiceMode> gcLiveModes(VoiceMode preferred, VoiceMode effective)
     {
+        return gcLiveModes(preferred, effective, null, false);
+    }
+
+    /**
+     * Pure: {@link #gcLiveModes(VoiceMode, VoiceMode)}, plus BG_NEURAL whenever the Bulgarian model is
+     * the preferred engine's voice for {@code speechLang} ({@link VoicePreferences#prefersBulgarianModel},
+     * with the stored switch as {@code bgEnabled}): a job that fell back while that model is missing or
+     * re-downloading must not evict its clips. With the switch off its clips are orphans like any other.
+     */
+    static Set<VoiceMode> gcLiveModes(VoiceMode preferred, VoiceMode effective, @Nullable String speechLang,
+                                      boolean bgEnabled)
+    {
         Set<VoiceMode> modes = EnumSet.of(effective);
         modes.add(preferred);
+        if (VoicePreferences.prefersBulgarianModel(preferred, speechLang, bgEnabled))
+        {
+            modes.add(VoiceMode.BG_NEURAL);
+        }
         return modes;
     }
 
@@ -2360,6 +2478,8 @@ public class SceneAudioOrchestrator
                 return mode.name() + "/" + LocalTtsRepository.CLIP_KEY;
             case KITTEN:
                 return mode.name() + "/" + KittenTtsRepository.CLIP_KEY;
+            case BG_NEURAL:
+                return mode.name() + "/" + BgTtsRepository.CLIP_KEY;
             case SONIOX:
                 return mode.name() + "/" + SonioxTtsRepository.CLIP_KEY;
             case ELEVENLABS:
@@ -2574,7 +2694,9 @@ public class SceneAudioOrchestrator
         LineClipSweeper.sweep(database, folder, projectId, (id, bookLang) -> id == projectId
                 ? jobModes
                 : gcLiveModes(preferredMode,
-                        probeEffectiveMode(preferredMode, activeLang != null ? activeLang : bookLang)));
+                        probeEffectiveMode(preferredMode, activeLang != null ? activeLang : bookLang),
+                        activeLang != null ? activeLang : bookLang,
+                        VoicePreferences.isBgModelEnabled(application)));
     }
 
     /** The scene whose span contains {@code startByte} (the line-membership tie-break). */
@@ -2599,6 +2721,106 @@ public class SceneAudioOrchestrator
     // ------------------------------------------------------------------
 
     /**
+     * Where each byte of the scene is heard on its page: the voiced lines' byte spans with their clips'
+     * measured durations when every line has its clip (clip {@code i} is line {@code i}, see
+     * {@link #existingClips}), else the scene spread evenly over the page. Times the scene's timed sounds.
+     */
+    static AnchorClock anchorClock(Scene scene, List<CharacterLine> lines, long[] clipDurationsUs,
+                                   long pageDurationUs)
+    {
+        if (lines != null && lines.size() == clipDurationsUs.length && !lines.isEmpty())
+        {
+            long[] starts = new long[lines.size()], ends = new long[lines.size()];
+            for (int i = 0; i < lines.size(); i++)
+            {
+                starts[i] = lines.get(i).getStartOffset();
+                ends[i] = lines.get(i).getEndOffset();
+            }
+            AnchorClock byLine = AnchorClock.fromLines(starts, ends, clipDurationsUs);
+            if (byLine != null)
+            {
+                return byLine;
+            }
+        }
+        return AnchorClock.proportional(scene.getStartOffset(), scene.getEndOffset(), pageDurationUs);
+    }
+
+    /**
+     * {@code clock} with the sentence cuts of the voiced lines that a timed layer points INSIDE of heard where
+     * that line's clip pauses ({@link PauseFinder}). Only those clips are decoded, under {@code bakeLock} (the
+     * caller holds it: decoders are scarce). A line that cannot be read or decoded stays interpolated; nothing
+     * here fails the render.
+     */
+    private AnchorClock pauseSnapped(int projectId, Scene scene, AnchorClock clock, List<CharacterLine> lines,
+                                     List<File> clips, List<SoundscapeInputBuilder.LayerSpec> layers)
+    {
+        if (clock == null || lines == null || clips == null || lines.size() != clips.size()
+                || clock.lineCount() != lines.size())
+        {
+            return clock;   // the proportional clock: no clip is one line
+        }
+        List<Long> anchors = new ArrayList<>();
+        for (SoundscapeInputBuilder.LayerSpec layer : layers)
+        {
+            CueTiming t = layer.getTiming();
+            if (t == null) { continue; }
+            for (long[] at : t.getAt()) { anchors.add(at[1]); }
+            if (t.getFrom() != null) { anchors.add(t.getFrom()[0]); }
+            if (t.getUntil() != null) { anchors.add(t.getUntil()[1]); }
+        }
+        if (anchors.isEmpty())
+        {
+            return clock;
+        }
+        List<Long> bytes = new ArrayList<>(), times = new ArrayList<>();
+        int decoded = 0;
+        for (int i = 0; i < lines.size(); i++)
+        {
+            long start = lines.get(i).getStartOffset(), end = lines.get(i).getEndOffset();
+            boolean inside = false;
+            for (long a : anchors)
+            {
+                inside |= a > start + AnchorClock.SNAP_TOLERANCE_BYTES && a < end - AnchorClock.SNAP_TOLERANCE_BYTES;
+            }
+            if (!inside) { continue; }
+            try
+            {
+                String text = bookSourceRepository.readSpan(projectId, start, end);
+                if (text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length != end - start) { continue; }
+                long[] cuts = com.nimbusbg.audiobookcanvas.data.extraction.ChainUnits.sentenceCutBytes(text);
+                if (cuts.length == 0) { continue; }
+                PcmSupport.Pcm pcm = PcmSupport.decode(clips.get(i));
+                if (pcm == null) { continue; }
+                decoded++;
+                long dur = (i + 1 < lines.size() ? clock.lineStartUs(i + 1) : clock.getTotalUs()) - clock.lineStartUs(i);
+                long[][] snaps = PauseFinder.lineSnaps(start, end, clock.lineStartUs(i), dur, cuts,
+                        PauseFinder.innerPauses(pcm.samples, pcm.channelCount, pcm.sampleRate));
+                for (int k = 0; k < snaps[0].length; k++)
+                {
+                    bytes.add(snaps[0][k]);
+                    times.add(snaps[1][k]);
+                }
+            }
+            catch (Exception e)
+            {
+                Log.w(TAG, "scene " + scene.getId() + ": line " + i + " stays interpolated: " + e.getMessage());
+            }
+        }
+        if (decoded > 0)
+        {
+            Log.i(TAG, "scene " + scene.getId() + ": " + bytes.size() + " sentence end(s) in " + decoded
+                    + " clip(s) placed at their pauses");
+        }
+        long[] b = new long[bytes.size()], t = new long[times.size()];
+        for (int k = 0; k < b.length; k++)
+        {
+            b[k] = bytes.get(k);
+            t[k] = times.get(k);
+        }
+        return clock.withSnaps(b, t);
+    }
+
+    /**
      * This scene's resolved layers composed into one page-length ambience WAV. The
      * window mapping is trivially exact: the page IS the scene, so we feed the builder
      * one "line" spanning the whole scene with the whole page's duration — the scene's
@@ -2612,8 +2834,9 @@ public class SceneAudioOrchestrator
      * @throws PremiumFailureException {@code ONE_OFF} for ElevenLabs: a sound the layers point at is gone
      */
     @Nullable
-    private File renderAmbienceForScene(int projectId, Scene scene, long pageDurationUs,
-                                        SceneSoundSource.Plan sounds) throws PremiumFailureException
+    private File renderAmbienceForScene(int projectId, Scene scene, long pageDurationUs, AnchorClock clock,
+                                        SceneSoundSource.Plan sounds, List<CharacterLine> lines,
+                                        List<File> clips) throws PremiumFailureException
     {
         if (pageDurationUs <= 0)
         {
@@ -2621,7 +2844,7 @@ public class SceneAudioOrchestrator
         }
         if (!sounds.elevenLabs)
         {
-            return renderAmbience(projectId, scene, pageDurationUs, sounds, null);
+            return renderAmbience(projectId, scene, pageDurationUs, clock, sounds, null, lines, clips);
         }
         // ElevenLabs: the sounds' lock is held from the checked layer write to the end of the
         // render, so "Regenerate ElevenLabs sounds" cannot delete a sound between them. Taken AFTER
@@ -2643,7 +2866,7 @@ public class SceneAudioOrchestrator
                         + " - page bakes without ambience: " + e.getMessage());
                 return null;
             }
-            return renderAmbience(projectId, scene, pageDurationUs, sounds, written);
+            return renderAmbience(projectId, scene, pageDurationUs, clock, sounds, written, lines, clips);
         }
         finally
         {
@@ -2656,8 +2879,9 @@ public class SceneAudioOrchestrator
      * written (ElevenLabs), else null (they are written or read here).
      */
     @Nullable
-    private File renderAmbience(int projectId, Scene scene, long pageDurationUs,
-                                SceneSoundSource.Plan sounds, @Nullable List<SceneLayer> written)
+    private File renderAmbience(int projectId, Scene scene, long pageDurationUs, AnchorClock clock,
+                                SceneSoundSource.Plan sounds, @Nullable List<SceneLayer> written,
+                                List<CharacterLine> lines, List<File> clips)
     {
         try
         {
@@ -2731,8 +2955,13 @@ public class SceneAudioOrchestrator
                                   : SoundscapePreferences.DEFAULT_BED_VOLUME);
                 layers.add(new SoundscapeInputBuilder.LayerSpec(
                         assetFile.getAbsolutePath(), row.getRole(), volume,
-                        row.getOneshotFrequencyPerMin(), row.getSeed()));
+                        row.getOneshotFrequencyPerMin(), row.getSeed(),
+                        CueTiming.fromJson(row.getTimingJson())));
             }
+
+            // A sound timed at a sentence INSIDE a voiced line plays in the pause after it, not at a time
+            // guessed from the text.
+            clock = pauseSnapped(projectId, scene, clock, lines, clips, layers);
 
             String sceneText = bookSourceRepository.readSpan(
                     projectId, scene.getStartOffset(), scene.getEndOffset());
@@ -2741,7 +2970,7 @@ public class SceneAudioOrchestrator
                     scene.getStartOffset(), scene.getEndOffset(), layers));
             List<SoundscapeInputBuilder.SceneWindow> windows = SoundscapeInputBuilder.buildWindows(
                     scene.getStartOffset(), new String[]{sceneText},
-                    new long[]{pageDurationUs}, specs);
+                    new long[]{pageDurationUs}, specs, clock);
 
             List<SoundscapeInput> oneshots = new ArrayList<>();
             List<BedSegmentPlanner.BedWindow> bedWindows = new ArrayList<>();
@@ -2750,10 +2979,8 @@ public class SceneAudioOrchestrator
                 oneshots.addAll(window.getOneshots());
                 for (SoundscapeInputBuilder.LayerSpec bed : window.getBedLayers())
                 {
-                    bedWindows.add(new BedSegmentPlanner.BedWindow(
-                            bed.getFilePath(), bed.getVolume(),
-                            window.getStartUs(), window.getEndUs(),
-                            window.isOpenAtStart(), window.isOpenAtEnd()));
+                    // a layered bed plays from / until the sentence that says so, faded there
+                    bedWindows.add(SoundscapeInputBuilder.bedWindowFor(bed, window, clock));
                 }
             }
             List<BedSegmentPlanner.BedSegment> segments =

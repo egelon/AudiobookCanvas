@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lab.common import RUNS, ROOT, load_json, save_json
 from lab.passes import PASSES
 import lab.passes2  # noqa
+import lab.timing  # noqa
 PASS, A, B = sys.argv[1:4]
 _, decode, score = PASSES[PASS]
 vb = load_json(os.path.join(ROOT, "variants", PASS, B + ".json"))

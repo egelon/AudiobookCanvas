@@ -1,0 +1,2 @@
+# Byte-exact upstream copies of the bgmtts2 0.4.1 data and licence; never convert line endings.
+src/main/assets/bgtts/** -text

@@ -32,6 +32,10 @@ public class VoicePreferencesModeTest
     {
         for (VoiceMode mode : VoiceMode.values())
         {
+            if (mode == VoiceMode.BG_NEURAL)
+            {
+                continue;   // never a Settings choice: what an on-device model choice means for Bulgarian
+            }
             assertEquals(mode, VoicePreferences.resolveMode(VoicePreferences.engineValueFor(mode), false));
         }
     }

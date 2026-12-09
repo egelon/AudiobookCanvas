@@ -11,6 +11,10 @@
           <set>
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/app" />
+            <option value="$PROJECT_DIR$/kittentts" />
+            <option value="$PROJECT_DIR$/llamaspike" />
+            <option value="$PROJECT_DIR$/sa3spike" />
+            <option value="$PROJECT_DIR$/soundgen" />
           </set>
         </option>
         <option name="resolveExternalAnnotations" value="false" />

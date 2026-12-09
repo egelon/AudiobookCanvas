@@ -127,13 +127,15 @@ public class SoundscapeResolutionRepository {
         int layerIndex = 0;
         for (SceneLayerSpec spec : specs) {
             long seed = (31L * sceneId + spec.getAssetId()) * 31L + layerIndex;
-            layers.add(new SceneLayer(
+            SceneLayer row = new SceneLayer(
                     sceneId,
                     spec.getAssetId(),
                     spec.getRole(),
                     spec.getVolume(),
                     spec.getOneshotFrequencyPerMin(),
-                    seed));
+                    seed);
+            row.setTimingJson(spec.getTiming() == null ? null : spec.getTiming().toJson());
+            layers.add(row);
             layerIndex++;
         }
         return layers;

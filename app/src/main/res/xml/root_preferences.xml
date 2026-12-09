@@ -152,6 +152,22 @@
             android:persistent="false"
             android:selectable="false"
             app:summary="@string/kitten_model_licence" />
+        <!-- Shown only while voice_engine is an on-device model (local_neural / kitten), and only
+             on a device that can run :bgtts. Default MUST match VoicePreferences.DEFAULT_BG_DEDICATED_MODEL. -->
+        <SwitchPreferenceCompat
+            app:widgetLayout="@layout/misc_preference_material_switch"
+            android:defaultValue="false"
+            app:key="bg_dedicated_voice_model"
+            app:persistent="true"
+            app:summaryOff="@string/bg_tts_switch_summary_off"
+            app:summaryOn="@string/bg_tts_switch_summary_on"
+            app:title="@string/bg_tts_switch_title" />
+        <!-- Shown only while the switch above is shown and on. -->
+        <Preference
+            android:key="bg_tts_model"
+            android:persistent="false"
+            android:title="@string/bg_tts_model_title"
+            app:summary="@string/bg_tts_model_summary_missing" />
         <SwitchPreferenceCompat
             app:widgetLayout="@layout/misc_preference_material_switch"
             android:defaultValue="true"

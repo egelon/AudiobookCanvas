@@ -76,8 +76,10 @@ public class SoundSourceLayersTest
     public final Timeout perTest = Timeout.seconds(60);
 
     private static final String CUES = "["
-            + "{\"key\":\"desert\",\"role\":\"bed\",\"intensity\":7,\"prominence\":5},"
-            + "{\"key\":\"footsteps\",\"role\":\"oneshot\",\"intensity\":4,\"prominence\":4}]";
+            + "{\"key\":\"desert\",\"role\":\"bed\",\"intensity\":7,\"prominence\":5,\"from\":[10,20]},"
+            + "{\"key\":\"footsteps\",\"role\":\"oneshot\",\"intensity\":4,\"prominence\":4,\"at\":[[30,40]]}]";
+    private static final String BED_TIMING = "{\"from\":[10,20]}";
+    private static final String SHOT_TIMING = "{\"at\":[[30,40]]}";
     private static final Want DESERT_BED = new Want("bed", "desert", 3);
     private static final Want FOOTSTEPS = new Want("oneshot", "footsteps", 2);
 
@@ -153,6 +155,8 @@ public class SoundSourceLayersTest
         assertEquals("intensity 4 is pack level 2: twice a minute per level", Integer.valueOf(4),
                 stepLayer.getOneshotFrequencyPerMin());
         assertEquals((31L * scene.getId() + step.getId()) * 31L + 1, stepLayer.getSeed());
+        assertEquals("the cue's timing rides on its layer", BED_TIMING, bedLayer.getTimingJson());
+        assertEquals(SHOT_TIMING, stepLayer.getTimingJson());
     }
 
     @Test
@@ -227,12 +231,14 @@ public class SoundSourceLayersTest
                 + "{\"key\":\"desert\",\"role\":\"bed\",\"intensity\":7,\"prominence\":9},"
                 + "{\"key\":\"forest\",\"role\":\"bed\",\"intensity\":5,\"prominence\":5},"
                 + "{\"key\":\"cave\",\"role\":\"bed\",\"intensity\":5,\"prominence\":5},"
+                + "{\"key\":\"ocean\",\"role\":\"bed\",\"intensity\":5,\"prominence\":5},"
                 + "{\"key\":\"desert\",\"role\":\"bed\",\"intensity\":8,\"prominence\":5}]");
         AmbienceAsset desert = generatedRow(DESERT_BED);
         AmbienceAsset forest = generatedRow(new Want("bed", "forest", 2));
         AmbienceAsset cave = generatedRow(new Want("bed", "cave", 2));
+        AmbienceAsset ocean = generatedRow(new Want("bed", "ocean", 2));
 
-        source.writeLayersForSource(projectId, crowded, true, outcomeOf(desert, forest, cave));
+        source.writeLayersForSource(projectId, crowded, true, outcomeOf(desert, forest, cave, ocean));
 
         List<Integer> assetIds = new ArrayList<>();
         for (SceneLayer layer : db.sceneLayerDao().getLayersForScene(crowded.getId()))
@@ -241,7 +247,7 @@ public class SoundSourceLayersTest
         }
         Collections.sort(assetIds);
         List<Integer> expected = new ArrayList<>();
-        Collections.addAll(expected, desert.getId(), forest.getId(), cave.getId());
+        Collections.addAll(expected, desert.getId(), forest.getId(), cave.getId(), ocean.getId());
         Collections.sort(expected);
         assertEquals(expected, assetIds);
     }
@@ -920,6 +926,8 @@ public class SoundSourceLayersTest
             List<SceneLayer> layers = db.sceneLayerDao().getLayersForScene(scene.getId());
             assertEquals(plan.outcome.assets.get(DESERT_BED).getId(), layerOf(layers, "BED").getAssetId());
             assertEquals(plan.outcome.assets.get(FOOTSTEPS).getId(), layerOf(layers, "ONESHOT").getAssetId());
+            assertEquals("the checked write keeps the timing", BED_TIMING, layerOf(layers, "BED").getTimingJson());
+            assertEquals(SHOT_TIMING, layerOf(layers, "ONESHOT").getTimingJson());
         }
         finally
         {

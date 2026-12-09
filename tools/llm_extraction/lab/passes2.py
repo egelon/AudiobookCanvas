@@ -428,7 +428,8 @@ def sound_build(i, v, upstream=None):
     c = chunk(i)
     up = upstream or {}
     scenes = up.get("scenes") or [
-        {"start_input_line": s["aligned_start_line"], "end_input_line": s["aligned_end_line"], "description": s["description"],
+        {"start_input_line": s.get("aligned_start_line", s["start_line"]),
+         "end_input_line": s.get("aligned_end_line", s["end_line"]), "description": s["description"],
          "valence": s["valence"], "arousal": s["arousal"]} for s in c["reference"]["scene_breakdown"]]
     lines = c["input_lines"]
     parts = []
@@ -461,9 +462,16 @@ def sound_build(i, v, upstream=None):
             ebed = pbed
             if o.get("extra_any"):  # the extra bed may be any non-mood key (livestock, sobbing, crowd...)
                 ebed = dict(pbed, properties=dict(pbed["properties"], key={"enum": [k for k in VOCAB if k not in MOOD_KEYS]}))
-            cue = obj({"place_bed": pbed, "extra_bed": {"type": "array", "items": ebed, "maxItems": 1},
-                       "mood": {"enum": sorted(MOOD_KEYS) + ["none"]},
-                       "oneshots": {"type": "array", "items": shot, "maxItems": 3}})
+            if o.get("layer_beds"):  # owner's layered model: the place itself + event-type beds layered on it
+                pbed = dict(pbed, properties=dict(pbed["properties"], key={"enum": [k for k in VOCAB if k in SETTING_KEYS]}))
+                lbed = dict(pbed, properties=dict(pbed["properties"], key={"enum": [k for k in VOCAB if k in LAYER_KEYS]}))
+                cue = obj({"place_bed": pbed, "layer_beds": {"type": "array", "items": lbed, "maxItems": 2},
+                           "mood": {"enum": sorted(MOOD_KEYS) + ["none"]},
+                           "oneshots": {"type": "array", "items": shot, "maxItems": 3}})
+            else:
+              cue = obj({"place_bed": pbed, "extra_bed": {"type": "array", "items": ebed, "maxItems": 1},
+                         "mood": {"enum": sorted(MOOD_KEYS) + ["none"]},
+                         "oneshots": {"type": "array", "items": shot, "maxItems": 3}})
     schema = obj({f"scene_{k + 1}": cue for k in range(len(scenes))})
     genre = up.get("genre") or REF["book_profile"]["genre"]
     user = fill(v["user"], scenes="\n\n".join(parts), genre=genre, vocab=", ".join(VOCAB))
@@ -483,7 +491,7 @@ def sound_decode(i, data, v, n=None):
     for k in range(n):
         x = data.get(f"scene_{k + 1}", [])
         if isinstance(x, dict) and "place_bed" in x:  # place_mood -> beds/oneshots
-            beds = [x["place_bed"]] + list(x.get("extra_bed", []))
+            beds = [x["place_bed"]] + list(x.get("extra_bed", [])) + list(x.get("layer_beds", []))
             beds = [b for b in beds if isinstance(b, dict) and "key" in b]
             if x.get("mood") and x["mood"] != "none":
                 top = max([b.get("prominence", 3) for b in beds] or [4])
@@ -522,6 +530,15 @@ PLACE_KEYS = {"rain", "storm", "wind", "snowfall", "blizzard", "hail", "sandstor
               "temple", "harbor", "encampment", "throne_room", "library", "dungeon_cell", "plaza", "arcane_hum",
               "machine_hum", "sailing_ship", "train", "airship"}
 MOOD_KEYS = {"dread", "tension", "eerie", "wonder", "serene", "melancholy", "triumphant", "romance", "mystery", "hope"}
+# event-type continuous sounds: their START is something the text narrates (weather breaks, a fire catches, a crowd
+# erupts, a vehicle sets off, machinery or bells start). The layered beds of a scene; the timing pass asks where
+# each is first described. The sound-timing pass also uses them as the only keys a bed may start late with.
+LAYER_KEYS = {"rain", "storm", "wind", "snowfall", "blizzard", "hail", "sandstorm", "fire", "wildfire", "crowd_murmur",
+              "festive_crowd", "commotion", "battle_distant", "siege", "swarm", "cart", "vehicle_engine", "train",
+              "rowboat", "sailing_ship", "airship", "machine_hum", "gears", "arcane_hum", "portal", "reactor",
+              "alarm", "siren", "bells", "pouring", "bubbling"}
+# the place itself (room, landscape, water, wildlife, a hall): the scene's OVERALL bed, plays throughout
+SETTING_KEYS = PLACE_KEYS - LAYER_KEYS
 
 
 def _cap_mood_beds(cues, cap=4):
@@ -571,10 +588,11 @@ def sound_score(i, res):
             "prominence_mad": round(sum(prom_d) / len(prom_d), 2) if prom_d else None,
             "cues_per_scene": round(sum(counts) / len(counts), 2) if counts else 0,
             "out_of_range": out_of_range,
-            # what the app can actually play: a oneshot at density 0 is never scheduled; > 3 beds are dropped
+            # what the app can actually play: a oneshot at density 0 is never scheduled; > 4 beds are dropped (3 before 2026-12-03)
             "oneshot_silent": round(sum(1 for c in res for q in c if q["role"] == "oneshot" and q["density_per_min"] <= 0)
                                     / max(1, sum(1 for c in res for q in c if q["role"] == "oneshot")), 3),
             "scenes_over3_beds": sum(1 for c in res if sum(q["role"] == "bed" for q in c) > 3),
+            "scenes_over4_beds": sum(1 for c in res if sum(q["role"] == "bed" for q in c) > 4),  # the app's cap since 2026-12-03
             "silent_scenes": sum(1 for c in res if not any(q["role"] == "bed" or q["density_per_min"] > 0 for q in c)),
             # mood-bed balance (gpt-5.4 on dev chunks: see ref_* in the same summary)
             **_mood_stats(res, ""), **_mood_stats([s["sound_cues"] for s in ref], "ref_")}, errors

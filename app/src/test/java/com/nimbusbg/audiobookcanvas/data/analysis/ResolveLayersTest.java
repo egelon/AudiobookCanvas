@@ -125,38 +125,47 @@ public class ResolveLayersTest {
                 result.getUnownedKeys().contains("not_a_real_key"));
     }
 
-    // ---- (c) BED cap of 3 enforced, lowest-prominence dropped -------------
+    // ---- (c) BED cap of 4 enforced, lowest-prominence dropped -------------
 
     @Test
-    public void bedCapOfThreeEnforced_lowestProminenceDropped() {
+    public void bedCapOfFourEnforced_lowestProminenceDropped() {
         List<AmbienceAsset> owned = new ArrayList<>();
         owned.add(bed(1, "forest", 1, "core", 0.0, 0.0));
         owned.add(bed(2, "ocean", 1, "core", 0.0, 0.0));
         owned.add(bed(3, "cave", 1, "core", 0.0, 0.0));
-        owned.add(bed(4, "rain", 1, "core", 0.0, 0.0));
+        owned.add(bed(4, "wind", 1, "core", 0.0, 0.0));
+        owned.add(bed(5, "rain", 1, "core", 0.0, 0.0));
 
         List<SoundCue> cues = new ArrayList<>();
         cues.add(bedCue("forest", 1, 9));
         cues.add(bedCue("ocean", 1, 8));
         cues.add(bedCue("cave", 1, 7));
-        cues.add(bedCue("rain", 1, 1)); // lowest prominence -> dropped past the cap of 3
+        cues.add(bedCue("wind", 1, 6));
+        cues.add(bedCue("rain", 1, 1)); // lowest prominence -> dropped past the cap of 4
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
         List<SceneLayerSpec> beds = bedsOf(result.getLayers());
-        assertEquals(3, beds.size());
+        assertEquals(4, beds.size());
         assertTrue(containsAssetId(beds, 1));
         assertTrue(containsAssetId(beds, 2));
         assertTrue(containsAssetId(beds, 3));
-        assertFalse("lowest-prominence bed (rain, id 4) is dropped", containsAssetId(beds, 4));
+        assertTrue(containsAssetId(beds, 4));
+        assertFalse("lowest-prominence bed (rain, id 5) is dropped", containsAssetId(beds, 5));
 
-        // Bus budget: the three kept beds' volumes sum to at most BED_BUS_BUDGET.
+        // Bus budget: the four kept beds' volumes sum to at most BED_BUS_BUDGET.
         int sum = 0;
         for (SceneLayerSpec s : beds) {
             sum += s.getVolume();
         }
         assertTrue("concurrent bed volumes stay within the ambience-bus budget",
                 sum <= SoundscapeSelector.BED_BUS_BUDGET);
+        // Exact shares 4.5, 4, 3.5, 3 round to 16; the bed rounding raised the most gives the unit
+        // back (forest and cave tie at +0.5: the later one, cave).
+        assertLayer("forest", layerOf(beds, 1), 1, "BED", 5, null);
+        assertLayer("ocean", layerOf(beds, 2), 2, "BED", 4, null);
+        assertLayer("cave", layerOf(beds, 3), 3, "BED", 3, null);
+        assertLayer("wind", layerOf(beds, 4), 4, "BED", 3, null);
     }
 
     // ---- (d) unowned key -> recorded in unownedKeys (+ V-A fallback) ------
@@ -292,13 +301,13 @@ public class ResolveLayersTest {
         return owned;
     }
 
-    /** The multi-cue fixture's cues: 5 bed cues (2 past the cap), 2 one-shots, 2 that are filtered. */
+    /** The multi-cue fixture's cues: 5 bed cues (1 past the cap), 2 one-shots, 2 that are filtered. */
     private static List<SoundCue> fixtureCues() {
         List<SoundCue> cues = new ArrayList<>();
         cues.add(bedCue("forest", 4, 9));
         cues.add(bedCue("ocean", 2, 7));
         cues.add(bedCue("cave", 7, 5));
-        cues.add(bedCue("rain", 4, 2));                 // fourth bed -> dropped by the cap
+        cues.add(bedCue("rain", 4, 2));                 // fourth bed -> kept (cap of 4)
         cues.add(bedCue("storm", 5, 1));                // unowned key -> V-A fallback + upsell
         cues.add(bedCue("not_a_real_key", 5, 10));      // not in the vocabulary -> skipped
         cues.add(oneshotCue("thunder", 9, 6, null));    // default frequency by intensity
@@ -330,20 +339,21 @@ public class ResolveLayersTest {
 
     /**
      * What the multi-cue fixture must resolve to with genre "Fantasy". Hand-derived:
-     * beds forest/ocean/cave keep prominences 9, 7 and 5 (sum 21) of the 15 budget, so
-     * 15*9/21 = 6.43 -> 6, 15*7/21 = 5, 15*5/21 = 3.57 -> 4; rain (2) and the storm
-     * fallback (1) fall past the cap of 3. One-shots: intensity 9 -> pack level 4 ->
+     * beds forest/ocean/cave/rain keep prominences 9, 7, 5 and 2 (sum 23) of the 15 budget,
+     * so 15*9/23 = 5.87 -> 6, 15*7/23 = 4.57 -> 5, 15*5/23 = 3.26 -> 3, 15*2/23 = 1.30 -> 1;
+     * the storm fallback (1) falls past the cap of 4. One-shots: intensity 9 -> pack level 4 ->
      * asset 7, volume 25*6/10 = 15, default rate 2*4 = 8; intensity 3 -> level 2 ->
      * asset 6, volume 25*4/10 = 10, rate from the cue's density 5.
      */
     private static void assertFixtureLayers(ResolveResult result) {
         List<SceneLayerSpec> layers = result.getLayers();
-        assertEquals(5, layers.size());
+        assertEquals(6, layers.size());
         assertLayer("forest bed (genre bundle over core)", layers.get(0), 2, "BED", 6, null);
         assertLayer("ocean bed", layers.get(1), 3, "BED", 5, null);
-        assertLayer("cave bed", layers.get(2), 4, "BED", 4, null);
-        assertLayer("loud thunder", layers.get(3), 7, "ONESHOT", 15, Integer.valueOf(8));
-        assertLayer("quiet thunder", layers.get(4), 6, "ONESHOT", 10, Integer.valueOf(5));
+        assertLayer("cave bed", layers.get(2), 4, "BED", 3, null);
+        assertLayer("rain bed", layers.get(3), 5, "BED", 1, null);
+        assertLayer("loud thunder", layers.get(4), 7, "ONESHOT", 15, Integer.valueOf(8));
+        assertLayer("quiet thunder", layers.get(5), 6, "ONESHOT", 10, Integer.valueOf(5));
         assertEquals("only the unowned key is an upsell, even though its fallback was capped",
                 Collections.singleton("storm"), result.getUnownedKeys());
     }
@@ -361,45 +371,55 @@ public class ResolveLayersTest {
         owned.add(bed(7, "forest", 2, "core", 0.0, 0.0));
         owned.add(bed(5, "cave", 2, "core", 0.0, 0.0));
         owned.add(bed(2, "rain", 2, "core", 0.0, 0.0));
+        owned.add(bed(3, "wind", 2, "core", 0.0, 0.0));
 
         List<SoundCue> cues = new ArrayList<>();
-        cues.add(bedCue("ocean", 4, 5));  // first in cue order, highest id of the three tied
-        cues.add(bedCue("forest", 4, 8)); // highest prominence -> always kept
+        // forest: the scene's place (its first setting bed) and the highest prominence -> always kept
+        cues.add(bedCue("forest", 4, 8));
+        cues.add(bedCue("ocean", 4, 5));  // highest id of the four tied
         cues.add(bedCue("cave", 4, 5));
         cues.add(bedCue("rain", 4, 5));
+        cues.add(bedCue("wind", 4, 5));
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
         List<SceneLayerSpec> layers = result.getLayers();
-        assertEquals(3, layers.size());
-        assertFalse("of three beds tied on prominence, the highest asset id is the one dropped",
+        assertEquals(4, layers.size());
+        assertFalse("of four beds tied on prominence, the highest asset id is the one dropped",
                 containsAssetId(layers, 9));
-        // Shares of the 15 budget over prominences 8 + 5 + 5 = 18: 6.67 -> 7, 4.17 -> 4.
-        assertLayer("forest", layerOf(layers, 7), 7, "BED", 7, null);
-        assertLayer("rain", layerOf(layers, 2), 2, "BED", 4, null);
-        assertLayer("cave", layerOf(layers, 5), 5, "BED", 4, null);
+        // Shares of the 15 budget over prominences 8 + 5 + 5 + 5 = 23: 5.22 -> 5, 3.26 -> 3.
+        assertLayer("forest", layerOf(layers, 7), 7, "BED", 5, null);
+        assertLayer("rain", layerOf(layers, 2), 2, "BED", 3, null);
+        assertLayer("wind", layerOf(layers, 3), 3, "BED", 3, null);
+        assertLayer("cave", layerOf(layers, 5), 5, "BED", 3, null);
         assertTrue(result.getUnownedKeys().isEmpty());
     }
 
     @Test
-    public void oneshotCapOfThree_equalProminenceKeepsLowestAssetIds() {
+    public void oneshotCapOfSix_equalProminenceKeepsLowestAssetIds() {
         List<AmbienceAsset> owned = new ArrayList<>();
         owned.add(oneshot(9, "thunder", 3, "core", 0.0, 0.0));
         owned.add(oneshot(7, "knock", 3, "core", 0.0, 0.0));
         owned.add(oneshot(5, "footsteps", 3, "core", 0.0, 0.0));
         owned.add(oneshot(2, "door", 3, "core", 0.0, 0.0));
+        owned.add(oneshot(3, "bells", 3, "core", 0.0, 0.0));
+        owned.add(oneshot(4, "chains", 3, "core", 0.0, 0.0));
+        owned.add(oneshot(6, "lock", 3, "core", 0.0, 0.0));
 
         List<SoundCue> cues = new ArrayList<>();
         cues.add(oneshotCue("thunder", 6, 5, null)); // first in cue order, highest tied id
         cues.add(oneshotCue("knock", 6, 8, null));   // highest prominence -> always kept
         cues.add(oneshotCue("footsteps", 6, 5, null));
         cues.add(oneshotCue("door", 6, 5, null));
+        cues.add(oneshotCue("bells", 6, 5, null));
+        cues.add(oneshotCue("chains", 6, 5, null));
+        cues.add(oneshotCue("lock", 6, 5, null));
 
         ResolveResult result = SoundscapeSelector.resolveLayers(cues, "fantasy", owned);
 
         List<SceneLayerSpec> layers = result.getLayers();
-        assertEquals(3, layers.size());
-        assertFalse("of three one-shots tied on prominence, the highest asset id is dropped",
+        assertEquals(6, layers.size());
+        assertFalse("of seven one-shots, six tied on prominence, the highest asset id is dropped",
                 containsAssetId(layers, 9));
         // Volume 25 * prominence / 10: 8 -> 20, 5 -> 12.5 -> 13. Intensity 6 -> level 3 -> 6/min.
         assertLayer("knock", layerOf(layers, 7), 7, "ONESHOT", 20, Integer.valueOf(6));
