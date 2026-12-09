@@ -33,8 +33,10 @@ import java.util.Locale;
  * that already struggle. Instead the client tells the chain its window ({@code contextTokens}), and the
  * chain keeps the one request that grows with the number of scenes (the sound pass) inside it.</p>
  *
- * <p>Model: the first {@code *.gguf} whose name contains "gemma" in
- * {@code getExternalFilesDir(null)/llm_models/} (where the LLM spike reads it). Loaded on first use
+ * <p>Model: a {@code *.gguf} whose name contains "gemma" in {@code getExternalFilesDir(null)/llm_models/}
+ * (where the LLM spike reads it), preferring one whose name also contains "qat": Google's QAT Q4_0 is the
+ * build the PC lab scores, and the phone answers like the PC with it (LEDGER row 68); another Q4_0 of the
+ * same model answers differently. Without one, the first by name. Loaded on first use
  * (~5 GB of RAM) and kept loaded for the following chunks; {@link #release} frees it. The CPU gate
  * ({@code KittenSupport.isDeviceSupported}) must pass before the native library is touched.</p>
  */
@@ -74,6 +76,10 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                 && name.toLowerCase(Locale.ROOT).contains("gemma"));
         if (found == null || found.length == 0) { return null; }
         java.util.Arrays.sort(found);
+        for (File f : found)
+        {
+            if (f.getName().toLowerCase(Locale.ROOT).contains("qat")) { return f; }
+        }
         return found[0];
     }
 
@@ -171,6 +177,13 @@ final class LocalGemmaFactory implements LocalLlm.Factory
             public int contextTokens()
             {
                 return CONTEXT_TOKENS;
+            }
+
+            /** The chain takes the on-device options of its timing pass. */
+            @Override
+            public boolean onDevice()
+            {
+                return true;
             }
 
             @Override

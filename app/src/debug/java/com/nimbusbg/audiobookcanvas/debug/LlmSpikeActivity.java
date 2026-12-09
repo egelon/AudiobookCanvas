@@ -57,7 +57,11 @@ import java.util.concurrent.Executors;
  *
  * <p>Models: push {@code *.gguf} files to
  * {@code /sdcard/Android/data/com.nimbusbg.audiobookcanvas/files/llm_models/}. Each becomes a
- * Load button.</p>
+ * Load button; the chat template is the GGUF's own (jinja), so a new model needs no code. Prefer Q4_0: llama.cpp
+ * repacks it for the ARM dot-product kernels. The PC lab scores Google's QAT Q4_0 of Gemma 4 E4B; push that file
+ * as {@code gemma-4-E4B-it-qat-Q4_0.gguf} ({@code --es model qat}) for a like-for-like check, since another Q4_0
+ * of the same model answers differently. Dropped (2026-12-03): Phi-4-mini 3.8B, as slow as Gemma on the phone and
+ * far worse on the chain (sound timing, speakers; Bulgarian worst); Phi-3-mini-4k cannot hold a chain request.</p>
  *
  * <p>Own text: push UTF-8 {@code *.txt} files of RAW book text (one chunk per file) to
  * {@code files/llm_spike/input/}; test 4 runs them in name order, each with the previous file as
@@ -730,6 +734,12 @@ public class LlmSpikeActivity extends AppCompatActivity
             String[] contents = {req.get("system").getAsString(), req.get("user").getAsString()};
             LlamaSpike.Result r = generate("replay_" + label, roles, contents, req.get("schema").toString(),
                     req.get("max_tokens").getAsInt(), req.get("seed").getAsInt());
+            if ("cancelled".equals(r.stop))
+            {
+                // No reply file: a cancelled request is run again when the replay resumes.
+                post(label + ": cancelled, not saved");
+                return;
+            }
             JsonObject rep = new JsonObject();
             rep.addProperty("label", label);
             rep.addProperty("content", r.content);
@@ -749,10 +759,6 @@ public class LlmSpikeActivity extends AppCompatActivity
             post(String.format(Locale.US, "%s: stop=%s, prompt %d tok %.0f tok/s, gen %d tok %.1f tok/s, %.0f s",
                     label, r.stop, r.promptTokens, r.promptTokensPerSec(), r.genTokens, r.genTokensPerSec(),
                     (r.promptMs + r.genMs) / 1000.0));
-            if ("cancelled".equals(r.stop))
-            {
-                return;
-            }
         }
         post(String.format(Locale.US, "REPLAY total: prompt %d tok in %.0f s, gen %d tok in %.0f s",
                 promptTok, promptMs / 1000.0, genTok, genMs / 1000.0));

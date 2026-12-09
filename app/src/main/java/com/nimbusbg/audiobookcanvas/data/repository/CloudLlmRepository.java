@@ -6,12 +6,14 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 
 import com.google.gson.JsonObject;
+import com.nimbusbg.audiobookcanvas.R;
 import com.google.gson.JsonParser;
 import com.nimbusbg.audiobookcanvas.data.analysis.SemanticVocabulary;
 import com.nimbusbg.audiobookcanvas.data.extraction.ExtractionChain;
 import com.nimbusbg.audiobookcanvas.data.extraction.GeminiClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.LlmClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
+import com.nimbusbg.audiobookcanvas.data.extraction.OpenAiChainClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.OpenRouterClient;
 import com.nimbusbg.audiobookcanvas.util.ApiKeyPreferences;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
@@ -224,6 +226,47 @@ public final class CloudLlmRepository
             }
             finish(app, error);
             deliver(listener, content, error);
+        });
+    }
+
+    /**
+     * The OpenAI provider's sound-timing step: its single extraction call's production JSON ({@code content})
+     * gets the chain's pass 7 ({@link ExtractionChain#addTiming}) on this repository's thread, with an
+     * {@link OpenAiChainClient} on the user's OpenAI key. ALWAYS answers {@code onContent} exactly once: the
+     * timed JSON, or {@code content} unchanged when timing failed (no key, an HTTP error, an unreadable
+     * reply): the chunk never fails for its sound timing.
+     */
+    public static void addSoundTiming(Context ctx, String chunkText, String languageCode, String content,
+                                      ContentListener listener)
+    {
+        final Context app = ctx.getApplicationContext();
+        EXECUTOR.execute(() ->
+        {
+            String out = content;
+            try
+            {
+                JsonObject root = JsonParser.parseString(content).getAsJsonObject();
+                LlmClient client = new OpenAiChainClient(ApiKeyPreferences.getApiKey(app),
+                        GptApiRepository.TEXT_MODEL, app.getString(R.string.openai_completions_endpoint));
+                new ExtractionChain(client, SemanticVocabulary.KEYS).addTiming(chunkText, languageCode, root,
+                        new ExtractionChain.Progress()
+                        {
+                            @Override
+                            public void onPass(String pass, int done, int total) { }
+
+                            @Override
+                            public void onNote(String note)
+                            {
+                                Log.w(TAG, note);   // e.g. the timing call failed: the chunk stays untimed
+                            }
+                        });
+                out = root.toString();
+            }
+            catch (Throwable e)
+            {
+                Log.w(TAG, "sound timing skipped: " + e.getClass().getSimpleName());
+            }
+            deliver(listener, out, null);
         });
     }
 

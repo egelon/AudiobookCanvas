@@ -28,4 +28,13 @@ public interface LlmClient
     {
         return 0;
     }
+
+    /**
+     * True for the on-device model: the chain then uses the on-device options of the timing pass (best9_local), which
+     * the lab chose for Gemma 4 E4B (it invents more whole-scene beds than the cloud models).
+     */
+    default boolean onDevice()
+    {
+        return false;
+    }
 }

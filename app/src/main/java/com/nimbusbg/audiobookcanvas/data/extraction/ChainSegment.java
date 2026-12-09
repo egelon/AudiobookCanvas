@@ -15,12 +15,20 @@ final class ChainSegment
     final boolean speech;
     final String text;
     final int inputLine;
+    /** Where the segment starts in the chunk text (UTF-16 index); -1 when it is not known (a test's segments). */
+    final int start;
 
     ChainSegment(boolean speech, String text, int inputLine)
+    {
+        this(speech, text, inputLine, -1);
+    }
+
+    ChainSegment(boolean speech, String text, int inputLine, int start)
     {
         this.speech = speech;
         this.text = text;
         this.inputLine = inputLine;
+        this.start = start;
     }
 
     /** Splits a chunk's text (lines joined by "\n") into segments; a line break always ends a segment. */
@@ -34,7 +42,7 @@ final class ChainSegment
             {
                 if (chunkText.charAt(at) == '\n') { line++; }
             }
-            out.add(new ChainSegment(s.kind == DialogueSplitter.Kind.SPEECH, s.text, line));
+            out.add(new ChainSegment(s.kind == DialogueSplitter.Kind.SPEECH, s.text, line, s.start));
         }
         return out;
     }

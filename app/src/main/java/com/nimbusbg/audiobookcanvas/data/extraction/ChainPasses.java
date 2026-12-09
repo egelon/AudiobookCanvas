@@ -18,8 +18,8 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
- * Request builders and reply decoders of the six chain passes, with the options of the lab's
- * {@code chains/best8.json} fixed in code (port of {@code lab/passes.py} + {@code lab/passes2.py}):
+ * Request builders and reply decoders of the chain passes, with the options of the lab's
+ * {@code chains/best9.json} fixed in code (port of {@code lab/passes.py} + {@code lab/passes2.py}):
  * <ul>
  * <li>profile v1 &mdash; book profile from the chunk + the carried genre.</li>
  * <li>cast v3 &mdash; the people of THIS chunk, snapped to roster names.</li>
@@ -28,8 +28,10 @@ import java.util.regex.Pattern;
  *     {@link ChainTags}).</li>
  * <li>scenes v6 &mdash; start lines only; POV / carried-open fields only when they can apply; a one-line
  *     scene followed by another is merged.</li>
- * <li>sound v5 &mdash; place bed + optional extra bed + mood + up to 3 oneshots per scene.</li>
+ * <li>sound v11 &mdash; place bed (a setting key) + up to 2 layered event-type beds the text describes + mood +
+ *     up to 3 preferred oneshots per scene.</li>
  * <li>delivery v1 &mdash; emotion + mood per dialogue line.</li>
+ * <li>timing v11 / v11i &mdash; where each sound is heard: {@link ChainTiming}.</li>
  * </ul>
  * A request is {@link Req}; replies are the model's JSON object. Pure Java, no Android types.
  */
@@ -373,7 +375,7 @@ final class ChainPasses
         return e.isJsonArray() ? e.getAsJsonArray().size() > 0 : e.getAsJsonObject().size() > 0;
     }
 
-    // ---------------------------------------------------------------- sound (v5)
+    // ---------------------------------------------------------------- sound (v11)
 
     static Req sound(List<String> inputLines, List<JsonObject> scenes, String genre, List<String> vocab, JsonObject prod)
     {
@@ -401,17 +403,17 @@ final class ChainPasses
         shotProps.add("density_per_min", ChainText.enumOf(Arrays.asList(1, 2, 3, 4, 5, 6)));
         shotProps.add("distance", p.get("distance"));
         JsonObject shot = ChainText.obj(shotProps);
-        List<String> amb = new ArrayList<>();
-        for (String key : vocab) { if (!MOOD_KEYS.contains(key)) { amb.add(key); } }
-        JsonObject bedProps = new JsonObject();
-        bedProps.add("key", ChainText.enumOf(amb));
-        bedProps.add("intensity", p.get("intensity"));
-        bedProps.add("prominence", p.get("prominence"));
-        bedProps.add("distance", p.get("distance"));
-        JsonObject pbed = ChainText.obj(bedProps);
-        JsonObject extra = ChainText.type("array");
-        extra.add("items", pbed);
-        extra.addProperty("maxItems", 1);
+        // layer_beds: the place itself (a setting key) + up to 2 event-type beds layered on it
+        List<String> settings = new ArrayList<>(), layers = new ArrayList<>();
+        for (String key : vocab)
+        {
+            if (ChainTiming.LAYER_KEYS.contains(key)) { layers.add(key); }
+            else if (ChainTiming.PLACE_KEYS.contains(key)) { settings.add(key); }
+        }
+        JsonObject pbed = bed(settings, p), lbed = bed(layers, p);
+        JsonObject layerBeds = ChainText.type("array");
+        layerBeds.add("items", lbed);
+        layerBeds.addProperty("maxItems", 2);
         List<String> moods = new ArrayList<>(MOOD_KEYS);
         moods.add("none");
         JsonObject shots = ChainText.type("array");
@@ -419,7 +421,7 @@ final class ChainPasses
         shots.addProperty("maxItems", 3);
         JsonObject sceneProps = new JsonObject();
         sceneProps.add("place_bed", pbed);
-        sceneProps.add("extra_bed", extra);
+        sceneProps.add("layer_beds", layerBeds);
         sceneProps.add("mood", ChainText.enumOf(moods));
         sceneProps.add("oneshots", shots);
         JsonObject sceneCue = ChainText.obj(sceneProps);
@@ -430,6 +432,16 @@ final class ChainPasses
                 "vocab", vocabCsv);
         return new Req("sound", ChainText.fill(ChainPrompts.SOUND_SYSTEM, "vocab", vocabCsv), user,
                 ChainText.obj(top), 6000);
+    }
+
+    private static JsonObject bed(List<String> keys, JsonObject p)
+    {
+        JsonObject bedProps = new JsonObject();
+        bedProps.add("key", ChainText.enumOf(keys));
+        bedProps.add("intensity", p.get("intensity"));
+        bedProps.add("prominence", p.get("prominence"));
+        bedProps.add("distance", p.get("distance"));
+        return ChainText.obj(bedProps);
     }
 
     /** The production sound_cues list per scene. */
@@ -448,9 +460,12 @@ final class ChainPasses
                 if (o.has("place_bed"))
                 {
                     addObj(beds, o.get("place_bed"));
-                    if (o.has("extra_bed") && o.get("extra_bed").isJsonArray())
+                    for (String list : new String[]{"extra_bed", "layer_beds"})
                     {
-                        for (JsonElement b : o.getAsJsonArray("extra_bed")) { addObj(beds, b); }
+                        if (o.has(list) && o.get(list).isJsonArray())
+                        {
+                            for (JsonElement b : o.getAsJsonArray(list)) { addObj(beds, b); }
+                        }
                     }
                     beds.removeIf(b -> !b.has("key"));
                     String mood = ChainText.string(o, "mood", "");

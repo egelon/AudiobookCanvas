@@ -4,7 +4,7 @@ PDNC = Project Dialogism Novel Corpus (github.com/Priya22/project-dialogism-nove
 per novel the text, every quotation with its speaker / addressees / type (explicit, anaphoric, implicit),
 and the character list with aliases. Clone it anywhere OUTSIDE this repo.
 
-python -I pdnc_prepare.py <pdnc clone dir> <NovelFolder>|all [--tokens 2500]
+python -I pdnc_prepare.py <pdnc clone dir> <NovelFolder>|all [--tokens 2500] [--suffix _lf]
 Writes data/reference_pdnc_<NovelFolder>.json and data/segments_pdnc_<NovelFolder>.json (gitignored: they
 quote the novel). Then run any lab script with LAB_BOOK=pdnc_<NovelFolder>.
 
@@ -34,11 +34,15 @@ def arg(name, default):
 
 
 def unwrap(text):
-    """A line break inside a paragraph becomes a space; a break next to a blank line stays. Same length."""
+    """A line break inside a paragraph becomes a space; a break next to a blank line stays. Same length.
+    A CRLF wrap too (the PDNC texts are CRLF): both characters become spaces. Before --suffix _lf data, the CR stayed
+    and the splitter (a line break always ends a segment) cut every wrapped line, quotes included."""
     lines = text.split("\n")
     out = []
     for k, ln in enumerate(lines[:-1]):
         keep = not ln.strip() or not lines[k + 1].strip()
+        if not keep and ln.endswith("\r"):
+            ln = ln[:-1] + " "
         out.append(ln + ("\n" if keep else " "))
     out.append(lines[-1])
     return "".join(out)
@@ -263,9 +267,9 @@ def prepare(pdnc, folder, budget):
            "full_cast": cast, "chunks": ref_chunks}
     data = os.path.join(ROOT, "data")
     os.makedirs(data, exist_ok=True)
-    json.dump(ref, open(os.path.join(data, f"reference_pdnc_{folder}.json"), "w", encoding="utf-8"),
+    json.dump(ref, open(os.path.join(data, f"reference_pdnc_{folder}{SUFFIX}.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
-    json.dump(seg_chunks, open(os.path.join(data, f"segments_pdnc_{folder}.json"), "w", encoding="utf-8"),
+    json.dump(seg_chunks, open(os.path.join(data, f"segments_pdnc_{folder}{SUFFIX}.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
     print(f"{folder}: {len(chunks)} chunks, {len(cast)} characters; speech lines {stats['speech']}, with a PDNC "
           f"speaker {stats['speech_scored']} ({stats['mixed_speaker_lines']} cover two speakers); PDNC sub-quotations "
@@ -277,6 +281,7 @@ def prepare(pdnc, folder, budget):
 if __name__ == "__main__":
     PDNC, WHICH = sys.argv[1], sys.argv[2]
     BUDGET = int(arg("--tokens", "2500"))
+    SUFFIX = arg("--suffix", "")  # pdnc_<Novel><suffix>: keeps the data older gold labels are anchored to
     names = sorted(os.listdir(os.path.join(PDNC, "data"))) if WHICH == "all" else [WHICH]
     for name in names:
         prepare(PDNC, name, BUDGET)

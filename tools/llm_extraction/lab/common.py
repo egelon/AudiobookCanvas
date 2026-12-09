@@ -132,12 +132,17 @@ OR_SCHEMA_MODE = os.environ.get("OR_SCHEMA_MODE", "native")
 OR_REASONING = os.environ.get("OR_REASONING", "")
 
 
+# The owner's key lives in the repo's git-ignored .secrets/ folder (root CLAUDE.md); env vars override it.
+OR_DEFAULT_KEY_FILE = os.path.join(os.path.dirname(os.path.dirname(ROOT)), ".secrets", "openrouter_key")
+
+
 def _or_key():
     k = os.environ.get("OPENROUTER_API_KEY")
-    if not k and os.environ.get("OPENROUTER_KEY_FILE"):
-        k = open(os.environ["OPENROUTER_KEY_FILE"], encoding="utf-8").read().strip()
+    path = os.environ.get("OPENROUTER_KEY_FILE") or OR_DEFAULT_KEY_FILE
+    if not k and os.path.exists(path):
+        k = open(path, encoding="utf-8").read().strip()
     if not k:
-        raise RuntimeError("set OPENROUTER_API_KEY or OPENROUTER_KEY_FILE")
+        raise RuntimeError("set OPENROUTER_API_KEY or OPENROUTER_KEY_FILE, or put the key in .secrets/openrouter_key")
     return k
 
 

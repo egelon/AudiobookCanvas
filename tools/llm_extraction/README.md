@@ -14,8 +14,9 @@ compatible, ~5x the phone's speed); the winning passes are then ported to the ph
 
 - **Book text never enters git.** `data/` (phone DB pull, reference, segments) and `runs/`, `runs_*/`
   (prompts and replies quote the novel) are gitignored. Only code, `variants/` (prompts), `chains/` and
-  `LEDGER.md` / `MODELS.md` (cross-model comparison) are tracked. API keys are never written into the lab: `OPENROUTER_API_KEY` or
-  `OPENROUTER_KEY_FILE` (a file outside the repo) only.
+  `LEDGER.md` / `MODELS.md` (cross-model comparison) are tracked. API keys are never written into tracked lab files:
+  the OpenRouter key is read from `OPENROUTER_API_KEY`, else `OPENROUTER_KEY_FILE`, else the repo's git-ignored
+  `.secrets/openrouter_key` (the owner's key; see the root CLAUDE.md).
 - **The target is the app's stored gpt-5.4 output**, rebuilt by `extract_reference.py` from the phone's
   Room DB (`adb exec-out run-as com.nimbusbg.audiobookcanvas cat databases/Audiobook_Projects`).
   It is not the raw response (no `surface_form`/`confidence`/`is_new_entity`; cast attributes are the
@@ -80,12 +81,64 @@ compatible, ~5x the phone's speed); the winning passes are then ported to the ph
   key, so Gemini sound results are not strictly grammar-constrained.
 - **Decode-only experiments** (same prompt, different post-processing) re-decode saved replies
   (`redecode.py <pass> <A> <B>`, or `run_pass.py ... --redecode`) instead of new model calls.
+- **Other books** (all write `data/reference_<name>.json` + `data/segments_<name>.json`, then `LAB_BOOK=<name>`):
+  `device_prepare.py` = a project the app processed on the phone (Room DB pull, any provider; the stored output is
+  upstream, not gold); `txt_prepare.py <book.txt> <name> <lang>` = any plain-text book in any language (UTF-8, BOM
+  and CRLF allowed; whole lines packed to the token budget, byte offsets as the app stores them, no reference);
+  `pdnc_prepare.py ... --suffix <s>` writes `pdnc_<Novel><s>` (the `_lf` books: line wraps unwrapped with CRLF
+  handled; the older `pdnc_*` data and the speaker results on it keep the CRLF artifact). For a book with no
+  scenes, `chain.py ... --until sound` makes them (it skips only the delivery pass) and `chain_to_book.py <book>
+  <tag> [name]` writes a `<book>_ch` book whose scenes and cues are that run's (it also takes the chain's book
+  profile where the reference has none). `sound_to_book.py <book> <sound variant> <name> [seed]` overlays one
+  sound-pass run's cues on a book's scenes, so the timing pass can run on a model's OWN pass-5 output.
+
+## Sound timing (pass 7, `lab/timing.py`)
+
+Owner model: each scene has ONE overall bed (the PLACE) for the whole scene, plus up to two layered beds (weather,
+fire, a crowd, a vehicle, machinery, bells) that start at the first sentence describing them, plus one-shots at
+the sentences that describe them (cap 6 per scene; an unanchored one keeps sparse random placement; characters'
+body and voice sounds are never effects). The pass answers per scene: for each chosen one-shot the sentence it
+happens at, for each layered bed its first and last sentence.
+- **Units are sentences** (`lab/units.py`): splitter segments in reading order, a NARRATION segment cut at its
+  sentence ends, a piece under 40 characters joined to its neighbour, SPEECH segments whole. The rules are
+  LANGUAGE-GENERIC and pinned character for character for the Java port: sentence ends of every script (Latin,
+  CJK, Arabic, Devanagari), CJK ends cut with no space after them, closing quotes of every convention, lower case
+  = Unicode category Ll, an explicit whitespace set. A change must leave every labelled chunk's units unchanged
+  (compare them before and after) or relabel. No pass or decoder may use a word list: decisions are the model's,
+  rules use keys and positions only.
+- **Gold:** `data/gold_timing/<book>_c<i>.json`, labelled from `data/gold_timing/input/<book>_c<i>.txt` (the
+  units alone, never a model's answer) under `data/gold_timing/LABELLING.md` (hits, bed starts with an `onset`
+  flag, bed ends; vocabulary keys). Sets: tuning (book 1, the phone's Arthas chunks, 4 PDNC chunks), the clean
+  onset set (12 `_lf` PDNC chunks) and Bulgarian (`bg_reach_ch`, 4 chunks).
+- **Format, not model:** Gemma answers an optional choice with its first option, so every bed gets a forced
+  pointer (`first`: a sentence id, with `not_described` last, never a default) and a scene's overall bed gets no
+  slot. Pass 5 must therefore produce the layers: sound `v11` gives `place_bed` (setting keys only) + `layer_beds`
+  (max 2, event keys).
+- **Current best, in the chain (`chains/best9.json`, cloud; `chains/best9_local.json`, on-device):** sound `v11`
+  + timing `v11` (cloud: layered, setting overall bed, layer rules, `continued_anchor`; a `not_described` bed is
+  KEPT, because Nemotron says it for 40% of beds, described ones included, row 61) or `v11i` (on-device Gemma:
+  the same prompts, plus `not_described` dropped and a weather layer over an indoor place played only from the
+  sentence that brings it in). `continued_anchor`: in a scene continued from the previous chunk the opening
+  sentences are not the scene's opening, so a bed found there starts there. Rows 53-67 of `LEDGER.md`.
+- **In the chain** (`chain.py`, after `assemble`): the pass runs on the assembled `scene_breakdown` and
+  `timing_to_cues` writes its answer into each scene's `sound_cues`: a one-shot gets `at` (the UTF-8 byte spans,
+  in the chunk text `"
+".join(input_lines)`, of its sentences), a layered bed `from` / `until`; beds keep pass
+  5's order (a dropped bed removed, a new bed added with neutral values), timed one-shot keys first, then untimed,
+  at most 6, body sounds removed. A failed timing call leaves the cues untimed. `export_units_golden.py` prints
+  the synthetic multilingual cutter cases the Java `ChainUnitsTest` pins.
+- **Scoring:** the pass's own metrics (`timing_score`), then `timing_pooled.py` (one-shot precision/recall by
+  family, onsets, bed start/end), `timing_layers.py --setting` (described layer beds placed / invented) and
+  `timing_stability.py` (seed stability on a fixed upstream). Report Gemma and Nemotron on the model's own pass-5
+  output (`sound_to_book.py`), with 3+ seeds.
 
 ## Layout
 
 `lab/` shared code + passes · `variants/` prompts · `chains/` end-to-end configs (`chain.py`) ·
 `run_pass.py` batch runner · `make_packet.py` judge packet (`JUDGE.md` = standing judge brief) ·
 `extract_reference.py` reference builder · `pdnc_prepare.py` PDNC reference builder (+ `SplitDump.java`) ·
+`device_prepare.py` / `txt_prepare.py` / `chain_to_book.py` / `sound_to_book.py` other books ·
+`timing_pooled.py` / `timing_layers.py` / `timing_stability.py` timing-pass scoring ·
 `by_type.py` speaker accuracy by quote type · `make_baselines.py` v0 prompts. Acceptance of chained output
 against the app's real parser is a throwaway JVM test (`TmpAcceptChainTest`), deleted after use.
 
@@ -93,10 +146,20 @@ against the app's real parser is a throwaway JVM test (`TmpAcceptChainTest`), de
 with the PC's reply) for the spike's replay mode (`--es run replay`); `score_replay.py <dir> <pulled replies>`
 decodes the phone's replies with the same decoders and compares them with the PC's (identical JSON, pass
 metric, speaker line agreement) and reports phone time per pass. Export dirs quote the novel: keep them
-under `runs/`.
+under `runs/`. For a whole CHAIN, `LAB_RECORD=<dir> python chain.py ...` saves every request it sends (each pass
+fed the PC's own upstream, with the PC's reply) in the replay format; push them, replay, pull the replies and run
+`LAB_BOOK=<book> python -I score_chain_replay.py <record dir> <pulled replies>` (leaf agreement per pass, and
+the timing pass decoded and scored against the gold on both sides; LEDGER row 68).
 
-**The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best8.json` (best6 + the v2 speech-tag rules, the wider speaker choice list and whole-word label
-counts: speakers v25).
+**Pause snapping** (`pause_snap/`, the app's `analysis/PauseFinder`): where a sentence INSIDE a voiced line
+really ends in its clip. `collect.py` (a separate venv with faster-whisper, numpy and av) pairs the phone's line
+clips with the app database's lines by transcript, takes each inner sentence end from the word times and stores
+the clip's 10 ms loudness frames; `score.py <collect output>` scores today's byte interpolation, the app's
+constants, a grid and a held-out split. The clips and the database copy hold the book: keep them out of git,
+under `runs/` or a scratch folder. A change to `PauseFinder`'s constants is measured here first.
+
+**The app's Java port** (`app/.../data/extraction/`, used for the free cloud providers) is `chains/best9.json` (best6 + the v2 speech-tag rules, the wider speaker choice list and whole-word label
+counts: speakers v25; sound v11 and the timing pass; the on-device client takes `best9_local.json`'s timing decode, same prompts).
 It must stay byte-identical to `chain.py` (one app-side exception: a sound request too large for a model's
 context window, which the lab could not have run either, is cut down by the app; the data-layer CLAUDE.md
 has the rule):

@@ -28,6 +28,7 @@ import com.nimbusbg.audiobookcanvas.data.local.relations.MetadataWithCharacters;
 import com.nimbusbg.audiobookcanvas.databinding.CharacterSettingsFragmentBinding;
 import com.nimbusbg.audiobookcanvas.util.CastColor;
 import com.nimbusbg.audiobookcanvas.util.ElevenLabsVoices;
+import com.nimbusbg.audiobookcanvas.util.BgTtsVoices;
 import com.nimbusbg.audiobookcanvas.util.KittenVoices;
 import com.nimbusbg.audiobookcanvas.util.SonioxVoices;
 import com.nimbusbg.audiobookcanvas.util.SupertonicVoices;
@@ -345,6 +346,17 @@ public class CharacterSettingsFragment extends Fragment
             }
             defaultDisplay = voiceIdToDisplay.get(KittenVoices.NARRATOR_VOICE);
         }
+        else if (voiceMode == VoiceMode.BG_NEURAL)
+        {
+            for (String voice : characterSettingsViewModel.getBgVoices())
+            {
+                String friendly = BgTtsVoices.displayName(voice);
+                displayNames.add(friendly);
+                displayToVoiceId.put(friendly, voice);
+                voiceIdToDisplay.put(voice, friendly);
+            }
+            defaultDisplay = voiceIdToDisplay.get(BgTtsVoices.NARRATOR_VOICE);
+        }
         else if (voiceMode == VoiceMode.SONIOX)
         {
             for (String voice : characterSettingsViewModel.getSonioxVoices())
@@ -448,6 +460,12 @@ public class CharacterSettingsFragment extends Fragment
             {
                 String name = storyCharacters.get(i).getName();
                 friendlyCurrentVoice = voiceIdToDisplay.get(KittenVoices.defaultVoiceFor(
+                        name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
+            }
+            if (friendlyCurrentVoice == null && voiceMode == VoiceMode.BG_NEURAL)
+            {
+                String name = storyCharacters.get(i).getName();
+                friendlyCurrentVoice = voiceIdToDisplay.get(BgTtsVoices.defaultVoiceFor(
                         name, storyCharacters.get(i).getGender(), "Narrator".equals(name)));
             }
             if (friendlyCurrentVoice == null && voiceMode == VoiceMode.SONIOX)

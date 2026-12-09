@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -20,13 +21,21 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig;
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig;
 import com.nimbusbg.audiobookcanvas.data.repository.WavWriter;
+import com.nimbusbg.bgtts.BgData;
+import com.nimbusbg.bgtts.BgTtsEngine;
+import com.nimbusbg.bgtts.BgTtsSupport;
 
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -35,6 +44,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
 
 /**
  * DEBUG-ONLY Phase-0 spike: runs Supertonic 3 through sherpa-onnx on this phone and
@@ -52,6 +66,13 @@ import java.util.concurrent.Executors;
  * <p>Output: WAVs + {@code results.csv} under
  * {@code files/supertonic_spike/<model>/} (pull with adb), tap a result to play it,
  * logcat tag {@value #TAG}.</p>
+ *
+ * <p><b>bgmtts2 (Bulgarian, {@code :bgtts})</b>: the "B" buttons download its three graphs
+ * (~63 MB, SHA-256 pinned, the same folder the app's own installer will use:
+ * {@code files/bg_tts_models/bgmtts2-0.4.1/}), load them, and voice Bulgarian lines with its
+ * five voices, so they can be heard next to Supertonic's Bulgarian. A folder holding
+ * {@code text.onnx} + {@code decoder.onnx} + {@code stress_small.onnx} pushed into external
+ * {@code files/bg_tts_models/<name>/} is found too. Output: {@code files/supertonic_spike/bgmtts2/}.</p>
  */
 public class SupertonicSpikeActivity extends AppCompatActivity
 {
@@ -71,6 +92,19 @@ public class SupertonicSpikeActivity extends AppCompatActivity
     // Numerals, abbreviations, Roman numerals: Supertonic does no text normalization.
     private static final String BG_NUMBERS = "На 3 март 1878 г. в 10:30 ч. пристигнаха 25 души, "
             + "а проф. Иванов прочете глава XII.";
+    private static final String BG_DIALOGUE = "— Къде беше цяла нощ? — попита майка ѝ, без да вдига очи от огнището. "
+            + "— При Иван — отвърна тя тихо. — Той е болен.";
+    private static final String BG_QUESTION = "Наистина ли мислиш, че ще се върне? Аз не вярвам…";
+
+    // bgmtts2 graphs: monydochev/bgmtts2 at the revision bgtts/README.md pins (name, bytes, SHA-256).
+    private static final String BG_DIR_NAME = "bgmtts2-0.4.1";
+    private static final String BG_HF_BASE =
+            "https://huggingface.co/monydochev/bgmtts2/resolve/d40fbc29660d60ce11e057e17128b65a0551a975/";
+    private static final String[][] BG_FILES = {
+            {"text.onnx", "7832219", "b142c5e6d345ea62fd8f7e3773a36f14c9fdfbf58e57679345b3d979cf6e7a2d"},
+            {"decoder.onnx", "37139846", "4c12ed692698bbd3beec27059e1a59f02a3d9e0f3b53b6cad4d0820da3d57e39"},
+            {"stress_small.onnx", "18430612", "608529df8a9050bb18e2c2ba586b0d5bc7aa095ad91cf0c470b20d3cfef6f5c8"},
+    };
     private static final String EN_NUMBERS = "On March 3rd, 1878, at 10:30 a.m., 25 people arrived, "
             + "and Dr. Smith read chapter XII.";
 
@@ -87,6 +121,12 @@ public class SupertonicSpikeActivity extends AppCompatActivity
     private File outDir;
     private int numThreads = 4;
     private MediaPlayer player;
+
+    private BgTtsEngine bg;           // touched ONLY on spikeExecutor
+    private BgData bgData;            // touched ONLY on spikeExecutor
+    private File bgOutDir;
+    private int bgVoice;              // index into BgTtsEngine.VOICES (UI thread)
+    private EditText bgInput;
 
     @Override
     protected void onCreate(Bundle savedInstanceState)
@@ -123,16 +163,19 @@ public class SupertonicSpikeActivity extends AppCompatActivity
         List<File> models = findModelDirs(modelsRoot);
         // The in-app download (Settings) installs into internal storage.
         models.addAll(findModelDirs(new File(getFilesDir(), "tts_models")));
+        String device = "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                + ", cores=" + Runtime.getRuntime().availableProcessors();
         if (models.isEmpty())
         {
-            status.setText("No Supertonic bundle found.\n\nPush one with:\nadb push "
+            status.setText("No Supertonic bundle found (Supertonic tests hidden). Push one with:\nadb push "
                     + "sherpa-onnx-supertonic-3-tts-int8-2026-05-11 " + modelsRoot.getAbsolutePath()
-                    + "/\n\nthen reopen this screen.");
-            return;
+                    + "/\nthen reopen this screen.\n" + device);
         }
-        status.setText("Models in " + modelsRoot + "\nDevice: " + android.os.Build.MANUFACTURER + " "
-                + android.os.Build.MODEL + ", cores=" + Runtime.getRuntime().availableProcessors()
-                + "\nLoad a model, then run tests. Tap a result to play it.");
+        else
+        {
+            status.setText("Models in " + modelsRoot + "\n" + device
+                    + "\nLoad a model, then run tests. Tap a result to play it.");
+        }
 
         Button threads = new Button(this);
         threads.setText("Threads: " + numThreads + " (applies on next load)");
@@ -142,15 +185,315 @@ public class SupertonicSpikeActivity extends AppCompatActivity
         });
         controls.addView(threads);
 
-        for (File dir : models)
+        if (!models.isEmpty())
         {
-            addRunButton("Load " + dir.getName(), () -> loadModel(dir));
+            for (File dir : models)
+            {
+                addRunButton("Load " + dir.getName(), () -> loadModel(dir));
+            }
+            addRunButton("1. Quick: F5+M5 × en/bg × steps 5/8", this::runQuick);
+            addRunButton("2. All 10 voices × en/bg (steps 8)", this::runAllVoices);
+            addRunButton("3. Expression tags (en+bg, F5, steps 8)", this::runTags);
+            addRunButton("4. Short lines + numbers (en/bg)", this::runShortAndNumbers);
+            addRunButton("5. Determinism (seed 42 ×2, seed -1 ×2)", this::runDeterminism);
         }
-        addRunButton("1. Quick: F5+M5 × en/bg × steps 5/8", this::runQuick);
-        addRunButton("2. All 10 voices × en/bg (steps 8)", this::runAllVoices);
-        addRunButton("3. Expression tags (en+bg, F5, steps 8)", this::runTags);
-        addRunButton("4. Short lines + numbers (en/bg)", this::runShortAndNumbers);
-        addRunButton("5. Determinism (seed 42 ×2, seed -1 ×2)", this::runDeterminism);
+        buildBgControls();
+    }
+
+    // ---- bgmtts2 (Bulgarian) ------------------------------------------------------------
+
+    private void buildBgControls()
+    {
+        TextView header = new TextView(this);
+        header.setText("\nbgmtts2 — Bulgarian voices (Глас БГ / BRAIN++, MIT)");
+        controls.addView(header);
+        if (!BgTtsSupport.isDeviceSupported())
+        {
+            header.append("\nNot available: needs an arm64-v8a or x86_64 device.");
+            return;
+        }
+        addRunButton("B0. Download bgmtts2 graphs (~63 MB, SHA-256 checked)", this::downloadBg);
+        for (File dir : findBgModelDirs())
+        {
+            addRunButton("B. Load bgmtts2: " + dir.getParentFile().getName() + "/" + dir.getName(),
+                    () -> loadBg(dir));
+        }
+        addRunButton("B. Load bgmtts2 (after B0; rescans)", () -> {
+            List<File> dirs = findBgModelDirs();
+            if (dirs.isEmpty())
+            {
+                throw new IllegalStateException("no bgmtts2 folder yet: run B0 first");
+            }
+            loadBg(dirs.get(0));
+        });
+        addRunButton("B1. All 5 voices × narration + dialogue", this::runBgVoices);
+        addRunButton("B2. Short line, question, numbers (woman + man, shows stress)", this::runBgShortAndNumbers);
+        addRunButton("B3. Same BG lines: Supertonic F5/M5 vs bgmtts2 woman/man", this::runBgVsSupertonic);
+
+        bgInput = new EditText(this);
+        bgInput.setText(BG_LINE);
+        bgInput.setMinLines(2);
+        controls.addView(bgInput);
+        Button voice = new Button(this);
+        voice.setAllCaps(false);
+        voice.setText("Voice: " + BgTtsEngine.VOICES.get(bgVoice));
+        voice.setOnClickListener(v -> {
+            bgVoice = (bgVoice + 1) % BgTtsEngine.VOICES.size();
+            voice.setText("Voice: " + BgTtsEngine.VOICES.get(bgVoice));
+        });
+        controls.addView(voice);
+        Button speak = new Button(this);
+        speak.setAllCaps(false);
+        speak.setText("B4. Speak the text above (voice tags like [мъж2] switch voices)");
+        speak.setOnClickListener(v -> {
+            String text = bgInput.getText().toString();
+            int voiceIndex = bgVoice;
+            runOnSpikeThread(() -> {
+                requireBg();
+                post("Stress: " + bg.stressText(text));
+                synthBg("typed", text, voiceIndex);
+            });
+        });
+        runButtons.add(speak);
+        controls.addView(speak);
+    }
+
+    /** The in-app download folder first, then any pushed folder in external storage. */
+    private List<File> findBgModelDirs()
+    {
+        List<File> out = new ArrayList<>();
+        File internal = bgInstallDir();
+        if (BgTtsEngine.looksLikeModelDir(internal))
+        {
+            out.add(internal);
+        }
+        File ext = getExternalFilesDir(null);
+        for (File root : new File[]{new File(ext, "bg_tts_models"), new File(ext, "tts_models")})
+        {
+            File[] dirs = root.listFiles(File::isDirectory);
+            if (dirs != null)
+            {
+                Arrays.sort(dirs);
+                for (File d : dirs)
+                {
+                    if (BgTtsEngine.looksLikeModelDir(d))
+                    {
+                        out.add(d);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private File bgInstallDir()
+    {
+        return new File(new File(getFilesDir(), "bg_tts_models"), BG_DIR_NAME);
+    }
+
+    /** Downloads each graph to .part, checks its size + SHA-256, then moves it into place. */
+    private void downloadBg()
+    {
+        File dir = bgInstallDir();
+        if (!dir.isDirectory() && !dir.mkdirs())
+        {
+            throw new IllegalStateException("cannot create " + dir);
+        }
+        OkHttpClient client = new OkHttpClient.Builder()
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .build();
+        for (String[] f : BG_FILES)
+        {
+            File target = new File(dir, f[0]);
+            long bytes = Long.parseLong(f[1]);
+            if (target.isFile() && target.length() == bytes)
+            {
+                post("bgmtts2: " + f[0] + " already here");
+                continue;
+            }
+            File part = new File(dir, f[0] + ".part");
+            long t0 = SystemClock.elapsedRealtime();
+            try (Response r = client.newCall(new Request.Builder().url(BG_HF_BASE + f[0]).build()).execute())
+            {
+                if (!r.isSuccessful() || r.body() == null)
+                {
+                    throw new IllegalStateException("HTTP " + r.code() + " for " + f[0]);
+                }
+                try (InputStream in = r.body().byteStream(); OutputStream out = new FileOutputStream(part))
+                {
+                    byte[] buf = new byte[64 * 1024];
+                    long done = 0;
+                    int lastTenth = -1;
+                    int n;
+                    while ((n = in.read(buf)) > 0)
+                    {
+                        out.write(buf, 0, n);
+                        done += n;
+                        int tenth = (int) (done * 10 / bytes);
+                        if (tenth != lastTenth && tenth < 10)
+                        {
+                            lastTenth = tenth;
+                            setStatus("Downloading " + f[0] + ": " + tenth * 10 + "%");
+                        }
+                    }
+                }
+            }
+            catch (IOException e)
+            {
+                throw new IllegalStateException("download of " + f[0] + " failed", e);
+            }
+            String sha = sha256(part);
+            if (part.length() != bytes || !sha.equals(f[2]))
+            {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+                throw new IllegalStateException(f[0] + ": got " + part.length() + " bytes, SHA-256 " + sha
+                        + " (expected " + bytes + " / " + f[2] + ")");
+            }
+            if (target.exists() && !target.delete() || !part.renameTo(target))
+            {
+                throw new IllegalStateException("could not move " + f[0] + " into place");
+            }
+            post(String.format(Locale.US, "bgmtts2: %s OK (%.1f MB in %.1f s)", f[0], bytes / 1e6,
+                    (SystemClock.elapsedRealtime() - t0) / 1000.0));
+        }
+        setStatus("bgmtts2 graphs in " + dir + ". Tap \"Load bgmtts2\".");
+    }
+
+    private static String sha256(File f)
+    {
+        try (InputStream in = new FileInputStream(f))
+        {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0)
+            {
+                md.update(buf, 0, n);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (byte b : md.digest())
+            {
+                sb.append(String.format(Locale.US, "%02x", b));
+            }
+            return sb.toString();
+        }
+        catch (Exception e)
+        {
+            throw new IllegalStateException("cannot hash " + f, e);
+        }
+    }
+
+    private void loadBg(File dir)
+    {
+        if (bg != null)
+        {
+            bg.close();
+            bg = null;
+        }
+        long t0 = SystemClock.elapsedRealtime();
+        if (bgData == null)
+        {
+            try
+            {
+                bgData = BgTtsEngine.loadData(getAssets());
+            }
+            catch (IOException e)
+            {
+                throw new IllegalStateException("bgtts word tables failed to load", e);
+            }
+        }
+        long dataMs = SystemClock.elapsedRealtime() - t0;
+        bg = BgTtsEngine.load(dir, numThreads, bgData);
+        long loadMs = SystemClock.elapsedRealtime() - t0 - dataMs;
+        bgOutDir = new File(getExternalFilesDir(null), "supertonic_spike/bgmtts2");
+        //noinspection ResultOfMethodCallIgnored
+        bgOutDir.mkdirs();
+        post(String.format(Locale.US, "Loaded bgmtts2 from %s: tables %d ms, graphs %d ms (threads=%d, %d Hz) %s",
+                dir, dataMs, loadMs, numThreads, BgTtsEngine.SAMPLE_RATE, memory()));
+    }
+
+    private void requireBg()
+    {
+        if (bg == null)
+        {
+            throw new IllegalStateException("load bgmtts2 first (B0 to download it)");
+        }
+    }
+
+    private void runBgVoices()
+    {
+        requireBg();
+        for (int v = 0; v < BgTtsEngine.VOICES.size(); v++)
+        {
+            synthBg("voices", BG_LINE, v);
+            synthBg("voices", BG_DIALOGUE, v);
+        }
+    }
+
+    private void runBgShortAndNumbers()
+    {
+        requireBg();
+        for (String line : new String[]{BG_SHORT, BG_QUESTION, BG_NUMBERS})
+        {
+            post("Stress: " + bg.stressText(line));
+            synthBg("short", line, 0);
+            synthBg("short", line, 1);
+        }
+    }
+
+    private void runBgVsSupertonic()
+    {
+        requireBg();
+        requireModel();
+        for (String line : new String[]{BG_LINE, BG_DIALOGUE, BG_NUMBERS})
+        {
+            synth("vs_bgmtts2", line, 4, "bg", 8, SEED);
+            synthBg("vs_supertonic", line, 0);
+            synth("vs_bgmtts2", line, 9, "bg", 8, SEED);
+            synthBg("vs_supertonic", line, 1);
+        }
+    }
+
+    /** One bgmtts2 generation: time it, write the WAV, log + CSV a row, add a play button. */
+    private void synthBg(String suite, String text, int voiceIndex)
+    {
+        String voice = BgTtsEngine.VOICES.get(voiceIndex);
+        long t0 = SystemClock.elapsedRealtime();
+        float[] samples = bg.synthesize(text, voiceIndex);
+        long wallMs = SystemClock.elapsedRealtime() - t0;
+        if (samples.length == 0)
+        {
+            post(String.format(Locale.US, "[bg %s] %s → EMPTY output", suite, voice));
+            return;
+        }
+        double audioSec = samples.length / (double) BgTtsEngine.SAMPLE_RATE;
+        double rtf = (wallMs / 1000.0) / audioSec;
+        String label = String.format(Locale.US, "bg_%s_%s_%d_%d", suite, voice,
+                Math.abs(text.hashCode() % 10_000), System.currentTimeMillis() % 100_000);
+        File wav = new File(bgOutDir, label + ".wav");
+        try
+        {
+            WavWriter.writePcm16Mono(wav, samples, BgTtsEngine.SAMPLE_RATE);
+        }
+        catch (IOException e)
+        {
+            post("WAV write failed for " + label + ": " + e);
+        }
+        String mem = memory();
+        String line = String.format(Locale.US, "[bgmtts2 %s] %s: %.2fs audio in %.2fs → RTF %.2f %s",
+                suite, voice, audioSec, wallMs / 1000.0, rtf, mem);
+        appendCsv(bgOutDir, "bgmtts2", suite, voice, "bg", 0, "-", text.length(), audioSec, wallMs, rtf, mem,
+                wav.getName());
+        Log.i(TAG, line + " | " + text);
+        main.post(() -> addResult(line + "\n“" + text + "”", wav));
+    }
+
+    private void setStatus(String message)
+    {
+        Log.i(TAG, message);
+        main.post(() -> status.setText(message));
     }
 
     private void addRunButton(String label, Runnable work)
@@ -371,7 +714,8 @@ public class SupertonicSpikeActivity extends AppCompatActivity
         String mem = memory();
         String line = String.format(Locale.US, "[%s] %s %s steps=%d seed=%s: %.2fs audio in %.2fs → RTF %.2f %s",
                 suite, voice, lang, steps, seed, audioSec, wallMs / 1000.0, rtf, mem);
-        appendCsv(suite, voice, lang, steps, seed, text.length(), audioSec, wallMs, rtf, mem, wav.getName());
+        appendCsv(outDir, modelName, suite, voice, lang, steps, seed, text.length(), audioSec, wallMs, rtf, mem,
+                wav.getName());
         Log.i(TAG, line + " | " + text);
         main.post(() -> addResult(line + "\n“" + text + "”", wav));
         return samples;
@@ -379,10 +723,10 @@ public class SupertonicSpikeActivity extends AppCompatActivity
 
     // ---- reporting --------------------------------------------------------------------
 
-    private void appendCsv(String suite, String voice, String lang, int steps, String seed, int chars,
-                           double audioSec, long wallMs, double rtf, String mem, String file)
+    private void appendCsv(File dir, String model, String suite, String voice, String lang, int steps,
+                           String seed, int chars, double audioSec, long wallMs, double rtf, String mem, String file)
     {
-        File csv = new File(outDir, "results.csv");
+        File csv = new File(dir, "results.csv");
         boolean header = !csv.exists();
         try (PrintWriter w = new PrintWriter(new FileWriter(csv, true)))
         {
@@ -391,7 +735,7 @@ public class SupertonicSpikeActivity extends AppCompatActivity
                 w.println("model,threads,device,suite,voice,lang,steps,seed,chars,audio_s,wall_ms,rtf,memory,file");
             }
             w.println(String.format(Locale.US, "%s,%d,%s %s,%s,%s,%s,%d,%s,%d,%.3f,%d,%.3f,\"%s\",%s",
-                    modelName, numThreads, android.os.Build.MANUFACTURER, android.os.Build.MODEL,
+                    model, numThreads, android.os.Build.MANUFACTURER, android.os.Build.MODEL,
                     suite, voice, lang, steps, seed, chars, audioSec, wallMs, rtf, mem, file));
         }
         catch (IOException e)
@@ -481,6 +825,11 @@ public class SupertonicSpikeActivity extends AppCompatActivity
             {
                 tts.release();
                 tts = null;
+            }
+            if (bg != null)
+            {
+                bg.close();
+                bg = null;
             }
         });
         spikeExecutor.shutdown();

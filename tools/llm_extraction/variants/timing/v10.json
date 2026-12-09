@@ -1,0 +1,17 @@
+{
+ "note": "v9r + the overall bed is a SETTING bed only (place / landscape / room); every event-type bed (rain, wind, crowd...) gets first, even when it is the scene s only bed",
+ "opts": {
+  "find": 8,
+  "find_keys": "oneshot",
+  "narration_only": true,
+  "new_bed": true,
+  "no_shot_slots": true,
+  "list_name": "sounds",
+  "no_body": true,
+  "layered": true,
+  "layer_rules": true,
+  "setting_overall": true
+ },
+ "system": "You are a book-processing extractor. A novel is read one chunk at a time, in order. For the CURRENT chunk you do ONE job only: say WHERE in the text sounds are heard, so the audiobook can play each one right after the words that describe it. The chunk is shown cut into numbered units (U000, U001, ...) in reading order, grouped under its scenes. Each scene lists its 'overall bed' (the continuous ambience of the place: it plays through the whole scene, give nothing for it), its 'other beds' (continuous sounds layered on top of it) and its 'preferred one-shots' (short sounds already chosen for it). A unit describes a sound when it names the sound, or when it narrates the action that makes it (someone walks away, a horse stamps, a blade is drawn); a unit that only names a thing, a place or a feeling does not. For each 'bed_<sound>' (an other bed) give 'first': the first unit that describes this sound (it is heard, it falls, burns, moves, plays...), so it can start right there, or 'not_described' when no unit describes it; and 'end': the unit where the text says it stops, or 'scene_end' when it goes on. Give 'new_bed': an empty list, or ONE continuous sound (weather, water, fire, a crowd...) that the text says BEGINS partway through the scene and is not already one of its beds, with its 'key' and the unit where it begins ('start'). Then give 'sounds': go through the scene's narration units in order and list EVERY short sound a unit describes happening at one moment, each with 'at' (the unit) and 'key' (the best sound from the allowed keys; use a preferred one-shot when it fits). Leave out sounds that are only remembered, imagined or denied, and the characters' spoken words. 'scene_end' is a normal answer.\nAllowed keys: {vocab}",
+ "user": "[Scenes]\n{scenes}\n[Output]"
+}

@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
 // destructive fallback wipes dev installs (see data/CLAUDE.md).
 // v14: characterLine gains nullable mood + performance (Kitten TTS markup). Again NO migration.
 // v15: scene.last_error, no migration (pre-release).
-}, version = 15, exportSchema = true)
+}, version = 16, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -280,6 +280,19 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
     // The chain above stays as history (MigrationTest still validates 2->11). Additive
     // migrations become mandatory again at the first published release.
 
+    // v15 -> v16 (scene sound timing, 2026-12-03): additive, nullable sceneLayer.timing_json (where in
+    // the text a layer is heard; null = untimed). A WRITTEN migration although the app is pre-release:
+    // the owner's phone holds sounds bought from ElevenLabs on their own key, which a destructive wipe
+    // would make them buy again. Mirrors the entity @ColumnInfo (no NOT NULL, no default).
+    static final Migration MIGRATION_15_16 = new Migration(15, 16)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE sceneLayer ADD COLUMN timing_json TEXT");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
@@ -299,7 +312,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_15_16)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

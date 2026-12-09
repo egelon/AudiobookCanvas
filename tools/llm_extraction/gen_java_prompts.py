@@ -1,7 +1,10 @@
 """Writes the app's chain prompts (app/.../data/extraction/ChainPrompts.java) from the variants named in a
 chain config, so the Java port can never drift from the prompts the lab scored.
 
-python -I gen_java_prompts.py [chains/best8.json]"""
+python -I gen_java_prompts.py [chains/best9.json]
+
+The on-device chain (chains/best9_local.json) differs only in the timing pass's decode options, never in a
+prompt: checked here."""
 import json
 import os
 import sys
@@ -10,7 +13,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(ROOT))
 OUT = os.path.join(REPO, "app", "src", "main", "java", "com", "nimbusbg", "audiobookcanvas", "data", "extraction",
                    "ChainPrompts.java")
-PASSES = ("profile", "cast", "speakers", "scenes", "sound", "delivery")
+PASSES = ("profile", "cast", "speakers", "scenes", "sound", "delivery", "timing")
 
 
 def lit(s):
@@ -31,8 +34,12 @@ def lit(s):
 
 
 def main():
-    cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "chains", "best8.json")
+    cfg_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "chains", "best9.json")
     cfg = json.load(open(cfg_path, encoding="utf-8"))
+    local = json.load(open(os.path.join(ROOT, "chains", "best9_local.json"), encoding="utf-8"))
+    for p in PASSES:
+        va, vb = (json.load(open(os.path.join(ROOT, "variants", p, c[p] + ".json"), encoding="utf-8")) for c in (cfg, local))
+        assert va["system"] == vb["system"] and va["user"] == vb["user"], f"{p}: on-device prompt differs"
     parts = []
     for p in PASSES:
         v = json.load(open(os.path.join(ROOT, "variants", p, cfg[p] + ".json"), encoding="utf-8"))

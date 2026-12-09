@@ -39,3 +39,6 @@ web-bundles/
 
 # Brainstorm visual-companion mockups (local only)
 .superpowers/
+
+# Local secrets (owner keys for dev tooling); never committed
+.secrets/
