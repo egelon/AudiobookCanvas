@@ -26,8 +26,10 @@ GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equi
   It is deliberately NOT the KittenML fork `:kittentts` pins — that fork predates these model
   architectures. Both `.so` files carry their own llama.cpp; `-Bsymbolic` + `--exclude-libs,ALL`
   keep them from interposing each other.
-- **Models are side-loaded, never committed or bundled.** `adb push <model>.gguf
-  /sdcard/Android/data/com.nimbusbg.audiobookcanvas/files/llm_models/`.
+- **Models are never committed or bundled.** Add one on the phone (Settings → Book analysis → "On-device
+  model file") or `adb push <model>.gguf
+  /sdcard/Android/data/com.nimbusbg.audiobookcanvas/files/llm_models/`. Which file the app uses is
+  `util/LocalModelFiles`' rule (see [app/CLAUDE.md](../app/CLAUDE.md)); the spike lists them all.
 
 ## Public surface
 

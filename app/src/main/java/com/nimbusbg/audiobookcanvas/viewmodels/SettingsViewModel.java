@@ -11,6 +11,7 @@ import com.nimbusbg.audiobookcanvas.data.listeners.ApiResponseListener;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.BgTtsModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenModelRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.LocalModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.CloudLlmRepository;
@@ -57,6 +58,7 @@ public class SettingsViewModel extends AndroidViewModel
     private final KittenModelRepository kittenModelRepository;
     private final BgTtsModelRepository bgTtsModelRepository;
     private final SoundGenModelRepository soundGenModelRepository;
+    private final LocalModelRepository localModelRepository;
     private final MutableLiveData<KeyState> keyState = new MutableLiveData<>();
 
     public SettingsViewModel(@NonNull Application application)
@@ -67,6 +69,7 @@ public class SettingsViewModel extends AndroidViewModel
         kittenModelRepository = new KittenModelRepository(application);
         bgTtsModelRepository = new BgTtsModelRepository(application);
         soundGenModelRepository = new SoundGenModelRepository(application);
+        localModelRepository = new LocalModelRepository(application);
         refreshKeyState();
         refreshCloudKeyState();
     }
@@ -146,6 +149,24 @@ public class SettingsViewModel extends AndroidViewModel
     public boolean isKittenSupported()
     {
         return com.nimbusbg.kittentts.KittenSupport.isDeviceSupported(getApplication());
+    }
+
+    /** Process-wide state of adding an on-device analysis model from a file (survives this screen). */
+    public LiveData<LocalModelRepository.State> getLocalModelState()
+    {
+        return localModelRepository.getState();
+    }
+
+    /** Uses another of the model files that are already on the phone. */
+    public void chooseLocalModel(String fileName)
+    {
+        localModelRepository.choose(fileName);
+    }
+
+    /** Copies the picked document into the app and uses it as the on-device analysis model. */
+    public void addLocalModel(android.net.Uri document)
+    {
+        localModelRepository.add(document);
     }
 
     /** Process-wide install state of the sound-generation model (survives this screen). */

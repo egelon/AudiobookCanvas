@@ -7,6 +7,8 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
@@ -22,6 +24,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.repository.BgTtsModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.KittenModelRepository;
+import com.nimbusbg.audiobookcanvas.data.repository.LocalModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SoundGenModelRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.SupertonicModelRepository;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
@@ -33,12 +36,15 @@ import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyDataStore;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
 import com.nimbusbg.audiobookcanvas.util.SoundscapePreferences;
 import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
+
+import java.io.File;
 
 public class SettingsFragment extends PreferenceFragmentCompat
 {
@@ -51,12 +57,20 @@ public class SettingsFragment extends PreferenceFragmentCompat
     private static final String KEY_SOUNDGEN_LICENCE = "soundgen_licence";
     private static final String SOUNDGEN_NOTICE_ASSET = "soundgen/NOTICE.txt";
     private static final String KEY_CLOUD_NOTE = "cloud_note";
+    private static final String KEY_LOCAL_MODEL_ROW = "local_llm_model_row";
     private static final String KEY_OPENROUTER_CONNECT = "openrouter_connect";
     private static final String KEY_GEMINI_GET_KEY = "gemini_get_key";
     private static final String KEY_VALIDATE_CLOUD_KEY = "validate_cloud_key";
     private static final String GEMINI_KEY_PAGE = "https://aistudio.google.com/apikey";
 
     private SettingsViewModel settingsViewModel;
+
+    /** The system file picker for an on-device model. Any type: no one registers one for .gguf. */
+    private final ActivityResultLauncher<String[]> pickLocalModel = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), document ->
+            {
+                if (document != null) { settingsViewModel.addLocalModel(document); }
+            });
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey)
@@ -235,6 +249,7 @@ public class SettingsFragment extends PreferenceFragmentCompat
             settingsViewModel.refreshCloudKeyState();
         };
         showRows.run();
+        if (local != null) { setUpLocalModelRow(local, showRows); }
 
         provider.setOnPreferenceChangeListener((preference, newValue) ->
         {
@@ -383,8 +398,74 @@ public class SettingsFragment extends PreferenceFragmentCompat
     }
 
     /**
+     * "On-device model file": which file the engine uses, and adding one from the phone. Shown with every
+     * provider, because the on-device model can be chosen only once a file is there; hidden on a phone that
+     * cannot run it. {@code onChanged} re-renders the rows that name the model.
+     */
+    private void setUpLocalModelRow(LocalLlm.Factory local, Runnable onChanged)
+    {
+        Preference row = findPreference(KEY_LOCAL_MODEL_ROW);
+        if (row == null || local.check(requireContext()).verdict == LocalModelCheck.Verdict.CANNOT_RUN) { return; }
+        row.setVisible(true);
+        final boolean[] wasCopying = {false};
+        settingsViewModel.getLocalModelState().observe(this, state ->
+        {
+            row.setEnabled(state.status != LocalModelRepository.Status.COPYING);
+            if (state.status == LocalModelRepository.Status.COPYING)
+            {
+                wasCopying[0] = true;
+                row.setSummary(getString(R.string.local_model_summary_copying, state.percent));
+                return;
+            }
+            File model = LocalModelFiles.chosen(requireContext());
+            row.setSummary(model == null ? getString(R.string.local_model_summary_none)
+                    : getString(R.string.local_model_summary, model.getName(), LocalModelCheck.gb(model.length())));
+            if (state.status == LocalModelRepository.Status.ERROR)
+            {
+                row.setSummary(getString(R.string.local_model_summary_error, state.detail));
+            }
+            else if (state.status == LocalModelRepository.Status.ADDED && wasCopying[0])
+            {
+                Toast.makeText(requireContext(), getString(R.string.local_model_added, state.detail),
+                        Toast.LENGTH_LONG).show();
+                onChanged.run();
+            }
+            wasCopying[0] = false;
+        });
+        row.setOnPreferenceClickListener(preference ->
+        {
+            java.util.List<File> files = LocalModelFiles.list(LocalModelFiles.dir(requireContext()));
+            if (files.isEmpty())
+            {
+                pickLocalModel.launch(new String[]{"*/*"});
+                return true;
+            }
+            CharSequence[] items = new CharSequence[files.size()];
+            for (int i = 0; i < items.length; i++)
+            {
+                items[i] = getString(R.string.local_model_item, files.get(i).getName(),
+                        LocalModelCheck.gb(files.get(i).length()));
+            }
+            new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.local_model_title)
+                    .setSingleChoiceItems(items, files.indexOf(LocalModelFiles.chosen(requireContext())), (dialog, which) ->
+                    {
+                        settingsViewModel.chooseLocalModel(files.get(which).getName());   // the observer updates the row
+                        onChanged.run();
+                        dialog.dismiss();
+                    })
+                    .setPositiveButton(R.string.local_model_add, (dialog, which) ->
+                            pickLocalModel.launch(new String[]{"*/*"}))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+            return true;
+        });
+    }
+
+    /**
      * The phone-capability popup for the on-device model: CANNOT_RUN / MISSING_MODEL explain why and keep the
-     * current choice; STRUGGLES warns and offers "Use anyway"; OK switches without a popup.
+     * current choice (MISSING_MODEL offers to add the file); STRUGGLES warns and offers "Use anyway"; OK switches
+     * without a popup.
      */
     private void confirmLocalModel(LocalLlm.Factory local, Runnable onConfirmed)
     {
@@ -412,7 +493,9 @@ public class SettingsFragment extends PreferenceFragmentCompat
             case MISSING_MODEL:
                 dialog.setTitle(R.string.local_check_missing_title)
                         .setMessage(why)
-                        .setPositiveButton(android.R.string.ok, null);
+                        .setPositiveButton(R.string.local_model_add, (d, w) ->
+                                pickLocalModel.launch(new String[]{"*/*"}))
+                        .setNegativeButton(android.R.string.cancel, null);
                 break;
             default:
                 dialog.setTitle(R.string.local_check_cannot_title)

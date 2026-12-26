@@ -14,6 +14,7 @@ import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
+import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
 import com.nimbusbg.kittentts.KittenSupport;
 import com.nimbusbg.llamaspike.LlamaSpike;
 
@@ -33,11 +34,11 @@ import java.util.Locale;
  * that already struggle. Instead the client tells the chain its window ({@code contextTokens}), and the
  * chain keeps the one request that grows with the number of scenes (the sound pass) inside it.</p>
  *
- * <p>Model: a {@code *.gguf} whose name contains "gemma" in {@code getExternalFilesDir(null)/llm_models/}
- * (where the LLM spike reads it), preferring one whose name also contains "qat": Google's QAT Q4_0 is the
- * build the PC lab scores, and the phone answers like the PC with it (LEDGER row 68); another Q4_0 of the
- * same model answers differently. Without one, the first by name. Loaded on first use
- * (~5 GB of RAM) and kept loaded for the following chunks; {@link #release} frees it. The CPU gate
+ * <p>Model: the {@code *.gguf} in {@code getExternalFilesDir(null)/llm_models/} (where the LLM spike reads it)
+ * that {@link LocalModelFiles#chosen} names: the one picked in Settings, else the app's pruned model, else
+ * Google's QAT Q4_0 (the build the PC lab scores; the phone answers like the PC with it, LEDGER row 68; another
+ * Q4_0 of the same model answers differently). Loaded on first use (~5 GB of RAM with Google's build) and kept
+ * loaded for the following chunks; {@link #release} frees it. The CPU gate
  * ({@code KittenSupport.isDeviceSupported}) must pass before the native library is touched.</p>
  */
 final class LocalGemmaFactory implements LocalLlm.Factory
@@ -54,6 +55,8 @@ final class LocalGemmaFactory implements LocalLlm.Factory
      */
     private volatile boolean resident;
     private File loaded;
+    /** {@code loaded}'s modification time at its load: a file replaced under the same name is loaded again. */
+    private long loadedStamp;
     private int loadedThreads;
     /** When the last generation ended (elapsedRealtime), for the cool-down; 0 = none yet. */
     private long lastGenerationEnd;
@@ -67,20 +70,6 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     {
         if (slowestCluster == null) { slowestCluster = CpuClusters.slowestMaskOfThisDevice(); }
         return slowestCluster;
-    }
-
-    static File modelFile(Context ctx)
-    {
-        File dir = new File(ctx.getExternalFilesDir(null), "llm_models");
-        File[] found = dir.listFiles((d, name) -> name.endsWith(".gguf")
-                && name.toLowerCase(Locale.ROOT).contains("gemma"));
-        if (found == null || found.length == 0) { return null; }
-        java.util.Arrays.sort(found);
-        for (File f : found)
-        {
-            if (f.getName().toLowerCase(Locale.ROOT).contains("qat")) { return f; }
-        }
-        return found[0];
     }
 
     private static Boolean cpuFeatures;
@@ -111,7 +100,7 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                 .getSystemService(Context.ACTIVITY_SERVICE);
         android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
         if (am != null) { am.getMemoryInfo(mi); }
-        return LocalModelCheck.assess(arm64, cpuFeatures, mi.totalMem, modelFile(ctx) != null);
+        return LocalModelCheck.assess(arm64, cpuFeatures, mi.totalMem, LocalModelFiles.chosen(ctx) != null);
     }
 
     @Override
@@ -127,14 +116,14 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     public String describe(Context ctx)
     {
         if (!KittenSupport.isDeviceSupported(ctx)) { return "this phone's CPU is not supported"; }
-        File f = modelFile(ctx);
-        return f == null ? "no Gemma .gguf in Android/data/<app>/files/llm_models/" : f.getName();
+        File f = LocalModelFiles.chosen(ctx);
+        return f == null ? "no model file on this phone yet" : f.getName();
     }
 
     @Override
     public synchronized LlmClient open(Context ctx) throws IOException
     {
-        File f = modelFile(ctx);
+        File f = LocalModelFiles.chosen(ctx);
         if (f == null || !KittenSupport.isDeviceSupported(ctx)) { throw new IOException(describe(ctx)); }
         // Cores from Settings (cooler vs faster); a changed value reloads the model (~5 s) on the next chunk.
         int threads = LlmProviderPreferences.getLocalThreads(ctx);
@@ -143,7 +132,8 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         final long mask = LlmProviderPreferences.useEfficiencyCores(ctx) ? slowestCluster() : 0;
         if (mask != 0) { threads = Math.min(threads, Long.bitCount(mask)); }
         LlamaSpike.pinCurrentThread(mask);
-        if (llm == null || !f.equals(loaded) || threads != loadedThreads || mask != loadedMask)
+        final long stamp = f.lastModified();
+        if (llm == null || !f.equals(loaded) || stamp != loadedStamp || threads != loadedThreads || mask != loadedMask)
         {
             // Not release(): isLoaded() must not say "gone" in the middle of a reload.
             lastGenerationEnd = 0;   // a fresh load starts without a pause
@@ -162,6 +152,7 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                 resident = llm != null;   // false after a failed load, whatever it threw
             }
             loaded = f;
+            loadedStamp = stamp;
             loadedThreads = threads;
             loadedMask = mask;
             Log.i(TAG, "loaded " + f.getName() + " in " + (System.currentTimeMillis() - t0) + " ms, " + threads

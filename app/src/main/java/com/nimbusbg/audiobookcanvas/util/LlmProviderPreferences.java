@@ -44,7 +44,8 @@ public final class LlmProviderPreferences
     public static final int DEFAULT_LOCAL_THREADS = 4;
     /** Keep the on-device model on the slowest (efficiency) core cluster ({@link CpuClusters}); default on. */
     public static final String KEY_LOCAL_EFFICIENCY_CORES = "local_llm_efficiency_cores";
-
+    /** File name of the on-device model picked in Settings; unset = {@link LocalModelFiles} decides. */
+    private static final String KEY_LOCAL_MODEL = "local_llm_model";
 
     private static final String KEY_PKCE_VERIFIER = "openrouter_pkce_verifier";
     private static final String KEY_PKCE_STATE = "openrouter_pkce_state";
@@ -160,6 +161,17 @@ public final class LlmProviderPreferences
     public static boolean useEfficiencyCores(Context ctx)
     {
         return prefs(ctx).getBoolean(KEY_LOCAL_EFFICIENCY_CORES, true);
+    }
+
+    /** The picked model's file name, or null. The file may be gone: ask {@link LocalModelFiles#chosen}. */
+    public static String getLocalModel(Context ctx)
+    {
+        return prefs(ctx).getString(KEY_LOCAL_MODEL, null);
+    }
+
+    public static void setLocalModel(Context ctx, String fileName)
+    {
+        prefs(ctx).edit().putString(KEY_LOCAL_MODEL, fileName).apply();
     }
 
     // ---------------------------------------------------------------- pending OpenRouter sign-in

@@ -442,7 +442,15 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="local_check_reason_cpu">Its processor lacks the instructions the model needs (ARMv8.6 dot-product and int8 matrix maths, found in flagship chips from about 2022 on).</string>
     <string name="local_check_reason_ram_low">It has %1$s of memory; the model needs a phone with at least 8 GB.</string>
     <string name="local_check_reason_ram_tight">It has %1$s of memory. The model uses about 5.5 GB, so Android may close this app or others during a long run. Phones with 12 GB run it comfortably.</string>
-    <string name="local_check_reason_model_missing">The model file (a .gguf with \"gemma\" in its name, e.g. gemma-4-E4B-it-Q4_0.gguf) must be copied to Android/data/com.nimbusbg.audiobookcanvas/files/llm_models/ on this phone.</string>
+    <string name="local_check_reason_model_missing">Download the model file (.gguf, 2.7 GB or more) to this phone, then add it here.</string>
+    <string name="local_model_title">On-device model file</string>
+    <string name="local_model_summary">%1$s (%2$s). Tap to change it or to add another.</string>
+    <string name="local_model_summary_none">None yet. Tap to add a .gguf file from this phone, for example from Downloads.</string>
+    <string name="local_model_summary_copying">Copying the model into the app: %1$d%%. Keep the app open.</string>
+    <string name="local_model_summary_error">Could not add the file: %1$s. Tap to try again.</string>
+    <string name="local_model_item">%1$s (%2$s)</string>
+    <string name="local_model_add">Add a file</string>
+    <string name="local_model_added">%1$s is now the on-device model. The downloaded file is no longer needed.</string>
     <string name="local_llm_threads_title">On-device model speed</string>
     <string name="local_llm_efficiency_title">Use the efficiency cores</string>
     <string name="local_llm_cooldown_title">Let the phone cool down between steps</string>
