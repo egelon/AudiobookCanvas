@@ -99,7 +99,7 @@ public class SupertonicSpikeActivity extends AppCompatActivity
     // bgmtts2 graphs: monydochev/bgmtts2 at the revision bgtts/README.md pins (name, bytes, SHA-256).
     private static final String BG_DIR_NAME = "bgmtts2-0.4.1";
     private static final String BG_HF_BASE =
-            "https://huggingface.co/monydochev/bgmtts2/resolve/d40fbc29660d60ce11e057e17128b65a0551a975/";
+            "https://huggingface.co/monydochev/bgmtts2/resolve/b5385e1f0ed732bcff7d3172445de6f0f3650787/";
     private static final String[][] BG_FILES = {
             {"text.onnx", "7832219", "b142c5e6d345ea62fd8f7e3773a36f14c9fdfbf58e57679345b3d979cf6e7a2d"},
             {"decoder.onnx", "37139846", "4c12ed692698bbd3beec27059e1a59f02a3d9e0f3b53b6cad4d0820da3d57e39"},
