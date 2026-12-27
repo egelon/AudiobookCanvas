@@ -35,6 +35,10 @@ The `## Architecture` summary below is a quick orientation only — defer to the
 
 [`future-edits.md`](future-edits.md) (repo root) collects changes we've **deliberately deferred** — ideas considered worth doing later, each with why it's a good fit and why we chose the simpler current approach for now. Consult it before re-deciding one of those trade-offs (e.g. OpenAI background mode vs. the current synchronous-call-with-timeout), and add an entry there when you postpone a considered improvement rather than losing the reasoning.
 
+## Working rule: keep a decision list
+
+While doing a task, keep a running list of every taste or design decision you run into that the user's prompt did not settle, and note each one when you make it, not from memory at the end. When the task is finished, output the list to the user: for each decision, what was chosen and why, and the other options considered. The list belongs in the final reply, not in the repo; a considered improvement that is postponed still goes to `future-edits.md`.
+
 ## What this is
 
 Audiobook Canvas is an Android app (package `com.nimbusbg.audiobookcanvas`) that turns an imported book into a multi-voice audiobook. The pipeline: import a book file (TXT/EPUB/PDF/DOCX) → detect language via OpenAI → chunk text into blocks → for each block, run Named Entity Recognition (via `gpt-6.2-sol`) to split lines into per-character dialogue/narration → assign a TTS voice per character → synthesize each line to a `.wav` → stitch lines into a per-scene audiobook page → optionally mix a scene-aware soundscape (ambience beds + one-shots) underneath, from pre-made sound packs, generated on the phone, or bought from ElevenLabs on the user's own key.
