@@ -199,7 +199,7 @@ public class TextChunkingViewModel extends AndroidViewModel
                             }
         
                             @Override
-                            public void OnFileChunked(ArrayList<String> chunks)
+                            public void OnFileChunked(ArrayList<String> chunks, ArrayList<String> paragraphStarts)
                             {
                                 // Source-of-truth cutover (Task 05): write the immutable
                                 // per-project source file (the byte-exact concatenation of
@@ -215,7 +215,7 @@ public class TextChunkingViewModel extends AndroidViewModel
                                     @Override
                                     public void onInsert(int sourceId)
                                     {
-                                        databaseRepository.insertTextBlocks(projID, chunks, new InsertedItemListener()
+                                        databaseRepository.insertTextBlocks(projID, chunks, paragraphStarts, new InsertedItemListener()
                                         {
                                             @Override
                                             public void onInsert(int itemId)

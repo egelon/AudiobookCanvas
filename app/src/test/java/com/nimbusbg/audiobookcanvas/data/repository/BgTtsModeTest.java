@@ -170,7 +170,8 @@ public class BgTtsModeTest
             BgTtsModelRepository.ModelFile f = BgTtsModelRepository.FILES[i];
             assertEquals(BgTtsEngine.MODEL_FILES.get(i), f.fileName);
             assertTrue(f.url.startsWith("https://huggingface.co/monydochev/bgmtts2/resolve/"));
-            assertTrue(f.url.endsWith("/" + f.fileName));
+            assertTrue("pinned to one revision", f.url.matches(".*/resolve/[0-9a-f]{40}/" + f.fileName));
+            assertEquals("https://huggingface.co/monydochev/bgmtts2/resolve/main/" + f.fileName, f.fallbackUrl);
             assertTrue(f.sha256.matches("[0-9a-f]{64}"));
             sum += f.bytes;
         }

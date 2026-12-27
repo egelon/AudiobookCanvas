@@ -73,7 +73,7 @@ public class ExtractionChainTest
                 person("George Wickham", "Mr. Wickham", "Wickham", "Captain Wickham"));
         List<ChainSegment> s = segs(true, "“Come in,”", false, "said Mrs. Walker to Mrs. Miller, while Wickham bowed.",
                 true, "“Gladly.”");
-        JsonArray choices = ChainPasses.speakers(s, cast).schema.getAsJsonObject("properties").getAsJsonObject("L0")
+        JsonArray choices = ChainPasses.speakers(s, cast, false).schema.getAsJsonObject("properties").getAsJsonObject("L0")
                 .getAsJsonArray("enum");
         List<String> names = new ArrayList<>();
         for (JsonElement e : choices) { names.add(e.getAsString()); }

@@ -27,8 +27,8 @@ import java.nio.file.Files;
 /**
  * {@code MIGRATION_15_16} on a real v15 file, off the phone: the database is built from Room's exported
  * {@code schemas/.../15.json} (tables, indices and the v15 identity hash), given a layer row, and opened by
- * Room at v16 with ONLY the written migration (no destructive fallback, so a missing migration or a schema
- * the v16 entities do not match throws). The row must survive with an empty timing. This is the migration
+ * Room at the current version with ONLY the written migrations (no destructive fallback, so a missing
+ * migration or a schema the entities do not match throws). The row must survive with an empty timing. This is the migration
  * the owner's phone will run over its bought ElevenLabs sounds.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -79,12 +79,12 @@ public class Migration15To16Test
         }
 
         db = Room.databaseBuilder(ctx, AudiobookProjectDatabase.class, NAME)
-                .addMigrations(AudiobookProjectDatabase.MIGRATION_15_16)
+                .addMigrations(AudiobookProjectDatabase.MIGRATION_15_16, AudiobookProjectDatabase.MIGRATION_16_17)
                 .allowMainThreadQueries()
                 .build();
-        SupportSQLiteDatabase v16 = db.getOpenHelper().getWritableDatabase();   // migrates and validates
-        assertEquals(16, v16.getVersion());
-        try (Cursor c = v16.query("SELECT asset_id, volume, seed, timing_json FROM sceneLayer"))
+        SupportSQLiteDatabase now = db.getOpenHelper().getWritableDatabase();   // migrates and validates
+        assertEquals(17, now.getVersion());
+        try (Cursor c = now.query("SELECT asset_id, volume, seed, timing_json FROM sceneLayer"))
         {
             assertEquals("the layer survives", 1, c.getCount());
             c.moveToFirst();

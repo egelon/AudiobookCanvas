@@ -45,6 +45,29 @@ final class ResumableDownload
                 .build();
     }
 
+    /**
+     * {@link #fetch} from {@code url}; when the server answers that it no longer has it (404/410),
+     * from {@code fallbackUrl}. For a pinned revision whose upstream may rewrite its history: the
+     * caller's checksum, not the address, is what vouches for the bytes.
+     */
+    static void fetchWithFallback(OkHttpClient client, String url, String fallbackUrl, File partial,
+                                  long expectedBytes, @Nullable LongConsumer progress) throws IOException
+    {
+        try
+        {
+            fetch(client, url, partial, expectedBytes, progress);
+        }
+        catch (FatalDownloadException e)
+        {
+            if (!e.gone)
+            {
+                throw e;
+            }
+            Log.w(TAG, "the pinned address is gone; trying the current one");
+            fetch(client, fallbackUrl, partial, expectedBytes, progress);
+        }
+    }
+
     static void fetch(OkHttpClient client, String url, File partial, long expectedBytes) throws IOException
     {
         fetch(client, url, partial, expectedBytes, null);
@@ -85,7 +108,7 @@ final class ResumableDownload
                 String message = "download failed: HTTP " + code;
                 if (code >= 400 && code < 500 && code != 408 && code != 429)
                 {
-                    throw new FatalDownloadException(message);
+                    throw new FatalDownloadException(message, code == 404 || code == 410);
                 }
                 throw new IOException(message);
             }
@@ -160,9 +183,18 @@ final class ResumableDownload
     /** Not worth auto-retrying (bad checksum, missing file on the server, no storage). */
     static final class FatalDownloadException extends IOException
     {
+        /** The server answered that the file does not exist at that address (HTTP 404/410). */
+        final boolean gone;
+
         FatalDownloadException(String message)
         {
+            this(message, false);
+        }
+
+        FatalDownloadException(String message, boolean gone)
+        {
             super(message);
+            this.gone = gone;
         }
     }
 

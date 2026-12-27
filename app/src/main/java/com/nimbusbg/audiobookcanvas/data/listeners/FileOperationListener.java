@@ -4,7 +4,11 @@ import java.util.ArrayList;
 public interface FileOperationListener
 {
     public void OnFileLoaded(String data);
-    public void OnFileChunked(ArrayList<String> chunks);
+    /**
+     * @param paragraphStarts one entry per chunk: where its paragraphs start
+     *                        ({@code util/ParagraphBreaks.encode}), null when the file does not show it
+     */
+    public void OnFileChunked(ArrayList<String> chunks, ArrayList<String> paragraphStarts);
     
     public void OnChunkingStopped();
 }

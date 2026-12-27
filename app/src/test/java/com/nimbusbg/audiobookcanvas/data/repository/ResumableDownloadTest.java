@@ -8,9 +8,15 @@ import static org.junit.Assert.fail;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -18,7 +24,8 @@ import okhttp3.Protocol;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
-/** Pure-JVM tests for the shared resumable-download helpers. */
+/** Tests for the shared resumable-download helpers (Robolectric only for {@code Log}). */
+@RunWith(RobolectricTestRunner.class)
 public class ResumableDownloadTest
 {
     @Rule
@@ -47,6 +54,63 @@ public class ResumableDownloadTest
         }
         assertTrue(partial.isFile());
         assertEquals(10, partial.length());
+    }
+
+    /** Answers {@code pinnedCode} at /pinned and the whole 10-byte file anywhere else; records the paths asked. */
+    private static OkHttpClient pinnedAnswers(int pinnedCode, List<String> asked)
+    {
+        return new OkHttpClient.Builder().addInterceptor(chain -> {
+            String path = chain.request().url().encodedPath();
+            asked.add(path);
+            int code = path.equals("/pinned") ? pinnedCode : 200;
+            return new Response.Builder()
+                    .request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("m")
+                    .body(ResponseBody.create(new byte[code == 200 ? 10 : 3], MediaType.get("application/octet-stream")))
+                    .build();
+        }).build();
+    }
+
+    private File fetchPinned(int pinnedCode, List<String> asked) throws IOException
+    {
+        File partial = new File(tmp.getRoot(), "y.part");
+        ResumableDownload.fetchWithFallback(pinnedAnswers(pinnedCode, asked), "http://localhost/pinned",
+                "http://localhost/current", partial, 10, null);
+        return partial;
+    }
+
+    @Test
+    public void aVanishedPinIsFetchedFromTheCurrentRevision() throws IOException
+    {
+        for (int gone : new int[]{404, 410})
+        {
+            List<String> asked = new ArrayList<>();
+            File partial = fetchPinned(gone, asked);
+            assertEquals(Arrays.asList("/pinned", "/current"), asked);
+            assertEquals(10, partial.length());
+            assertTrue(partial.delete());
+        }
+    }
+
+    @Test
+    public void theFallbackIsAskedOnlyWhenThePinIsGone() throws IOException
+    {
+        List<String> asked = new ArrayList<>();
+        assertTrue(fetchPinned(200, asked).delete());
+        assertEquals(Collections.singletonList("/pinned"), asked);
+        for (int code : new int[]{403, 429, 500})
+        {
+            asked.clear();
+            try
+            {
+                fetchPinned(code, asked);
+                fail("expected IOException for HTTP " + code);
+            }
+            catch (IOException expected)
+            {
+                assertTrue(expected.getMessage().contains("HTTP " + code));
+            }
+            assertEquals(Collections.singletonList("/pinned"), asked);
+        }
     }
 
     @Test

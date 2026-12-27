@@ -165,7 +165,7 @@ def speakers_build(i, v, upstream=None):
         shown = [(labels or {}).get(fixed[k], fixed[k]) if k in fixed else None for k in range(len(segs))]
         lines = render_lines(segs, labels=shown, max_narr_chars=o.get("max_narr_chars"))
     else:
-        lines = render_lines(segs, max_narr_chars=o.get("max_narr_chars"))
+        lines = render_lines(segs, max_narr_chars=o.get("max_narr_chars"), paragraphs=o.get("paragraphs", False))
     user = fill(v["user"], cast=cb, prev=prev_block(i, o.get("prev_lines", 0)), lines=lines)
     return {"system": v["system"], "user": user, "schema": schema, "think": o.get("think", False),
             "max_tokens": o.get("max_tokens", 9000)}

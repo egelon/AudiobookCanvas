@@ -188,6 +188,7 @@ final class ChainText
         {
             ChainSegment s = segs.get(k);
             if (k > 0) { sb.append('\n'); }
+            if (s.gapBefore) { sb.append('\n'); }
             sb.append('L').append(k).append(" (").append(s.speech ? "speech" : "narration").append(')');
             String lab = labels == null ? null : labels.get(k);
             if (lab != null && !lab.isEmpty()) { sb.append(" [").append(lab).append(']'); }

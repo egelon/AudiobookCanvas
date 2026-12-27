@@ -44,6 +44,12 @@ public class TextBlock  implements Serializable {
     @ColumnInfo(name = "end_offset", defaultValue = "0")
     private long endOffset;
 
+    // NULLABLE (v17): where the chunk's paragraphs start, as offsets in its text ("0,57,190",
+    // util/ParagraphBreaks); null = not known (imported before v17, or a file that does not show it).
+    // The text itself joins the paragraphs of a narration run and never changes for this.
+    @ColumnInfo(name = "paragraph_starts")
+    private String paragraphStarts;
+
     @Ignore
     private String[] textLines;
 
@@ -199,5 +205,14 @@ public class TextBlock  implements Serializable {
     public void setEndOffset(long endOffset)
     {
         this.endOffset = endOffset;
+    }
+
+    /** Where the chunk's paragraphs start ({@code util/ParagraphBreaks.decode}); null when not known. */
+    public String getParagraphStarts() {
+        return paragraphStarts;
+    }
+
+    public void setParagraphStarts(String paragraphStarts) {
+        this.paragraphStarts = paragraphStarts;
     }
 }

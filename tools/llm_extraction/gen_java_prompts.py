@@ -4,7 +4,8 @@ chain config, so the Java port can never drift from the prompts the lab scored.
 python -I gen_java_prompts.py [chains/best9.json]
 
 The on-device chain (chains/best9_local.json) differs only in the timing pass's decode options, never in a
-prompt: checked here."""
+prompt: checked here. A chunk whose paragraphs are known is asked with PARAGRAPHS' variants instead: the same
+user templates, and only the speakers pass says something new (SPEAKERS_PARAGRAPHS_SYSTEM)."""
 import json
 import os
 import sys
@@ -14,6 +15,7 @@ REPO = os.path.dirname(os.path.dirname(ROOT))
 OUT = os.path.join(REPO, "app", "src", "main", "java", "com", "nimbusbg", "audiobookcanvas", "data", "extraction",
                    "ChainPrompts.java")
 PASSES = ("profile", "cast", "speakers", "scenes", "sound", "delivery", "timing")
+PARAGRAPHS = {"cast": "v6", "speakers": "v26"}
 
 
 def lit(s):
@@ -46,6 +48,12 @@ def main():
         parts.append(f"    // {p} {cfg[p]}\n"
                      f"    static final String {p.upper()}_SYSTEM = {lit(v['system'])};\n"
                      f"    static final String {p.upper()}_USER = {lit(v['user'])};\n")
+        if p in PARAGRAPHS:
+            q = json.load(open(os.path.join(ROOT, "variants", p, PARAGRAPHS[p] + ".json"), encoding="utf-8"))
+            assert q["user"] == v["user"], f"{p}: the paragraph variant has its own user template"
+            if q["system"] != v["system"]:
+                parts.append(f"    // {p} {PARAGRAPHS[p]} (a chunk whose paragraphs are known)\n"
+                             f"    static final String {p.upper()}_PARAGRAPHS_SYSTEM = {lit(q['system'])};\n")
     name = os.path.basename(cfg_path)
     src = ("package com.nimbusbg.audiobookcanvas.data.extraction;\n\n"
            "/**\n"

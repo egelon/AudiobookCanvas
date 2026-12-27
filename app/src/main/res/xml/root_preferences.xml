@@ -17,6 +17,12 @@
             android:persistent="false"
             android:selectable="false"
             app:summary="@string/cloud_note_openai" />
+        <!-- Which on-device model file is used, and adding one (util/LocalModelFiles). Shown only by a build with the engine. -->
+        <Preference
+            android:key="local_llm_model_row"
+            android:persistent="false"
+            android:title="@string/local_model_title"
+            app:isPreferenceVisible="false" />
         <Preference
             android:key="openrouter_connect"
             android:persistent="false"

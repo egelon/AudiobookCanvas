@@ -32,17 +32,21 @@ public class BgTtsModelRepository
 {
     private static final String TAG = "BgTtsModel";
 
-    /** One downloadable file: {@code url} is the full URL, {@code fileName} the name on disk. */
+    /** One downloadable file, {@code fileName} both upstream and on disk. */
     static final class ModelFile
     {
+        /** At the pinned revision. */
         final String url;
+        /** At the repo's current revision, for when the pinned one is gone. */
+        final String fallbackUrl;
         final String fileName;
         final long bytes;
         final String sha256;
 
-        ModelFile(String url, String fileName, long bytes, String sha256)
+        ModelFile(String fileName, long bytes, String sha256)
         {
-            this.url = url;
+            this.url = HF_REPO + HF_REVISION + "/" + fileName;
+            this.fallbackUrl = HF_REPO + "main/" + fileName;
             this.fileName = fileName;
             this.bytes = bytes;
             this.sha256 = sha256;
@@ -50,16 +54,20 @@ public class BgTtsModelRepository
     }
 
     public static final String MODEL_DIR_NAME = "bgmtts2-0.4.1";
-    private static final String HF_BASE =
-            "https://huggingface.co/monydochev/bgmtts2/resolve/d40fbc29660d60ce11e057e17128b65a0551a975/";
+    private static final String HF_REPO = "https://huggingface.co/monydochev/bgmtts2/resolve/";
+    /**
+     * Upstream squashes the repo's history on release, so this revision can vanish (404). The
+     * download then takes the same file from {@code main}; its SHA-256 decides either way.
+     */
+    private static final String HF_REVISION = "b5385e1f0ed732bcff7d3172445de6f0f3650787";
 
     /** Pins. Their names must stay {@code BgTtsEngine.MODEL_FILES} (JVM-tested). */
     static final ModelFile[] FILES = {
-            new ModelFile(HF_BASE + "text.onnx", "text.onnx", 7_832_219L,
+            new ModelFile("text.onnx", 7_832_219L,
                     "b142c5e6d345ea62fd8f7e3773a36f14c9fdfbf58e57679345b3d979cf6e7a2d"),
-            new ModelFile(HF_BASE + "decoder.onnx", "decoder.onnx", 37_139_846L,
+            new ModelFile("decoder.onnx", 37_139_846L,
                     "4c12ed692698bbd3beec27059e1a59f02a3d9e0f3b53b6cad4d0820da3d57e39"),
-            new ModelFile(HF_BASE + "stress_small.onnx", "stress_small.onnx", 18_430_612L,
+            new ModelFile("stress_small.onnx", 18_430_612L,
                     "608529df8a9050bb18e2c2ba586b0d5bc7aa095ad91cf0c470b20d3cfef6f5c8"),
     };
 
@@ -251,7 +259,7 @@ public class BgTtsModelRepository
             File target = new File(dir, f.fileName);
             final long others = progressBytes() - partial.length();
             final AtomicLong last = new AtomicLong(-1);
-            ResumableDownload.fetch(client, f.url, partial, f.bytes, done -> {
+            ResumableDownload.fetchWithFallback(client, f.url, f.fallbackUrl, partial, f.bytes, done -> {
                 int percent = (int) Math.min(99, (others + done) * 100 / DOWNLOAD_BYTES);
                 if (last.getAndSet(percent) != percent)
                 {

@@ -317,7 +317,7 @@ public class CloudCompletionAdapterTest
     private static CountDownLatch extractAChunk(Context app)
     {
         CountDownLatch done = new CountDownLatch(1);
-        CloudLlmRepository.extractChunk(app, "\"Hello,\" she said.\nHe nodded.", "en_US", new ArrayList<>(), null,
+        CloudLlmRepository.extractChunk(app, "\"Hello,\" she said.\nHe nodded.", null, "en_US", new ArrayList<>(), null,
                 null, new CloudLlmRepository.ContentListener()
                 {
                     @Override

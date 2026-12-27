@@ -61,10 +61,12 @@ Each deviation turns a Python crash into speech. Elsewhere the port matches Pyth
 ## Model folder
 
 `BgTtsEngine.looksLikeModelDir` needs the three graphs. They are downloaded in-app and **never committed**.
-They come from `monydochev/bgmtts2` at revision `d40fbc29660d60ce11e057e17128b65a0551a975`. The upstream
-author squashes the repo's history on release (on 2026-12-08 it dropped the first pin, `4b534622…`, whose
-URLs now 404), so a pinned revision can vanish. The SHA-256 pins are what guarantee the bytes: re-pin to the
-current revision when every pinned file there still has the same size and hash.
+They come from `monydochev/bgmtts2` at revision `b5385e1f0ed732bcff7d3172445de6f0f3650787`. The upstream
+author squashes the repo's history on release, so a pinned revision can vanish and its URLs 404 (it happened on
+2026-12-08 and again on 2026-12-11). The installer then takes the same file from the repo's current revision
+(`main`). The SHA-256 pins are what guarantee the bytes, whichever address answered. If the graphs themselves
+change upstream, both addresses fail and the model needs a new pin (with the frontend checked against the new
+package). Otherwise just re-pin to the current revision when its files keep their sizes and hashes.
 
 | File | Size (bytes) | SHA-256 |
 |---|---|---|

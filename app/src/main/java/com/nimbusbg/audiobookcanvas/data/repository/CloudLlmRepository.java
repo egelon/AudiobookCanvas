@@ -165,8 +165,11 @@ public final class CloudLlmRepository
      * the run's owner reports its end. A caller that can be stopped from another thread must look again
      * AFTER this call and end the run ({@link #cancelRunning}) if it was stopped meanwhile: a Stop that
      * landed just before the call ended a run this call then began again.</p>
+     *
+     * @param paragraphStarts where the chunk's paragraphs start (offsets in {@code chunkText}), null when
+     *                        not known: see {@link ExtractionChain#run}
      */
-    public static void extractChunk(Context ctx, String chunkText, String languageCode,
+    public static void extractChunk(Context ctx, String chunkText, int[] paragraphStarts, String languageCode,
                                     List<ExtractionChain.Person> roster, String carryStateJson,
                                     ExtractionChain.Progress progress, ContentListener listener)
     {
@@ -215,7 +218,7 @@ public final class CloudLlmRepository
                         }
                     };
                     content = new ExtractionChain(client, SemanticVocabulary.KEYS)
-                            .run(chunkText, languageCode, roster, carry, tracked).toString();
+                            .run(chunkText, paragraphStarts, languageCode, roster, carry, tracked).toString();
                     error = null;
                 }
             }
