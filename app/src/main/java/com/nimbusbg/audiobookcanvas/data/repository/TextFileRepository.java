@@ -6,6 +6,7 @@ import android.content.Context;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileOperationListener;
 import com.nimbusbg.audiobookcanvas.data.listeners.FileSampleListener;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
+import com.nimbusbg.audiobookcanvas.util.ParagraphBreaks;
 import com.nimbusbg.audiobookcanvas.util.SegmentCutter;
 
 import com.knuddels.jtokkit.Encodings;
@@ -15,6 +16,7 @@ import com.knuddels.jtokkit.api.EncodingType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -78,22 +80,31 @@ public class TextFileRepository
         final String text;
         final String source;
         final boolean speech;
+        /**
+         * Where the run was read from in the book's text ({@code source} is then a substring of it), or
+         * -1 for a piece of a dash-language paragraph, which holds no paragraph start except its own.
+         */
+        final int from;
+        /** Only for {@code from == -1}: this run opens a paragraph. */
+        final boolean opensParagraph;
 
-        private Segment(String text, String source, boolean speech)
+        private Segment(String text, String source, boolean speech, int from, boolean opensParagraph)
         {
             this.text = text;
             this.source = source;
             this.speech = speech;
+            this.from = from;
+            this.opensParagraph = opensParagraph;
         }
 
-        static Segment speech(String text)
+        static Segment read(String text, String source, boolean speech, int from)
         {
-            return new Segment(text, text, true);
+            return new Segment(text, source, speech, from, false);
         }
 
-        static Segment narration(String text, String source)
+        static Segment inParagraph(String text, boolean speech, boolean opensParagraph)
         {
-            return new Segment(text, source, false);
+            return new Segment(text, text, speech, -1, opensParagraph);
         }
     }
 
@@ -101,14 +112,15 @@ public class TextFileRepository
     public ArrayList<String> processText(String text, char dialogueStartChar, char dialogueEndChar)
     {
         ArrayList<String> segments = new ArrayList<>();
-        for (Segment segment : segmentText(text, dialogueStartChar, dialogueEndChar))
+        for (Segment segment : segmentText(text, dialogueStartChar, dialogueEndChar, null))
         {
             segments.add(segment.text);
         }
         return segments;
     }
 
-    private ArrayList<Segment> segmentText(String text, char dialogueStartChar, char dialogueEndChar)
+    /** @param paragraphs where the text's paragraphs start ({@link ParagraphBreaks#starts}), or null */
+    private ArrayList<Segment> segmentText(String text, char dialogueStartChar, char dialogueEndChar, int[] paragraphs)
     {
         ArrayList<Segment> segments = new ArrayList<>();
         
@@ -146,15 +158,16 @@ public class TextFileRepository
                     String narrationSegment = cleanText(narrationSource);
                     if (!narrationSegment.isEmpty())
                     {
-                        segments.add(Segment.narration(narrationSegment, narrationSource));
+                        segments.add(Segment.read(narrationSegment, narrationSource, false, lastIndex));
                     }
                 }
                 
                 // Extract the direct speech
-                String speechSegment = cleanText(text.substring(speech[0], speech[1]));
+                String speechSource = text.substring(speech[0], speech[1]);
+                String speechSegment = cleanText(speechSource);
                 if (!speechSegment.isEmpty())
                 {
-                    segments.add(Segment.speech(speechSegment));
+                    segments.add(Segment.read(speechSegment, speechSource, true, speech[0]));
                 }
                 
                 lastIndex = speech[1];
@@ -167,7 +180,7 @@ public class TextFileRepository
                 String narrationSegment = cleanText(narrationSource);
                 if (!narrationSegment.isEmpty())
                 {
-                    segments.add(Segment.narration(narrationSegment, narrationSource));
+                    segments.add(Segment.read(narrationSegment, narrationSource, false, lastIndex));
                 }
             }
         }
@@ -175,10 +188,14 @@ public class TextFileRepository
         {
             //languages such as Bulgarian
             // Split the text into paragraphs based on newlines and excessive whitespace
-            String[] paragraphs = text.split("\\r?\\n\\s*");
+            String[] lines = text.split("\\r?\\n\\s*");
+            Matcher lineBreak = Pattern.compile("\\r?\\n\\s*").matcher(text);
+            int lineStart = 0;
             
-            for (String paragraph : paragraphs)
+            for (String paragraph : lines)
             {
+                boolean opensParagraph = opensParagraph(paragraph, lineStart, paragraphs);
+                lineStart = lineBreak.find() ? lineBreak.end() : text.length();
                 // Clean leading spaces, tabs, or other artifacts
                 paragraph = cleanText(paragraph);
                 
@@ -187,13 +204,13 @@ public class TextFileRepository
                 String dialogueMarker = String.valueOf(dialogueStartChar);
                 if (paragraph.startsWith(dialogueMarker))
                 {
-                    processSpeechAndNarration(paragraph, dialogueMarker, segments);
+                    processSpeechAndNarration(paragraph, dialogueMarker, segments, opensParagraph);
                 }
                 else
                 {
                     // If it doesn't start with the dialogue marker, it's narration
                     String narrationSegment = cleanText(paragraph);
-                    segments.add(Segment.narration(narrationSegment, narrationSegment));
+                    segments.add(Segment.inParagraph(narrationSegment, false, opensParagraph));
                 }
             }
         }
@@ -201,6 +218,15 @@ public class TextFileRepository
         return segments;
     }
     
+    /** True when the line read at {@code start} opens one of the {@code paragraphs}. */
+    private static boolean opensParagraph(String line, int start, int[] paragraphs)
+    {
+        if (paragraphs == null) { return false; }
+        int first = 0;
+        while (first < line.length() && ParagraphBreaks.isSpace(line.charAt(first))) { first++; }
+        return first < line.length() && Arrays.binarySearch(paragraphs, start + first) >= 0;
+    }
+
     /**
      * The speeches of a text typed with straight quotes, as {@code [start, end)} spans, marks
      * included. A straight mark opens and closes with the same character, so it is read by its
@@ -243,7 +269,8 @@ public class TextFileRepository
     }
 
     // Function to process speech and narration within a paragraph
-    private void processSpeechAndNarration(String paragraph, String dialogueMarker, ArrayList<Segment> segments)
+    private void processSpeechAndNarration(String paragraph, String dialogueMarker, ArrayList<Segment> segments,
+                                           boolean opensParagraph)
     {
         // Pattern to find any occurrences of the dialogue marker (e.g., an em dash)
         String markerRegex = Pattern.quote(dialogueMarker);
@@ -252,6 +279,7 @@ public class TextFileRepository
         
         int lastIndex = 0;
         boolean isSpeech = false;
+        int before = segments.size();   // only the paragraph's first run opens it
         
         // Iterate through each occurrence of the dialogue marker
         while (matcher.find())
@@ -263,12 +291,13 @@ public class TextFileRepository
                 if (isSpeech)
                 {
                     // Add the marker to speech segment
-                    segments.add(Segment.speech(dialogueMarker + " " + segment));
+                    segments.add(Segment.inParagraph(dialogueMarker + " " + segment, true,
+                            opensParagraph && segments.size() == before));
                 }
                 else
                 {
                     // Add the narration segment without the marker
-                    segments.add(Segment.narration(segment, segment));
+                    segments.add(Segment.inParagraph(segment, false, opensParagraph && segments.size() == before));
                 }
             }
             isSpeech = !isSpeech;  // Switch between speech and narration
@@ -283,11 +312,13 @@ public class TextFileRepository
             {
                 if (isSpeech)
                 {
-                    segments.add(Segment.speech(dialogueMarker + " " + lastSegment));  // Speech with marker
+                    segments.add(Segment.inParagraph(dialogueMarker + " " + lastSegment, true,
+                            opensParagraph && segments.size() == before));  // Speech with marker
                 }
                 else
                 {
-                    segments.add(Segment.narration(lastSegment, lastSegment));  // Narration without marker
+                    segments.add(Segment.inParagraph(lastSegment, false,
+                            opensParagraph && segments.size() == before));  // Narration without marker
                 }
             }
         }
@@ -551,40 +582,56 @@ public class TextFileRepository
      * its language's marks, read with straight quotes). That matters because the canonical
      * source file is the concatenation of these strings, and every stored byte offset is
      * derived from them.</p>
+     *
+     * <p>The text's paragraph breaks are not in these strings (a run's paragraphs are joined, and a
+     * line does not say whether it opens one). They are reported beside them.</p>
+     *
+     * @param paragraphStarts gets one entry per chunk: where its paragraphs start, as offsets in the
+     *                        chunk's string ({@link ParagraphBreaks#encode}); null entries when the
+     *                        text's layout does not show its paragraphs. May be null (not wanted).
      */
-    ArrayList<String> buildChunks(String text, int tokenBudget)
+    ArrayList<String> buildChunks(String text, int tokenBudget, List<String> paragraphStarts)
     {
         ArrayList<String> chunks = new ArrayList<>();
+        int[] paragraphs = paragraphStarts == null ? null : ParagraphBreaks.starts(text);
+        ArrayList<Integer> chunkParagraphs = new ArrayList<>();
         StringBuilder stringBuilder = new StringBuilder();
         int currentTokens = 0;
-        for (Segment segment : segmentText(text, dialogueStartChar, dialogueEndChar))
+        for (Segment segment : segmentText(text, dialogueStartChar, dialogueEndChar, paragraphs))
         {
             ArrayList<String> lines = new ArrayList<>();
+            ArrayList<List<Integer>> lineParagraphs = new ArrayList<>();   // per line: starts in the line
             int segmentTokens = countTokens(segment.text);
             if (segmentTokens > tokenBudget && !segment.speech)
             {
+                int at = 0;   // the pieces joined are the source, so this is where the next one starts
                 for (String piece : SegmentCutter.cut(segment.source, tokenBudget, t -> countTokens(cleanText(t))))
                 {
                     String line = cleanText(piece);
                     if (!line.isEmpty())
                     {
+                        lineParagraphs.add(paragraphsOf(segment, piece, at, line, lines.isEmpty(), paragraphs));
                         lines.add(line);
                     }
+                    at += piece.length();
                 }
             }
             else
             {
+                lineParagraphs.add(paragraphsOf(segment, segment.source, 0, segment.text, true, paragraphs));
                 lines.add(segment.text);
             }
 
-            for (String s : lines)
+            for (int k = 0; k < lines.size(); k++)
             {
+                String s = lines.get(k);
                 int lineTokens = lines.size() == 1 ? segmentTokens : countTokens(s);
                 // Flush the accumulated chunk BEFORE adding s when it would overflow the budget,
                 // but only if the chunk already has content (never produce an empty chunk).
                 if (currentTokens > 0 && currentTokens + lineTokens > tokenBudget)
                 {
                     chunks.add(stringBuilder.toString());
+                    report(paragraphs, chunkParagraphs, paragraphStarts);
                     stringBuilder.setLength(0);
                     currentTokens = 0;
                 }
@@ -594,6 +641,10 @@ public class TextFileRepository
                 {
                     stringBuilder.append("\n");
                 }
+                for (int p : lineParagraphs.get(k))
+                {
+                    chunkParagraphs.add(stringBuilder.length() + p);
+                }
                 stringBuilder.append(s);
                 currentTokens += lineTokens;
             }
@@ -601,8 +652,49 @@ public class TextFileRepository
         if (stringBuilder.length() > 0)
         {
             chunks.add(stringBuilder.toString());
+            report(paragraphs, chunkParagraphs, paragraphStarts);
         }
         return chunks;
+    }
+
+    /** Hands over one finished chunk's paragraph starts (null when they are not known) and empties the list. */
+    private static void report(int[] paragraphs, List<Integer> chunkParagraphs, List<String> paragraphStarts)
+    {
+        if (paragraphStarts == null) { return; }
+        int[] starts = new int[chunkParagraphs.size()];
+        for (int i = 0; i < starts.length; i++) { starts[i] = chunkParagraphs.get(i); }
+        paragraphStarts.add(paragraphs == null ? null : ParagraphBreaks.encode(starts));
+        chunkParagraphs.clear();
+    }
+
+    /**
+     * Where paragraphs start inside {@code line}, the cleaned form of {@code piece} (the part of the run's
+     * source at {@code at}). The paragraphs of the piece are cleaned one by one: joined by single spaces they
+     * are the line, so each one's place in it is the length of what came before.
+     */
+    private List<Integer> paragraphsOf(Segment segment, String piece, int at, String line, boolean firstLine,
+                                       int[] paragraphs)
+    {
+        List<Integer> out = new ArrayList<>();
+        if (paragraphs == null) { return out; }
+        if (segment.from < 0)
+        {
+            if (segment.opensParagraph && firstLine) { out.add(0); }
+            return out;
+        }
+        int from = segment.from + at, to = from + piece.length();
+        int length = 0, done = from;
+        for (int k = ParagraphBreaks.before(paragraphs, from); k < paragraphs.length && paragraphs[k] < to; k++)
+        {
+            String before = cleanText(piece.substring(done - from, paragraphs[k] - from));
+            if (!before.isEmpty()) { length += (length > 0 ? 1 : 0) + before.length(); }
+            out.add(length > 0 ? length + 1 : 0);
+            done = paragraphs[k];
+        }
+        String rest = cleanText(piece.substring(done - from));
+        if (!rest.isEmpty()) { length += (length > 0 ? 1 : 0) + rest.length(); }
+        // Not the line (a stray control character at a break): better no starts than wrong ones.
+        return length == line.length() ? out : new ArrayList<>();
     }
 
     public void GetSanitisedChunks(String fileContents, FileOperationListener listener)
@@ -613,7 +705,8 @@ public class TextFileRepository
             // Read the user-configured per-block token budget once at the start of chunk building.
             int tokenBudget = ChunkingPreferences.getChunkSizeTokens(appContext);
 
-            textChunks = buildChunks(fileContents, tokenBudget);
+            ArrayList<String> paragraphStarts = new ArrayList<>();
+            textChunks = buildChunks(fileContents, tokenBudget, paragraphStarts);
 
             if (isCancelled)
             {
@@ -621,7 +714,7 @@ public class TextFileRepository
             }
             else
             {
-                listener.OnFileChunked(textChunks);
+                listener.OnFileChunked(textChunks, paragraphStarts);
             }
             isCancelled = false;
         });

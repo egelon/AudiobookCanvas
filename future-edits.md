@@ -514,3 +514,19 @@ a fresh import's shelf card reads its file's name.
   risk; the default "New Project" did not. See also "Audio files on disk" above.
   *Way out:* derive the folder from the project id, or clean the name.
   *Why not now:* it moves existing audio; it belongs to the folder-layout work.
+
+---
+
+## Paragraph starts for PDFs and for books already imported: deferred
+
+**Status:** deferred (2026-12-27). Current approach: the importer keeps where a book's paragraphs start
+(`util/ParagraphBreaks`, `textBlock.paragraph_starts`) and the multi-pass analysis shows them to the
+model. Where they are not known, the model is asked as before.
+
+- **Most PDFs do not show their paragraphs.** The text comes out as the page's lines with no blank line
+  between two paragraphs, and a guess would tell the model something false.
+  *Way out:* read the first-line indents or the line gaps from PDFBox's text positions in `PdfFileRepository`.
+  *Why not now:* it needs PDFs of several publishers to measure; EPUB, DOCX and TXT are covered.
+- **Books imported before v17 have none.** Importing the book again gives them.
+  *Way out:* chunk the kept copy of the imported file again and fill the column where the strings match.
+  *Why not now:* only the owner's own installs hold such books.

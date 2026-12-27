@@ -82,14 +82,18 @@ public final class ExtractionChain
      * Extracts one chunk.
      *
      * @param chunkText    the chunk's exact text (lines joined by "\n")
+     * @param paragraphStarts where the chunk's paragraphs start (offsets in {@code chunkText}), or null when
+     *                     not known. With them, the cast and the speakers pass read the chunk paragraph by
+     *                     paragraph (an empty line between two); every other pass, and the chain's output,
+     *                     is on the chunk's own segments either way
      * @param languageCode the book's language (a hint for the speech/narration splitter)
      * @param roster       the project's people before this chunk (Narrator / Unknown excluded)
      * @param appCarry     the app's carry state JSON ({@code open_scene}, {@code genre}, ...), may be null
      * @return the production JSON object for this chunk
      * @throws IOException a call failed or a pass gave no JSON twice: the chunk is retried later
      */
-    public JsonObject run(String chunkText, String languageCode, List<Person> roster, JsonObject appCarry,
-                          Progress progress) throws IOException
+    public JsonObject run(String chunkText, int[] paragraphStarts, String languageCode, List<Person> roster,
+                          JsonObject appCarry, Progress progress) throws IOException
     {
         List<ChainSegment> segs = ChainSegment.of(chunkText, languageCode);
         List<String> inputLines = Arrays.asList(chunkText.split("\n", -1));
@@ -104,21 +108,33 @@ public final class ExtractionChain
             o.addProperty("age", p.age);
             rost.put(p.name, o);
         }
-        return run(segs, inputLines, rost, ChainPasses.profileCarry(appCarry), ChainPasses.openScene(appCarry), progress);
+        return run(segs, paragraphStarts, inputLines, rost, ChainPasses.profileCarry(appCarry),
+                ChainPasses.openScene(appCarry), progress);
+    }
+
+    /** {@link #run(String, int[], String, List, JsonObject, Progress)} on a chunk whose paragraphs are not known. */
+    public JsonObject run(String chunkText, String languageCode, List<Person> roster, JsonObject appCarry,
+                          Progress progress) throws IOException
+    {
+        return run(chunkText, null, languageCode, roster, appCarry, progress);
     }
 
     /** The chain on given segments (package-private for the parity test). {@code roster} is updated in place. */
-    JsonObject run(List<ChainSegment> segs, List<String> inputLines, Map<String, JsonObject> roster,
+    JsonObject run(List<ChainSegment> segs, int[] paragraphStarts, List<String> inputLines, Map<String, JsonObject> roster,
                    JsonObject profileCarry, JsonObject openScene, Progress progress) throws IOException
     {
         JsonObject profile = ChainPasses.profileDecode(call(ChainPasses.profile(segs, profileCarry, prod), progress, 1));
         tick(progress, "profile", 1);
-        JsonObject cdata = call(ChainPasses.cast(segs, ChainRoster.rosterText(roster), prod), progress, 2);
+        boolean paragraphs = paragraphStarts != null;
+        List<ChainSegment> read = paragraphs ? ChainSegment.inParagraphs(segs, paragraphStarts) : segs;
+        JsonObject cdata = call(ChainPasses.cast(read, ChainRoster.rosterText(roster), prod), progress, 2);
         List<JsonObject> cast = ChainPasses.castDecode(cdata, new ArrayList<>(roster.keySet()));
         List<JsonObject> cleaned = ChainRoster.merge(roster, cast);
         List<JsonObject> people = ChainRoster.people(roster);
         tick(progress, "cast", 2);
-        List<String> speakers = ChainPasses.speakersDecode(segs, call(ChainPasses.speakers(segs, people), progress, 3), people);
+        List<String> speakers = ChainPasses.speakersDecode(read,
+                call(ChainPasses.speakers(read, people, paragraphs), progress, 3), people);
+        if (paragraphs) { speakers = ChainSegment.speakersOnto(segs, read, speakers); }
         tick(progress, "speakers", 3);
         String pov = ChainText.string(profile, "narration_pov", "third_person");
         List<JsonObject> scenes = ChainPasses.scenesDecode(segs,

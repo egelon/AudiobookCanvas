@@ -92,7 +92,7 @@ final class ChainPasses
         return p;
     }
 
-    // ---------------------------------------------------------------- cast (v3)
+    // ---------------------------------------------------------------- cast (v3; v6 = v3 on paragraphs)
 
     static Req cast(List<ChainSegment> segs, String rosterText, JsonObject prod)
     {
@@ -128,7 +128,7 @@ final class ChainPasses
         return ChainRoster.snapToRoster(cast, rosterNames);
     }
 
-    // ---------------------------------------------------------------- speakers (v25)
+    // ---------------------------------------------------------------- speakers (v25; v26 on paragraphs)
 
     static String joined(List<ChainSegment> segs)
     {
@@ -141,7 +141,8 @@ final class ChainPasses
         return sb.toString();
     }
 
-    static Req speakers(List<ChainSegment> segs, List<JsonObject> cast)
+    /** @param paragraphs {@code segs} are {@link ChainSegment#inParagraphs}' (v26: the prompt says what an empty line means) */
+    static Req speakers(List<ChainSegment> segs, List<JsonObject> cast, boolean paragraphs)
     {
         String text = joined(segs);
         Map<String, String> labels = ChainLabels.make(cast, text);
@@ -176,7 +177,8 @@ final class ChainPasses
         }
         String user = ChainText.fill(ChainPrompts.SPEAKERS_USER, "cast", ChainText.castBlock(cast, true, labels),
                 "prev", "(none - this is the first chunk)", "lines", ChainText.renderLines(segs, null));
-        return new Req("speakers", ChainPrompts.SPEAKERS_SYSTEM, user, ChainText.obj(props), 9000);
+        return new Req("speakers", paragraphs ? ChainPrompts.SPEAKERS_PARAGRAPHS_SYSTEM : ChainPrompts.SPEAKERS_SYSTEM,
+                user, ChainText.obj(props), 9000);
     }
 
     /** Speaker (canonical name, "Narrator" or "Unknown") per segment. */

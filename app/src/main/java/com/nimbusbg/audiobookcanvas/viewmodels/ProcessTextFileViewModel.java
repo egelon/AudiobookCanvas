@@ -55,6 +55,7 @@ import com.nimbusbg.audiobookcanvas.services.ProcessingService;
 import androidx.core.content.ContextCompat;
 import com.nimbusbg.audiobookcanvas.util.CastChangeEvent;
 import com.nimbusbg.audiobookcanvas.util.ChunkingPreferences;
+import com.nimbusbg.audiobookcanvas.util.ParagraphBreaks;
 import com.nimbusbg.audiobookcanvas.util.RetryBackoff;
 import com.nimbusbg.audiobookcanvas.util.ProcessingServiceStop;
 import com.nimbusbg.audiobookcanvas.util.RunGeneration;
@@ -202,7 +203,7 @@ public class ProcessTextFileViewModel extends AndroidViewModel
 
     public void insertTextBlocks(int projID, InsertedItemListener listener)
     {
-        databaseRepository.insertTextBlocks(projID, textChunks, listener);
+        databaseRepository.insertTextBlocks(projID, textChunks, null, listener);
     }
 
     public void setDialogueEndChar(char end)
@@ -601,7 +602,8 @@ public class ProcessTextFileViewModel extends AndroidViewModel
             databaseRepository.buildChainRoster(projectId, roster ->
             {
                 if (stopped) { return; }
-                CloudLlmRepository.extractChunk(getApplication(), blockText, chainLanguage(), roster,
+                CloudLlmRepository.extractChunk(getApplication(), blockText,
+                        ParagraphBreaks.decode(block.getParagraphStarts()), chainLanguage(), roster,
                         buildCarryStateJson(), null, new CloudLlmRepository.ContentListener()
                 {
                     @Override

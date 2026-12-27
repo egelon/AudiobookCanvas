@@ -329,7 +329,12 @@ public class AudiobookRepository
     }
     
     
-    public void insertTextBlocks(int projectID, ArrayList<String> textChunks, InsertedItemListener onInsertListener)
+    /**
+     * @param paragraphStarts one entry per chunk ({@code util/ParagraphBreaks.encode}); null, or a null
+     *                        entry, when the book's file does not show its paragraphs
+     */
+    public void insertTextBlocks(int projectID, ArrayList<String> textChunks, List<String> paragraphStarts,
+                                 InsertedItemListener onInsertListener)
     {
         AudiobookProjectDatabase.databaseWriteExecutor.execute(() -> {
             // Byte-offset spans for each chunk into the canonical (concatenated) source.
@@ -344,6 +349,7 @@ public class AudiobookRepository
                 long[] span = spans.get(i);
                 block.setStartOffset(span[0]);
                 block.setEndOffset(span[1]);
+                block.setParagraphStarts(paragraphStarts == null ? null : paragraphStarts.get(i));
                 textBlocks.add(block);
             }
             projectWithTextBlocksDao.insertTextBlocks(textBlocks);

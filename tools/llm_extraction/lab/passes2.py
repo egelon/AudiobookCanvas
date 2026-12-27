@@ -118,7 +118,8 @@ def cast_build(i, v, upstream=None):
         it["properties"], it["required"] = props, list(props)
     schema = obj({"cast": cast_schema})
     user = fill(v["user"], roster=roster, prev=prev_block(i, o.get("prev_lines", 0)),
-                lines=render_lines(segments(i), max_narr_chars=o.get("max_narr_chars")))
+                lines=render_lines(segments(i), max_narr_chars=o.get("max_narr_chars"),
+                                   paragraphs=o.get("paragraphs", False)))
     return {"system": v["system"], "user": user, "schema": schema, "think": o.get("think", False),
             "max_tokens": o.get("max_tokens", 6000)}
 

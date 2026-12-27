@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
 // destructive fallback wipes dev installs (see data/CLAUDE.md).
 // v14: characterLine gains nullable mood + performance (Kitten TTS markup). Again NO migration.
 // v15: scene.last_error, no migration (pre-release).
-}, version = 16, exportSchema = true)
+}, version = 17, exportSchema = true)
 
 @TypeConverters({Converters.class})
 
@@ -293,6 +293,18 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         }
     };
 
+    // v16 -> v17 (paragraph breaks for the analysis model, 2026-12-27): additive, nullable
+    // textBlock.paragraph_starts (null = not known: every book imported before). Written for the same
+    // reason as v16's: a destructive wipe would lose sounds the owner paid for.
+    static final Migration MIGRATION_16_17 = new Migration(16, 17)
+    {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database)
+        {
+            database.execSQL("ALTER TABLE textBlock ADD COLUMN paragraph_starts TEXT");
+        }
+    };
+
     public abstract ProjectWithMetadataDao projectWithMetadataDao();
     public abstract ProjectWithTextBlocksDao projectWithTextBlocksDao();
     public abstract TextBlockWithDataDao textBlockWithDataDao();
@@ -312,7 +324,7 @@ public abstract class AudiobookProjectDatabase extends RoomDatabase
         if (instance == null)
         {
             instance = Room.databaseBuilder(context.getApplicationContext(), AudiobookProjectDatabase.class, "Audiobook_Projects")
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_15_16)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_15_16, MIGRATION_16_17)
                     .fallbackToDestructiveMigration()
                     .addCallback(roomCallback)
                     .build();

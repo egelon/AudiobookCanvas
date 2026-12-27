@@ -497,10 +497,14 @@ def obj(props):
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
-def render_lines(segs, labels=None, number=True, max_narr_chars=None, start=0):
-    """One segment per row: 'L<k> (speech|narration)[ [label]]: text' (k counted from `start`)."""
+def render_lines(segs, labels=None, number=True, max_narr_chars=None, start=0, paragraphs=False):
+    """One segment per row: 'L<k> (speech|narration)[ [label]]: text' (k counted from `start`).
+    `paragraphs`: an empty line before every segment that opens a paragraph. Only for data whose input lines ARE
+    the book's paragraphs (PDNC `_lf`); the app's stored chunks join them, the app keeps the starts beside them."""
     out = []
     for k, s in enumerate(segs, start):
+        if paragraphs and k > start and s["input_line"] != segs[k - start - 1]["input_line"]:
+            out.append("")
         text = s["text"]
         if max_narr_chars and s["kind"] == "NARRATION" and len(text) > max_narr_chars:
             head = max_narr_chars * 2 // 3

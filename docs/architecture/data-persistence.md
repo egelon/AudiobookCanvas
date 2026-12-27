@@ -1,6 +1,6 @@
 # Data Persistence (Room)
 
-All durable state lives in a single Room (SQLite) database, `AudiobookProjectDatabase`. This document covers the database configuration, the **16 entities** and their foreign‑key graph, the migration chain (now `version = 16`; additive migrations exist for `2→11` and `15→16`; from `11` to `15` the pre‑release app deliberately shipped schema changes **without** migrations — see below), the `@Relation` POJOs used for joined reads, the per‑relation and per‑entity DAOs, the `BlockState` lifecycle, and the type converters.
+All durable state lives in a single Room (SQLite) database, `AudiobookProjectDatabase`. This document covers the database configuration, the **16 entities** and their foreign‑key graph, the migration chain (now `version = 17`; additive migrations exist for `2→11` and `15→17`; from `11` to `15` the pre‑release app deliberately shipped schema changes **without** migrations — see below), the `@Relation` POJOs used for joined reads, the per‑relation and per‑entity DAOs, the `BlockState` lifecycle, and the type converters.
 
 ## Responsibilities
 
@@ -14,7 +14,7 @@ All durable state lives in a single Room (SQLite) database, `AudiobookProjectDat
 
 | Type | Role | Path |
 |------|------|------|
-| `AudiobookProjectDatabase` | `@Database` (v16), migrations, DAO accessors, write executor | `data/local/AudiobookProjectDatabase.java` |
+| `AudiobookProjectDatabase` | `@Database` (v17), migrations, DAO accessors, write executor | `data/local/AudiobookProjectDatabase.java` |
 | `AudiobookProject` | Root entity (one per project) | `data/local/entities/AudiobookProject.java` |
 | `AudiobookData` | Per‑project metadata incl. language ISO, genre, musical world | `data/local/entities/AudiobookData.java` |
 | `AppInfo` | Per‑project app/device info | `data/local/entities/AppInfo.java` |
@@ -42,7 +42,7 @@ All durable state lives in a single Room (SQLite) database, `AudiobookProjectDat
 
 `AudiobookProjectDatabase` (`data/local/AudiobookProjectDatabase.java:43-224`):
 
-- `@Database(entities = { … }, version = 16, exportSchema = true)` — **16 entities**. `exportSchema = true` writes versioned JSON to `app/schemas/<dbFqcn>/<version>.json` (the `room.schemaLocation` arg is set in `app/build.gradle`).
+- `@Database(entities = { … }, version = 17, exportSchema = true)` — **16 entities**. `exportSchema = true` writes versioned JSON to `app/schemas/<dbFqcn>/<version>.json` (the `room.schemaLocation` arg is set in `app/build.gradle`).
 - `@TypeConverters({ Converters.class })`.
 - DB file name: `"Audiobook_Projects"`. Built with `.addMigrations(MIGRATION_2_3 … MIGRATION_10_11)` **and** `.fallbackToDestructiveMigration()` (`:286-287`). The explicit chain is the intended upgrade path; the destructive fallback is only a backstop (and still fires for the un‑bridged v1→v2 gap — see *Gotchas*).
 - A process‑wide singleton via `getInstance(Context)` (synchronized, `:281`).
@@ -66,6 +66,7 @@ Every migration is **additive** (explicit `ALTER`/`CREATE`, never `DROP`), so ex
 | `MIGRATION_10_11` | `:260-268` | `characterLine.emotion` — nullable per‑line TTS performance direction (dialogue only), sent as the `gpt-4o-mini-tts` `instructions`. |
 | *(none for `11→12`, `12→13`, `13→14`, `14→15`)* | — | **Deliberate.** From v12 (the scene‑anchored domain model, [2026‑07‑04 plan](../superpowers/plans/2026-07-04-scene-anchored-domain-model.md)) onward, the pre‑release app (no users; the sole developer reinstalls) ships schema changes **without** migrations and relies on `fallbackToDestructiveMigration()`. Additive migrations become mandatory again at the first published release. v12 added: `characterLine.project_id`/`start_offset`/`end_offset` (byte‑span anchoring + index on `(project_id, start_offset)`), `scene.pov_character_name`, `audiobookData.narration_pov`, `projectProcessingState.translation_glossary_json`, and the new `lineTranslation` table. v13 (Phase 5) DROPPED the legacy anchoring: `characterLine` lost `text_block_id`/`start_index` (its FK is now `project_id`→`audiobookProject` CASCADE), `textBlock` lost `background_track_id`/`background_track_volume`, and the **`MusicTrack` entity was deleted**. v14 added nullable `characterLine.mood` + `characterLine.performance` (Kitten TTS inputs). v15 added nullable `scene.last_error` (the stored premium voice failure). |
 | `MIGRATION_15_16` | — | `ALTER TABLE sceneLayer ADD COLUMN timing_json TEXT` (nullable; the timed scene sounds). Written although the app is still pre‑release: the owner's phone holds bought ElevenLabs sounds that a destructive wipe would lose and pay for again. The next schema change is written the same way. |
+| `MIGRATION_16_17` | — | `ALTER TABLE textBlock ADD COLUMN paragraph_starts TEXT` (nullable: where the chunk's paragraphs start; null for every book imported before). |
 
 Each migrated `DEFAULT` is mirrored by a `@ColumnInfo(defaultValue = …)` on the entity so Room's runtime identity check matches the migrated DB byte‑for‑byte. Exported schemas live at `app/schemas/com.nimbusbg.audiobookcanvas.data.local.AudiobookProjectDatabase/{6,7,8}.json`.
 
@@ -106,7 +107,7 @@ Foreign‑key behaviors (verified in the `@ForeignKey` annotations / migration S
 
 - **`AudiobookProject`** (`audiobookProject`): `id` (autoGen PK), `project_version`, `completed`, `last_processed_block_id`, `name`, `input_file_path`, `output_XML_file_path`, `output_audiobook_path`, `created_on`/`last_modified` (`Date`), and **`roster_frozen`** (v4+, `int`, default 0 — once set, NER no longer adds new characters).
 - **`AudiobookData`** (`audiobookData`): `book_language` (`@NonNull`) holds the detected **ISO code** that drives the whole pipeline; plus `book_title`, `author`, `description`, **`genre`**/**`musical_world`** (v7+, nullable, set by scene analysis to steer soundscape mood), and **`narration_pov`** (v12, nullable: `first_person`/`third_person`/`mixed` — carried reasoning context for per‑scene POV attributions; never drives voice directly).
-- **`TextBlock`** (`textBlock`): `text` (now a **cache** of the block's source bytes, not the source of truth), `generated_audio_path`, `state` (`BlockState`), `background_track_id` (nullable) / `background_track_volume` (default 50), and **`start_offset`/`end_offset`** (v6+, `long` UTF‑8 **byte** offsets `[start, end)` into the project's `BookSource` file). Helper `getLineAudioPath(i)` derives the per‑line audio name.
+- **`TextBlock`** (`textBlock`): `text` (now a **cache** of the block's source bytes, not the source of truth), `generated_audio_path`, `state` (`BlockState`), `background_track_id` (nullable) / `background_track_volume` (default 50), and **`start_offset`/`end_offset`** (v6+, `long` UTF‑8 **byte** offsets `[start, end)` into the project's `BookSource` file). **`paragraph_starts`** (v17, nullable TEXT, `"0,57,190"`): where the chunk's paragraphs start, as UTF‑16 offsets in `text` (`util/ParagraphBreaks`); null when not known. Only the multi‑pass analysis reads it. Helper `getLineAudioPath(i)` derives the per‑line audio name.
 - **`StoryCharacter`** (`storyCharacter`): `name`, `gender`, `voice`, `project_id`, **`age`** (v5+), and **`merged_into_id`** (v3+, nullable logical pointer; non‑null = tombstoned, merged into another character). Active‑roster queries filter `merged_into_id IS NULL`.
 - **`CharacterAlias`** (`characterAlias`): `project_id`, `alias`, `canonical_character_id` — records surface‑form → canonical mappings produced by cast reconciliation, so later NER chunks attribute through the model's canonical name.
 - **`CharacterLine`** (`characterLine`): `project_id` (FK→`AudiobookProject` CASCADE) + **`start_offset`/`end_offset`** (UTF‑8 **byte** span into `BookSource`, indexed on `(project_id, start_offset)`), `character_name`, `line`, `emotion` (nullable TTS performance direction; dialogue only, always null for Narrator lines), `mood` (nullable; one of `PerformanceTags.MOODS`) and `performance` (nullable; sanitized voice-acting markup of the line) — both dialogue only, null for Narrator lines. Container membership (which scene owns a line) is an overlap query, never a stored FK — the legacy `text_block_id`/`start_index` block anchoring was removed in v13.

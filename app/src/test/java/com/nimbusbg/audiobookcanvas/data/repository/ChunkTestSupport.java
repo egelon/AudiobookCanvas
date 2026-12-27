@@ -41,6 +41,13 @@ final class ChunkTestSupport
     /** Runs the app's chunker on {@code text} with the given dialogue marks. */
     static List<String> chunk(Application app, String text, char start, char end) throws Exception
     {
+        return chunk(app, text, start, end, new ArrayList<>());
+    }
+
+    /** The same, with each chunk's paragraph starts ({@code ParagraphBreaks.encode}) put into {@code paragraphs}. */
+    static List<String> chunk(Application app, String text, char start, char end, List<String> paragraphs)
+            throws Exception
+    {
         TextFileRepository repo = new TextFileRepository(app);
         repo.setDialogueStartChar(start);
         repo.setDialogueEndChar(end);
@@ -49,7 +56,12 @@ final class ChunkTestSupport
         repo.GetSanitisedChunks(text, new FileOperationListener()
         {
             @Override public void OnFileLoaded(String data) { }
-            @Override public void OnFileChunked(ArrayList<String> c) { chunks.set(c); latch.countDown(); }
+            @Override public void OnFileChunked(ArrayList<String> c, ArrayList<String> starts)
+            {
+                paragraphs.addAll(starts);
+                chunks.set(c);
+                latch.countDown();
+            }
             @Override public void OnChunkingStopped() { latch.countDown(); }
         });
         assertTrue("chunking finished", latch.await(60, TimeUnit.SECONDS));

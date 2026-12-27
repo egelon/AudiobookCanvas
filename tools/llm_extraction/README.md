@@ -34,7 +34,7 @@ compatible, ~5x the phone's speed); the winning passes are then ported to the ph
   quote type; report those numbers, an overall score hides the hard lines. `by_type.py rules <variant>` needs no
   model: it scores a speakers variant's decode rules (the code that overwrites the model's answer) against the
   human labels and prints the best a perfect model could still score after them. A rule that overwrites the
-  model must clear that check; the app's lines keep no paragraph breaks, so rules may use text cues only. Scoring is per app speech line;
+  model must clear that check; the app's lines join paragraphs, so rules may use text cues only. Scoring is per app speech line;
   the papers score per quotation, with a gold character list and without speakers under 10 quotations
   (`by_type.py` prints both). A speech line PDNC did not annotate is not scored. gpt-5.4's book 1 stays the
   only reference for cast, scenes, sound and delivery.
@@ -163,6 +163,7 @@ counts: speakers v25; sound v11 and the timing pass; the on-device client takes 
 It must stay byte-identical to `chain.py` (one app-side exception: a sound request too large for a model's
 context window, which the lab could not have run either, is cut down by the app; the data-layer CLAUDE.md
 has the rule):
+- **Paragraphs** (LEDGER row 69): when the app knows a chunk's paragraphs it asks cast `v6` and speakers `v26` instead of `v3` and `v25` (option `paragraphs`: an empty line before a segment that opens one; for books whose input lines are the paragraphs, PDNC `_lf`).
 - `gen_java_prompts.py [chain config]` regenerates `ChainPrompts.java` from the variants; never hand-edit it.
   A variant OPTION change must also be ported in `ChainPasses`.
 - `export_chain_golden.py` runs `chain.py` against a seeded fake model and records every request and reply

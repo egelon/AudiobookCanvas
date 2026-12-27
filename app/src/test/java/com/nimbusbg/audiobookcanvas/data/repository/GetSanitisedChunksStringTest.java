@@ -31,7 +31,7 @@ public class GetSanitisedChunksStringTest {
         final CountDownLatch latch = new CountDownLatch(1);
         repo.GetSanitisedChunks("First sentence. Second sentence. Third sentence.", new FileOperationListener() {
             @Override public void OnFileLoaded(String data) { loaded.set(true); }
-            @Override public void OnFileChunked(ArrayList<String> c) { chunks.set(c); latch.countDown(); }
+            @Override public void OnFileChunked(ArrayList<String> c, ArrayList<String> paragraphStarts) { chunks.set(c); latch.countDown(); }
             @Override public void OnChunkingStopped() { latch.countDown(); }
         });
         assertTrue(latch.await(5, TimeUnit.SECONDS));
