@@ -30,6 +30,10 @@ GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equi
   model file") or `adb push <model>.gguf
   /sdcard/Android/data/com.nimbusbg.audiobookcanvas/files/llm_models/`. Which file the app uses is
   `util/LocalModelFiles`' rule (see [app/CLAUDE.md](../app/CLAUDE.md)); the spike lists them all.
+- **Add-ons (LoRA).** They are loaded between the model and its context, kept in memory beside it, and at most one
+  is on at a time. Each `generate` starts from an empty context, so switching between two calls is safe and costs
+  nothing. Nothing here checks that an add-on belongs to the model: llama.cpp refuses only wrong shapes. The
+  caller must (`util/ModelAddOn` in `:app`).
 
 ## Public surface
 
@@ -40,8 +44,11 @@ GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equi
   So call it on that thread before `load` and before `generate`, e.g. to keep the work on the cooler
   core cluster.
 
-- `load(gguf, contextTokens, threads[, threadsBatch])` / `close()` — `threadsBatch` reads the prompt
-  (compute-bound), `threads` generates (memory-bound); one value sets both
+- `load(gguf, contextTokens, threads[, threadsBatch[, addOns]])` / `close()` — `threadsBatch` reads the prompt
+  (compute-bound), `threads` generates (memory-bound); one value sets both. An add-on that cannot be read is
+  logged and does not fail the load.
+- `useAddOn(index)` — the add-on (its place in `addOns`) for the following `generate` calls, -1 = the model
+  alone, which is also the state after `load`. False when that add-on did not load; the model then answers alone.
 - `generate(roles, contents, schemaJson, thinking, maxTokens, temperature, seed, progress)` — one
   chat completion. The model's own chat template (GGUF metadata, jinja) renders the messages. A
   JSON Schema, when given, is compiled to a grammar the sampler cannot leave, so a reply that ends

@@ -23,6 +23,7 @@ import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.extraction.LlmClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
 import com.nimbusbg.audiobookcanvas.data.repository.LocalModelRepository;
+import com.nimbusbg.audiobookcanvas.util.GgufFixture;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
@@ -186,6 +187,36 @@ public class SettingsFragmentLocalModelTest
         add(row, book);
         assertTrue(row.getSummary().toString().contains("not a .gguf model file"));
         assertEquals("the model in use stays", PRUNED, LocalModelFiles.chosen(app).getName());
+    }
+
+    @Test
+    public void anAddOn_leavesTheModelInUse_andTheRowSaysWhatItIsFor() throws Exception
+    {
+        put(QAT);
+        File dir = LocalModelFiles.dir(app);
+        File model = GgufFixture.model(new File(dir, PRUNED), "trained weights");
+        Preference row = row(open(12_000_000_000L));
+        String timing = app.getString(R.string.model_step_timing);
+        assertFalse(row.getSummary().toString().contains(timing));
+
+        String name = "dramaturg-e4b-addon-timing.gguf";
+        add(row, GgufFixture.addOn(new File(app.getCacheDir(), name), "timing", model));
+        assertEquals(model, LocalModelFiles.chosen(app));
+        assertEquals(app.getString(R.string.local_model_summary_add_ons, PRUNED, LocalModelCheck.gb(model.length()),
+                timing), row.getSummary().toString());
+        assertEquals(app.getString(R.string.local_model_add_on_added, name), ShadowToast.getTextOfLatestToast());
+
+        row.performClick();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals("an add-on is not offered as a model", 2, dialog.getListView().getCount());
+        dialog.getListView().performItemClick(null, 1, 1);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(row.getSummary().toString().startsWith(QAT));
+        assertFalse("another model, without it", row.getSummary().toString().contains(timing));
+
+        add(row, new File(app.getCacheDir(), name));
+        assertEquals(QAT, LocalModelFiles.chosen(app).getName());
+        assertEquals(app.getString(R.string.local_model_add_on_unused, name), ShadowToast.getTextOfLatestToast());
     }
 
     /** Taps the row, "Add a file", answers the picker with {@code file} and waits for the copy. */

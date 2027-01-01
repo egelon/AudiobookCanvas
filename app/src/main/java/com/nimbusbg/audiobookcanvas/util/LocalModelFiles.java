@@ -8,9 +8,9 @@ import androidx.annotation.Nullable;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The on-device analysis model's files ({@code *.gguf} in external {@code files/llm_models/}) and which one is
@@ -21,6 +21,9 @@ import java.util.Locale;
  * file is gone) the app's own pruned model ("dramaturg" in the name), then Google's QAT build of Gemma ("gemma"
  * and "qat": the build the PC lab scores), then any other Gemma, each first by name. A file with none of these
  * names is used only when it was picked.</p>
+ *
+ * <p>The same folder holds the model's add-ons ({@link ModelAddOn}), which are never offered as models:
+ * {@link #addOns} are the ones that belong to the model in use.</p>
  */
 public final class LocalModelFiles
 {
@@ -37,16 +40,33 @@ public final class LocalModelFiles
         return root == null ? null : new File(root, DIR_NAME);
     }
 
-    /** The model files in {@code dir}, by name. Vision projectors (mmproj*) and draft heads (mtp*) are not models. */
+    /**
+     * The model files in {@code dir}, by name. Add-ons, vision projectors (mmproj*) and draft heads (mtp*) are not
+     * models.
+     */
     @NonNull
     public static List<File> list(@Nullable File dir)
+    {
+        List<File> models = ggufs(dir);
+        models.removeIf(f -> ModelAddOn.read(f) != null);
+        return models;
+    }
+
+    /** The add-ons of {@code model} on this phone: the chain's name of a pass → the file used for it. */
+    @NonNull
+    public static Map<String, File> addOns(Context ctx, @Nullable File model)
+    {
+        return ModelAddOn.forModel(ggufs(dir(ctx)), model);
+    }
+
+    private static List<File> ggufs(@Nullable File dir)
     {
         File[] found = dir == null ? null : dir.listFiles((d, name) ->
         {
             String n = name.toLowerCase(Locale.ROOT);
             return n.endsWith(EXTENSION) && !n.startsWith("mmproj") && !n.startsWith("mtp");
         });
-        if (found == null) { return Collections.emptyList(); }
+        if (found == null) { return new ArrayList<>(); }
         Arrays.sort(found);
         return new ArrayList<>(Arrays.asList(found));
     }

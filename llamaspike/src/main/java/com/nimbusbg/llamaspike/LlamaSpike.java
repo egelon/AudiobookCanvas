@@ -2,7 +2,9 @@ package com.nimbusbg.llamaspike;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -86,8 +88,30 @@ public final class LlamaSpike implements AutoCloseable
      */
     public static LlamaSpike load(File gguf, int contextTokens, int threads, int threadsBatch)
     {
+        return load(gguf, contextTokens, threads, threadsBatch, Collections.emptyList());
+    }
+
+    /**
+     * As {@link #load(File, int, int, int)}, with the model's add-ons (LoRA {@code .gguf} files made for exactly
+     * this model) in memory beside it. None is on until {@link #useAddOn}. One that cannot be read does not fail
+     * the load.
+     */
+    public static LlamaSpike load(File gguf, int contextTokens, int threads, int threadsBatch, List<File> addOns)
+    {
         ensureLibrary();
-        return new LlamaSpike(nativeLoad(gguf.getAbsolutePath(), contextTokens, threads, threadsBatch));
+        String[] paths = new String[addOns.size()];
+        for (int i = 0; i < paths.length; i++) { paths[i] = addOns.get(i).getAbsolutePath(); }
+        return new LlamaSpike(nativeLoad(gguf.getAbsolutePath(), contextTokens, threads, threadsBatch, paths));
+    }
+
+    /**
+     * Switches one add-on on for the following {@link #generate} calls and the others off: {@code index} in the
+     * list given to {@link #load}, -1 = the model alone. Instant. Returns false, and uses the model alone, when
+     * that add-on did not load.
+     */
+    public boolean useAddOn(int index)
+    {
+        return nativeUseAddOn(handle, index);
     }
 
     public String modelInfo()
@@ -180,7 +204,10 @@ public final class LlamaSpike implements AutoCloseable
 
     private static native String nativeSystemInfo();
 
-    private static native long nativeLoad(String path, int contextTokens, int threads, int threadsBatch);
+    private static native long nativeLoad(String path, int contextTokens, int threads, int threadsBatch,
+                                          String[] addOnPaths);
+
+    private static native boolean nativeUseAddOn(long handle, int index);
 
     private static native String nativeModelInfo(long handle);
 

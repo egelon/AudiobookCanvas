@@ -49,6 +49,15 @@ public class LocalModelFilesTest
     }
 
     @Test
+    public void anAddOn_isNeverAModel_howeverItIsCalled() throws IOException
+    {
+        File model = GgufFixture.model(new File(tmp.getRoot(), QAT), "weights");
+        File addOn = GgufFixture.addOn(new File(tmp.getRoot(), "dramaturg-e4b-addon-timing.gguf"), "timing", model);
+        assertEquals(java.util.Collections.singletonList(model), LocalModelFiles.list(tmp.getRoot()));
+        assertEquals(QAT, name(LocalModelFiles.choose(LocalModelFiles.list(tmp.getRoot()), addOn.getName())));
+    }
+
+    @Test
     public void withoutAPick_thePrunedModelWins_thenQat_thenAnyGemma() throws IOException
     {
         assertEquals(OTHER_GEMMA, name(LocalModelFiles.choose(files(OTHER_GEMMA, QWEN), null)));

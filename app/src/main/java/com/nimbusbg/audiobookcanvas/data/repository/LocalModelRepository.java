@@ -13,6 +13,7 @@ import androidx.lifecycle.MutableLiveData;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
+import com.nimbusbg.audiobookcanvas.util.ModelAddOn;
 import com.nimbusbg.audiobookcanvas.util.UriDisplayName;
 
 import java.io.File;
@@ -26,7 +27,8 @@ import java.util.function.IntConsumer;
 /**
  * Adds an on-device analysis model from a file on the phone (Settings → "On-device model file"): copies the
  * picked document into {@link LocalModelFiles#dir} and makes it the model in use. It must be a copy: the engine
- * maps the file by its path, and a picked document has none.
+ * maps the file by its path, and a picked document has none. An add-on ({@link ModelAddOn}) is added the same way
+ * and leaves the model in use as it is.
  *
  * <p>Process-wide state like the model downloaders ({@link KittenModelRepository}), so a copy goes on and stays
  * visible when the screen is left or rebuilt. A copy is written as {@code .part} and renamed when complete, so
@@ -40,14 +42,14 @@ public class LocalModelRepository
     /** Left free on the phone beside the copy. */
     private static final long SPARE_BYTES = 300L * 1024 * 1024;
 
-    public enum Status { IDLE, COPYING, ADDED, ERROR }
+    public enum Status { IDLE, COPYING, ADDED, ADD_ON_ADDED, ERROR }
 
     /** Immutable snapshot of the copy. */
     public static final class State
     {
         public final Status status;
         public final int percent;
-        /** ADDED: the file's name. ERROR: what went wrong. */
+        /** ADDED, ADD_ON_ADDED: the file's name. ERROR: what went wrong. */
         @Nullable
         public final String detail;
 
@@ -82,7 +84,7 @@ public class LocalModelRepository
         if (!busy) { state.setValue(new State(Status.IDLE, 0, null)); }
     }
 
-    /** Copies the picked document and uses it from the next chunk on. Ignored while a copy runs. Main thread. */
+    /** Copies the picked document (a model or an add-on) and uses it from the next chunk on. Ignored while a copy runs. Main thread. */
     public void add(@NonNull Uri document)
     {
         if (busy) { return; }
@@ -104,8 +106,9 @@ public class LocalModelRepository
                 {
                     copy(in, bytes, dir, name, percent -> state.postValue(new State(Status.COPYING, percent, null)));
                 }
-                LlmProviderPreferences.setLocalModel(context, name);
-                result = new State(Status.ADDED, 100, name);
+                boolean addOn = ModelAddOn.read(new File(dir, name)) != null;
+                if (!addOn) { LlmProviderPreferences.setLocalModel(context, name); }
+                result = new State(addOn ? Status.ADD_ON_ADDED : Status.ADDED, 100, name);
             }
             catch (IOException | RuntimeException e)   // SecurityException: the document may no longer be read
             {

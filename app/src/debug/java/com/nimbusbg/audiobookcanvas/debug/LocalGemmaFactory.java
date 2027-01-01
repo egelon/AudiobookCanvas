@@ -15,12 +15,16 @@ import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
+import com.nimbusbg.audiobookcanvas.util.ModelAddOn;
 import com.nimbusbg.kittentts.KittenSupport;
 import com.nimbusbg.llamaspike.LlamaSpike;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * DEBUG BUILDS ONLY: the extraction chain on the side-loaded Gemma 4 E4B GGUF through {@code :llamaspike}
@@ -40,6 +44,9 @@ import java.util.Locale;
  * Q4_0 of the same model answers differently). Loaded on first use (~5 GB of RAM with Google's build) and kept
  * loaded for the following chunks; {@link #release} frees it. The CPU gate
  * ({@code KittenSupport.isDeviceSupported}) must pass before the native library is touched.</p>
+ *
+ * <p>Add-ons ({@link ModelAddOn}): those of the chosen model are loaded with it (about 30 MB each), and each
+ * request runs with the add-on of its pass, or without one. Switching costs nothing.</p>
  */
 final class LocalGemmaFactory implements LocalLlm.Factory
 {
@@ -57,6 +64,10 @@ final class LocalGemmaFactory implements LocalLlm.Factory
     private File loaded;
     /** {@code loaded}'s modification time at its load: a file replaced under the same name is loaded again. */
     private long loadedStamp;
+    /** The loaded model's add-ons: pass → file, in the order the engine knows them. */
+    private Map<String, File> loadedAddOns;
+    /** What {@link #addOnsState} said at the load. */
+    private String loadedAddOnsState;
     private int loadedThreads;
     /** When the last generation ended (elapsedRealtime), for the cool-down; 0 = none yet. */
     private long lastGenerationEnd;
@@ -133,7 +144,10 @@ final class LocalGemmaFactory implements LocalLlm.Factory
         if (mask != 0) { threads = Math.min(threads, Long.bitCount(mask)); }
         LlamaSpike.pinCurrentThread(mask);
         final long stamp = f.lastModified();
-        if (llm == null || !f.equals(loaded) || stamp != loadedStamp || threads != loadedThreads || mask != loadedMask)
+        final Map<String, File> addOns = LocalModelFiles.addOns(ctx, f);
+        final String addOnsState = addOnsState(addOns);
+        if (llm == null || !f.equals(loaded) || stamp != loadedStamp || threads != loadedThreads || mask != loadedMask
+                || !addOnsState.equals(loadedAddOnsState))
         {
             // Not release(): isLoaded() must not say "gone" in the middle of a reload.
             lastGenerationEnd = 0;   // a fresh load starts without a pause
@@ -141,7 +155,7 @@ final class LocalGemmaFactory implements LocalLlm.Factory
             long t0 = System.currentTimeMillis();
             try
             {
-                llm = LlamaSpike.load(f, CONTEXT_TOKENS, threads, threads);
+                llm = LlamaSpike.load(f, CONTEXT_TOKENS, threads, threads, new ArrayList<>(addOns.values()));
             }
             catch (RuntimeException e)
             {
@@ -153,14 +167,17 @@ final class LocalGemmaFactory implements LocalLlm.Factory
             }
             loaded = f;
             loadedStamp = stamp;
+            loadedAddOns = addOns;
+            loadedAddOnsState = addOnsState;
             loadedThreads = threads;
             loadedMask = mask;
             Log.i(TAG, "loaded " + f.getName() + " in " + (System.currentTimeMillis() - t0) + " ms, " + threads
-                    + " threads, cpus " + (mask == 0 ? "any" : CpuClusters.describe(mask)));
+                    + " threads, cpus " + (mask == 0 ? "any" : CpuClusters.describe(mask)) + ", add-ons " + addOns);
         }
         cancelled = false;
         final Context app = ctx.getApplicationContext();
         final LlamaSpike engine = llm;
+        final List<String> addOnPasses = new ArrayList<>(loadedAddOns.keySet());
         return new LlmClient()
         {
             /** The chain plans its requests against this window ({@code ChainBudget}). */
@@ -182,6 +199,7 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                     throws IOException
             {
                 long t0 = System.currentTimeMillis();
+                int addOn = addOnPasses.indexOf(name);   // -1 = this pass has none
                 LlamaSpike.Result r;
                 synchronized (LocalGemmaFactory.this)
                 {
@@ -190,6 +208,11 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                     if (low != null) { throw new IOException(BatteryReserve.ERROR_PREFIX + low); }
                     coolDown(app);
                     LlamaSpike.pinCurrentThread(mask);   // the calling thread may also run cloud calls; re-pin
+                    if (!engine.useAddOn(addOn))
+                    {
+                        Log.e(TAG, name + ": its add-on did not load, the model answers without it");
+                        addOn = -1;
+                    }
                     final long genStart[] = {0};
                     r = engine.generate(new String[]{"system", "user"}, new String[]{system, user}, schema.toString(),
                             false, maxTokens, TEMPERATURE, seed, (promptDone, promptTotal, generated, piece) ->
@@ -210,8 +233,8 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                             });
                 }
                 lastGenerationEnd = android.os.SystemClock.elapsedRealtime();
-                Log.i(TAG, String.format(Locale.US, "%s: %d prompt tok (%.1f/s), %d gen tok (%.1f/s), stop=%s, %d s",
-                        name, r.promptTokens, r.promptTokensPerSec(), r.genTokens, r.genTokensPerSec(), r.stop,
+                Log.i(TAG, String.format(Locale.US, "%s%s: %d prompt tok (%.1f/s), %d gen tok (%.1f/s), stop=%s, %d s",
+                        name, addOn < 0 ? "" : " (add-on)", r.promptTokens, r.promptTokensPerSec(), r.genTokens, r.genTokensPerSec(), r.stop,
                         (System.currentTimeMillis() - t0) / 1000));
                 if ("cancelled".equals(r.stop)) { throw new IOException("cancelled"); }
                 if ("context_full".equals(r.stop))
@@ -226,6 +249,14 @@ final class LocalGemmaFactory implements LocalLlm.Factory
                 return data;
             }
         };
+    }
+
+    /** Names and times of the add-on files: a new, replaced or removed one loads the model again. */
+    private static String addOnsState(Map<String, File> addOns)
+    {
+        StringBuilder state = new StringBuilder();
+        for (File f : addOns.values()) { state.append(f.getName()).append('@').append(f.lastModified()).append('\n'); }
+        return state.toString();
     }
 
     /**

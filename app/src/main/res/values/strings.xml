@@ -445,12 +445,15 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="local_check_reason_model_missing">Download the model file (.gguf, 2.7 GB or more) to this phone, then add it here.</string>
     <string name="local_model_title">On-device model file</string>
     <string name="local_model_summary">%1$s (%2$s). Tap to change it or to add another.</string>
+    <string name="local_model_summary_add_ons">%1$s (%2$s). Add-ons: %3$s. Tap to change the model or to add a file.</string>
     <string name="local_model_summary_none">None yet. Tap to add a .gguf file from this phone, for example from Downloads.</string>
     <string name="local_model_summary_copying">Copying the model into the app: %1$d%%. Keep the app open.</string>
     <string name="local_model_summary_error">Could not add the file: %1$s. Tap to try again.</string>
     <string name="local_model_item">%1$s (%2$s)</string>
     <string name="local_model_add">Add a file</string>
     <string name="local_model_added">%1$s is now the on-device model. The downloaded file is no longer needed.</string>
+    <string name="local_model_add_on_added">Add-on %1$s is added. The downloaded file is no longer needed.</string>
+    <string name="local_model_add_on_unused">Add-on %1$s is stored, but the on-device model in use has no use for it: it was made for another model file.</string>
     <string name="local_llm_threads_title">On-device model speed</string>
     <string name="local_llm_efficiency_title">Use the efficiency cores</string>
     <string name="local_llm_cooldown_title">Let the phone cool down between steps</string>
@@ -523,6 +526,7 @@ Mark the name and gender of each character at the start of his or her dialogue l
     <string name="model_step_scenes">splitting the chunk into scenes</string>
     <string name="model_step_sound">choosing ambience and sound effects</string>
     <string name="model_step_delivery">directing how each line is spoken</string>
+    <string name="model_step_timing">placing each sound at its sentence</string>
     <string name="model_step_language">detecting the book\'s language</string>
     <string name="model_step_translation">translating a scene</string>
     <string name="model_step_other">working</string>

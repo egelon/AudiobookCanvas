@@ -32,6 +32,9 @@ struct Engine {
     llama_model *             model = nullptr;
     llama_context *           ctx   = nullptr;
     common_chat_templates_ptr tmpls;
+    // The model's add-ons (LoRA) in the order they were given; null where a file would not load. They are
+    // freed with the model.
+    std::vector<llama_adapter_lora *> add_ons;
 };
 
 std::atomic<bool> g_cancel{false};
@@ -100,7 +103,7 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeSystemInfo(JNIEnv * env, jclass) {
 
 JNIEXPORT jlong JNICALL
 Java_com_nimbusbg_llamaspike_LlamaSpike_nativeLoad(JNIEnv * env, jclass, jstring jpath, jint n_ctx, jint n_threads,
-                                                    jint n_threads_batch) {
+                                                    jint n_threads_batch, jobjectArray jadd_ons) {
     if (!g_backend_ready) {
         llama_log_set(log_callback, nullptr);
         llama_backend_init();
@@ -120,6 +123,17 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeLoad(JNIEnv * env, jclass, jstring
             delete engine;
             throw_java(env, "llama_model_load_from_file failed for " + model_path);
             return 0;
+        }
+        // Before the context, which sizes its graphs for them. Loading one does not switch it on.
+        for (jsize i = 0; i < env->GetArrayLength(jadd_ons); i++) {
+            auto         jadd_on = static_cast<jstring>(env->GetObjectArrayElement(jadd_ons, i));
+            const char * chars   = env->GetStringUTFChars(jadd_on, nullptr);
+            engine->add_ons.push_back(llama_adapter_lora_init(engine->model, chars));
+            if (engine->add_ons.back() == nullptr) {
+                LOGE("the add-on %s would not load", chars);
+            }
+            env->ReleaseStringUTFChars(jadd_on, chars);
+            env->DeleteLocalRef(jadd_on);
         }
 
         llama_context_params cparams = llama_context_default_params();
@@ -198,6 +212,18 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeFree(JNIEnv *, jclass, jlong handl
     llama_free(engine->ctx);
     llama_model_free(engine->model);
     delete engine;
+}
+
+// Switches the add-on `index` on for the next generations and every other one off; -1 = the model alone.
+// False (and the model alone) when that add-on did not load.
+JNIEXPORT jboolean JNICALL
+Java_com_nimbusbg_llamaspike_LlamaSpike_nativeUseAddOn(JNIEnv *, jclass, jlong handle, jint index) {
+    auto engine = reinterpret_cast<Engine *>(handle);
+    llama_adapter_lora * add_on =
+        index >= 0 && index < static_cast<jint>(engine->add_ons.size()) ? engine->add_ons[index] : nullptr;
+    float scale = 1.0f;
+    llama_set_adapters_lora(engine->ctx, &add_on, add_on == nullptr ? 0 : 1, &scale);
+    return index < 0 || add_on != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 // Returns { content, reasoning, raw, stats, prompt } as UTF-8 byte arrays. `stats` is

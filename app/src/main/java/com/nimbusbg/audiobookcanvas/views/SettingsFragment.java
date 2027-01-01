@@ -37,6 +37,7 @@ import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
+import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyDataStore;
 import com.nimbusbg.audiobookcanvas.util.SecureKeyStore;
@@ -45,6 +46,7 @@ import com.nimbusbg.audiobookcanvas.util.VoicePreferences;
 import com.nimbusbg.audiobookcanvas.viewmodels.SettingsViewModel;
 
 import java.io.File;
+import java.util.Map;
 
 public class SettingsFragment extends PreferenceFragmentCompat
 {
@@ -418,8 +420,8 @@ public class SettingsFragment extends PreferenceFragmentCompat
                 return;
             }
             File model = LocalModelFiles.chosen(requireContext());
-            row.setSummary(model == null ? getString(R.string.local_model_summary_none)
-                    : getString(R.string.local_model_summary, model.getName(), LocalModelCheck.gb(model.length())));
+            Map<String, File> addOns = LocalModelFiles.addOns(requireContext(), model);
+            row.setSummary(localModelSummary(model, addOns));
             if (state.status == LocalModelRepository.Status.ERROR)
             {
                 row.setSummary(getString(R.string.local_model_summary_error, state.detail));
@@ -429,6 +431,12 @@ public class SettingsFragment extends PreferenceFragmentCompat
                 Toast.makeText(requireContext(), getString(R.string.local_model_added, state.detail),
                         Toast.LENGTH_LONG).show();
                 onChanged.run();
+            }
+            else if (state.status == LocalModelRepository.Status.ADD_ON_ADDED && wasCopying[0])
+            {
+                boolean used = addOns.values().stream().anyMatch(f -> f.getName().equals(state.detail));
+                Toast.makeText(requireContext(), getString(used ? R.string.local_model_add_on_added
+                        : R.string.local_model_add_on_unused, state.detail), Toast.LENGTH_LONG).show();
             }
             wasCopying[0] = false;
         });
@@ -460,6 +468,21 @@ public class SettingsFragment extends PreferenceFragmentCompat
                     .show();
             return true;
         });
+    }
+
+    /** The file in use, its size, and what its add-ons are for. */
+    private String localModelSummary(@Nullable File model, Map<String, File> addOns)
+    {
+        if (model == null) { return getString(R.string.local_model_summary_none); }
+        String size = LocalModelCheck.gb(model.length());
+        if (addOns.isEmpty()) { return getString(R.string.local_model_summary, model.getName(), size); }
+        StringBuilder steps = new StringBuilder();
+        for (String pass : addOns.keySet())
+        {
+            if (steps.length() > 0) { steps.append("; "); }
+            steps.append(ModelActivityText.step(requireContext(), pass));
+        }
+        return getString(R.string.local_model_summary_add_ons, model.getName(), size, steps);
     }
 
     /**
