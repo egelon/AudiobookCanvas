@@ -17,13 +17,17 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.FragmentActivity;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceManager;
+import androidx.preference.SwitchPreferenceCompat;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.nimbusbg.audiobookcanvas.R;
 import com.nimbusbg.audiobookcanvas.data.extraction.LlmClient;
 import com.nimbusbg.audiobookcanvas.data.extraction.LocalLlm;
 import com.nimbusbg.audiobookcanvas.data.repository.LocalModelRepository;
+import com.nimbusbg.audiobookcanvas.util.GgufFixture;
 import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences;
+import com.nimbusbg.audiobookcanvas.util.LocalChip;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
 
@@ -41,6 +45,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Settings → "On-device model file": who sees the row, choosing a file, and adding one from the phone. */
 @RunWith(RobolectricTestRunner.class)
@@ -51,14 +57,25 @@ public class SettingsFragmentLocalModelTest
     private static final String QAT = "gemma-4-E4B-it-qat-Q4_0.gguf";
 
     private final Application app = ApplicationProvider.getApplicationContext();
+    private final List<ActivityController<FragmentActivity>> screens = new ArrayList<>();
     private FragmentActivity activity;
 
     /** An engine on a phone with (or without) the memory it needs; the model files are the real folder's. */
     private static final class Engine implements LocalLlm.Factory
     {
         private final long ram;
+        private final boolean chip;
 
-        Engine(long ram) { this.ram = ram; }
+        Engine(long ram) { this(ram, false); }
+
+        Engine(long ram, boolean chip)
+        {
+            this.ram = ram;
+            this.chip = chip;
+        }
+
+        @Override
+        public boolean hasChip() { return chip; }
 
         @Override
         public LocalModelCheck.Result check(android.content.Context ctx)
@@ -92,20 +109,34 @@ public class SettingsFragmentLocalModelTest
     @After
     public void noEngine()
     {
+        // A screen left open would go on reacting to the process-wide state in the next test.
+        for (ActivityController<FragmentActivity> screen : screens) { screen.pause().stop().destroy(); }
         LocalLlm.register(null);
         new LocalModelRepository(app).choose(null);   // its state is process-wide
     }
 
     private SettingsFragment open(long ram)
     {
-        LocalLlm.register(ram == 0 ? null : new Engine(ram));
+        return open(ram == 0 ? null : new Engine(ram));
+    }
+
+    private SettingsFragment open(Engine engine)
+    {
+        LocalLlm.register(engine);
         ActivityController<FragmentActivity> controller = Robolectric.buildActivity(FragmentActivity.class);
+        screens.add(controller);
         activity = controller.get();
         activity.setTheme(R.style.Theme_AudiobookCanvas);
         controller.setup();
         SettingsFragment fragment = new SettingsFragment();
         activity.getSupportFragmentManager().beginTransaction().add(android.R.id.content, fragment).commitNow();
         return fragment;
+    }
+
+    private void provider(String value)
+    {
+        PreferenceManager.getDefaultSharedPreferences(app).edit()
+                .putString(LlmProviderPreferences.KEY_PROVIDER, value).commit();
     }
 
     private static Preference row(SettingsFragment fragment)
@@ -130,6 +161,36 @@ public class SettingsFragmentLocalModelTest
         Preference shown = row(open(12_000_000_000L));
         assertTrue(shown.isVisible());
         assertEquals(app.getString(R.string.local_model_summary_none), shown.getSummary());
+    }
+
+    @Test
+    public void chipSwitch_showsForTheOnDeviceModelOfABuildWithTheChip()
+    {
+        provider(LlmProviderPreferences.VALUE_LOCAL);
+        assertFalse(open(12_000_000_000L).findPreference(LocalChip.KEY).isVisible());
+        SwitchPreferenceCompat chip = open(new Engine(12_000_000_000L, true)).findPreference(LocalChip.KEY);
+        assertTrue(chip.isVisible());
+        assertTrue("on by itself", chip.isChecked());
+        assertEquals(app.getString(R.string.local_chip_untried), chip.getSummary());
+
+        provider(LlmProviderPreferences.VALUE_OPENAI);
+        assertFalse(open(new Engine(12_000_000_000L, true)).findPreference(LocalChip.KEY).isVisible());
+    }
+
+    @Test
+    public void chipSwitch_offAndOnTriesARefusedChipAgain()
+    {
+        provider(LlmProviderPreferences.VALUE_LOCAL);
+        LocalChip.refuse(app, "v1", LocalChip.Refusal.CRASHED);
+        SwitchPreferenceCompat chip = open(new Engine(12_000_000_000L, true)).findPreference(LocalChip.KEY);
+        assertTrue(chip.getSummary().toString().contains(app.getString(R.string.local_chip_refused_crashed)));
+
+        chip.performClick();
+        assertEquals(app.getString(R.string.local_chip_off), chip.getSummary());
+        assertFalse(LocalChip.mayUse(app, "v1"));
+        chip.performClick();
+        assertEquals(app.getString(R.string.local_chip_untried), chip.getSummary());
+        assertTrue(LocalChip.mayUse(app, "v1"));
     }
 
     @Test
@@ -186,6 +247,36 @@ public class SettingsFragmentLocalModelTest
         add(row, book);
         assertTrue(row.getSummary().toString().contains("not a .gguf model file"));
         assertEquals("the model in use stays", PRUNED, LocalModelFiles.chosen(app).getName());
+    }
+
+    @Test
+    public void anAddOn_leavesTheModelInUse_andTheRowSaysWhatItIsFor() throws Exception
+    {
+        put(QAT);
+        File dir = LocalModelFiles.dir(app);
+        File model = GgufFixture.model(new File(dir, PRUNED), "trained weights");
+        Preference row = row(open(12_000_000_000L));
+        String timing = app.getString(R.string.model_step_timing);
+        assertFalse(row.getSummary().toString().contains(timing));
+
+        String name = "dramaturg-e4b-addon-timing.gguf";
+        add(row, GgufFixture.addOn(new File(app.getCacheDir(), name), "timing", model));
+        assertEquals(model, LocalModelFiles.chosen(app));
+        assertEquals(app.getString(R.string.local_model_summary_add_ons, PRUNED, LocalModelCheck.gb(model.length()),
+                timing), row.getSummary().toString());
+        assertEquals(app.getString(R.string.local_model_add_on_added, name), ShadowToast.getTextOfLatestToast());
+
+        row.performClick();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals("an add-on is not offered as a model", 2, dialog.getListView().getCount());
+        dialog.getListView().performItemClick(null, 1, 1);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(row.getSummary().toString().startsWith(QAT));
+        assertFalse("another model, without it", row.getSummary().toString().contains(timing));
+
+        add(row, new File(app.getCacheDir(), name));
+        assertEquals(QAT, LocalModelFiles.chosen(app).getName());
+        assertEquals(app.getString(R.string.local_model_add_on_unused, name), ShadowToast.getTextOfLatestToast());
     }
 
     /** Taps the row, "Add a file", answers the picker with {@code file} and waits for the copy. */

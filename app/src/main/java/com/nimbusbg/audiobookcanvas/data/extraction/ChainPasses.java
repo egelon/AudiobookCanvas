@@ -237,7 +237,17 @@ final class ChainPasses
         props.add("valence", ChainText.type("number"));
         props.add("arousal", ChainText.type("number"));
         JsonObject parts = ChainText.type("array");
-        parts.add("items", ChainText.enumOf(names));
+        if (names.isEmpty())
+        {
+            // No cast yet (a book that opens with a foreword or a title page): nobody can be named. An empty
+            // enum is not a valid schema, and the on-device engine refuses the whole request.
+            parts.add("items", ChainText.type("string"));
+            parts.addProperty("maxItems", 0);
+        }
+        else
+        {
+            parts.add("items", ChainText.enumOf(names));
+        }
         props.add("participants", parts);
         props.add("continues_open", ChainText.type("boolean"));
         props.add("open_at_end", ChainText.type("boolean"));

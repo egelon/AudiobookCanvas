@@ -16,7 +16,7 @@ import androidx.lifecycle.MutableLiveData;
  */
 public final class ModelActivity
 {
-    public enum Phase { IDLE, LOADING_MODEL, MODEL_LOADED, STEP_STARTED, READING, WRITING, COOLING, FAILED }
+    public enum Phase { IDLE, LOADING_MODEL, CHECKING_CHIP, MODEL_LOADED, STEP_STARTED, READING, WRITING, COOLING, FAILED }
 
     /** Immutable snapshot. */
     public static final class State
@@ -96,6 +96,12 @@ public final class ModelActivity
     public static void loadingModel(String model)
     {
         post(new State(Phase.LOADING_MODEL, model, null, 0, 0, 0, 0, 0, 0, null, SystemClock.elapsedRealtime()));
+    }
+
+    /** On-device, once per model and phone: the AI chip's answers are compared with the processor's. */
+    public static void checkingChip(String model)
+    {
+        post(new State(Phase.CHECKING_CHIP, model, null, 0, 0, 0, 0, 0, 0, null, SystemClock.elapsedRealtime()));
     }
 
     public static void modelLoaded(String model, long millis)

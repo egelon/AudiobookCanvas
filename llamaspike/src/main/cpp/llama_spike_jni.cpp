@@ -7,13 +7,16 @@
 #include <cerrno>
 #include <android/log.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "ggml-backend.h"
 #include "llama.h"
 #include "common.h"
 #include "chat.h"
@@ -32,6 +35,9 @@ struct Engine {
     llama_model *             model = nullptr;
     llama_context *           ctx   = nullptr;
     common_chat_templates_ptr tmpls;
+    // The model's add-ons (LoRA) in the order they were given; null where a file would not load. They are
+    // freed with the model.
+    std::vector<llama_adapter_lora *> add_ons;
 };
 
 std::atomic<bool> g_cancel{false};
@@ -42,7 +48,8 @@ void log_callback(enum ggml_log_level level, const char * text, void *) {
     // resolved from 'auto', KV cache size/type, batch sizes, CPU repacking).
     if (level == GGML_LOG_LEVEL_INFO && text != nullptr
         && (strstr(text, "flash_attn") || strstr(text, "KV") || strstr(text, "n_ubatch") || strstr(text, "n_batch")
-            || strstr(text, "repack") || strstr(text, "n_ctx"))) {
+            || strstr(text, "repack") || strstr(text, "n_ctx") || strstr(text, "ggml-hex") || strstr(text, "offloaded")
+            || strstr(text, "buffer size"))) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "%s", text);
     } else if (level == GGML_LOG_LEVEL_ERROR) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "%s", text);
@@ -89,9 +96,35 @@ bool ends_with(const std::string & s, const std::string & suffix) {
         && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+void start_backend() {
+    if (!g_backend_ready) {
+        llama_log_set(log_callback, nullptr);
+        llama_backend_init();
+        g_backend_ready = true;
+    }
+}
+
+// The phone's AI chip (Qualcomm Hexagon) as the engine sees it, or null: no such chip, a driver that would
+// not open, or a build without the chip code (see llamaspike/README.md).
+ggml_backend_dev_t find_chip() {
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (strncmp(ggml_backend_dev_name(dev), "HTP", 3) == 0) {
+            return dev;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 extern "C" {
+
+JNIEXPORT jboolean JNICALL
+Java_com_nimbusbg_llamaspike_LlamaSpike_nativeHasChip(JNIEnv *, jclass) {
+    start_backend();
+    return find_chip() != nullptr ? JNI_TRUE : JNI_FALSE;
+}
 
 JNIEXPORT jstring JNICALL
 Java_com_nimbusbg_llamaspike_LlamaSpike_nativeSystemInfo(JNIEnv * env, jclass) {
@@ -100,12 +133,8 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeSystemInfo(JNIEnv * env, jclass) {
 
 JNIEXPORT jlong JNICALL
 Java_com_nimbusbg_llamaspike_LlamaSpike_nativeLoad(JNIEnv * env, jclass, jstring jpath, jint n_ctx, jint n_threads,
-                                                    jint n_threads_batch) {
-    if (!g_backend_ready) {
-        llama_log_set(log_callback, nullptr);
-        llama_backend_init();
-        g_backend_ready = true;
-    }
+                                                    jint n_threads_batch, jobjectArray jadd_ons, jboolean on_chip) {
+    start_backend();
     const char * path = env->GetStringUTFChars(jpath, nullptr);
     std::string  model_path(path);
     env->ReleaseStringUTFChars(jpath, path);
@@ -114,12 +143,35 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeLoad(JNIEnv * env, jclass, jstring
         auto engine = new Engine();
 
         llama_model_params mparams = llama_model_default_params();
-        mparams.n_gpu_layers = 0; // CPU only
+        ggml_backend_dev_t devices[2] = {nullptr, nullptr};
+        if (on_chip == JNI_TRUE) {
+            devices[0] = find_chip();
+            if (devices[0] == nullptr) {
+                delete engine;
+                throw_java(env, "no AI chip the engine can open");
+                return 0;
+            }
+            mparams.n_gpu_layers = -1; // all layers
+        } else {
+            mparams.n_gpu_layers = 0;  // CPU only...
+        }
+        mparams.devices = devices;     // ...and with an empty list not even single operations go to a chip
         engine->model = llama_model_load_from_file(model_path.c_str(), mparams);
         if (engine->model == nullptr) {
             delete engine;
             throw_java(env, "llama_model_load_from_file failed for " + model_path);
             return 0;
+        }
+        // Before the context, which sizes its graphs for them. Loading one does not switch it on.
+        for (jsize i = 0; i < env->GetArrayLength(jadd_ons); i++) {
+            auto         jadd_on = static_cast<jstring>(env->GetObjectArrayElement(jadd_ons, i));
+            const char * chars   = env->GetStringUTFChars(jadd_on, nullptr);
+            engine->add_ons.push_back(llama_adapter_lora_init(engine->model, chars));
+            if (engine->add_ons.back() == nullptr) {
+                LOGE("the add-on %s would not load", chars);
+            }
+            env->ReleaseStringUTFChars(jadd_on, chars);
+            env->DeleteLocalRef(jadd_on);
         }
 
         llama_context_params cparams = llama_context_default_params();
@@ -130,6 +182,12 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeLoad(JNIEnv * env, jclass, jstring
         // and scales with more cores - so the two thread counts are set separately.
         cparams.n_threads       = n_threads;
         cparams.n_threads_batch = n_threads_batch > 0 ? n_threads_batch : n_threads;
+        if (on_chip == JNI_TRUE) {
+            // The chip can address about 3.2 GB at once. The full cache of the sliding-window layers would take
+            // 600 MB of that at 16K tokens and is only needed to rewind a conversation; every generation here
+            // starts from an empty context.
+            cparams.swa_full = false;
+        }
         engine->ctx = llama_init_from_model(engine->model, cparams);
         if (engine->ctx == nullptr) {
             llama_model_free(engine->model);
@@ -139,8 +197,8 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeLoad(JNIEnv * env, jclass, jstring
         }
 
         engine->tmpls = common_chat_templates_init(engine->model, "");
-        LOGI("loaded %s, n_ctx=%u, threads=%d, threads_batch=%d", model_path.c_str(), llama_n_ctx(engine->ctx),
-             cparams.n_threads, cparams.n_threads_batch);
+        LOGI("loaded %s, n_ctx=%u, threads=%d, threads_batch=%d, %s", model_path.c_str(), llama_n_ctx(engine->ctx),
+             cparams.n_threads, cparams.n_threads_batch, on_chip == JNI_TRUE ? "AI chip" : "processor");
         return reinterpret_cast<jlong>(engine);
     } catch (const std::exception & e) {
         throw_java(env, std::string("load failed: ") + e.what());
@@ -198,6 +256,66 @@ Java_com_nimbusbg_llamaspike_LlamaSpike_nativeFree(JNIEnv *, jclass, jlong handl
     llama_free(engine->ctx);
     llama_model_free(engine->model);
     delete engine;
+}
+
+// Switches the add-on `index` on for the next generations and every other one off; -1 = the model alone.
+// False (and the model alone) when that add-on did not load.
+JNIEXPORT jboolean JNICALL
+Java_com_nimbusbg_llamaspike_LlamaSpike_nativeUseAddOn(JNIEnv *, jclass, jlong handle, jint index) {
+    auto engine = reinterpret_cast<Engine *>(handle);
+    llama_adapter_lora * add_on =
+        index >= 0 && index < static_cast<jint>(engine->add_ons.size()) ? engine->add_ons[index] : nullptr;
+    float scale = 1.0f;
+    llama_set_adapters_lora(engine->ctx, &add_on, add_on == nullptr ? 0 : 1, &scale);
+    return index < 0 || add_on != nullptr ? JNI_TRUE : JNI_FALSE;
+}
+
+// Reads `jtext` from an empty context with the add-on in use and says what the model expects at its last `places`
+// positions: { most likely next token, probability of the token that really follows } per position. Two places that
+// compute the same model (processor, chip) must give the same numbers, up to rounding.
+JNIEXPORT jfloatArray JNICALL
+Java_com_nimbusbg_llamaspike_LlamaSpike_nativeExpectations(JNIEnv * env, jclass, jlong handle, jbyteArray jtext, jint places) {
+    auto engine = reinterpret_cast<Engine *>(handle);
+    try {
+        const llama_vocab *      vocab   = llama_model_get_vocab(engine->model);
+        const int                n_vocab = llama_vocab_n_tokens(vocab);
+        std::vector<llama_token> tokens  = common_tokenize(vocab, to_string(env, jtext), true, true);
+        const int                total   = static_cast<int>(tokens.size()) - 1;   // the last one is only looked up
+        if (total < places || total >= static_cast<int>(llama_n_ctx(engine->ctx))) {
+            throw std::runtime_error("a text of " + std::to_string(total + 1) + " tokens does not fit");
+        }
+        std::vector<jfloat> out;
+        llama_memory_clear(llama_get_memory(engine->ctx), true);
+        common_batch batch(engine->ctx);
+        for (int i = 0; i < total; i += N_BATCH) {
+            const int n = std::min(N_BATCH, total - i);
+            batch.clear();
+            for (int j = 0; j < n; j++) {
+                batch.add(tokens[i + j], i + j, 0, i + j >= total - places);
+            }
+            if (llama_process(engine->ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+                throw std::runtime_error("decode failed");
+            }
+            for (int j = std::max(0, total - places - i); j < n; j++) {
+                const float * l   = llama_get_logits_ith(engine->ctx, j);
+                const int     top = static_cast<int>(std::max_element(l, l + n_vocab) - l);
+                double        sum = 0;
+                for (int k = 0; k < n_vocab; k++) {
+                    sum += std::exp(static_cast<double>(l[k] - l[top]));
+                }
+                out.push_back(static_cast<jfloat>(top));
+                out.push_back(static_cast<jfloat>(std::exp(static_cast<double>(l[tokens[i + j + 1]] - l[top])) / sum));
+            }
+        }
+        llama_memory_clear(llama_get_memory(engine->ctx), true);
+        jfloatArray result = env->NewFloatArray(static_cast<jsize>(out.size()));
+        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
+        return result;
+    } catch (const std::exception & e) {
+        LOGE("reading failed: %s", e.what());
+        throw_java(env, std::string("reading failed: ") + e.what());
+        return nullptr;
+    }
 }
 
 // Returns { content, reasoning, raw, stats, prompt } as UTF-8 byte arrays. `stats` is

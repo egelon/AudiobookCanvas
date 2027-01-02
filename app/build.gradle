@@ -55,6 +55,17 @@ android {
     }
 }
 
+// The AI chip's driver opens libggml-htp-v*.so by path, so those must exist as files on the phone: a debug build
+// whose :llamaspike carries the chip (llamaspike/chip/out) is installed with its libraries unpacked.
+if (rootProject.file('llamaspike/chip/out/arm64-v8a/libllamaspike.so').exists()) {
+    androidComponents {
+        onVariants(selector().withBuildType('debug')) { variant ->
+            variant.packaging.jniLibs.useLegacyPackaging.set(true)
+            variant.packaging.jniLibs.keepDebugSymbols.add('**/libggml-htp-*.so')
+        }
+    }
+}
+
 dependencies {
     implementation 'androidx.room:room-common:2.4.2'
     implementation 'androidx.recyclerview:recyclerview:1.2.1'

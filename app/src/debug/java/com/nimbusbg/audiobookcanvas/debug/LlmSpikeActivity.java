@@ -25,6 +25,7 @@ import com.nimbusbg.audiobookcanvas.data.network.GptChatMessage;
 import com.nimbusbg.audiobookcanvas.data.network.GptChatRequest;
 import com.nimbusbg.audiobookcanvas.data.repository.GptApiRepository;
 import com.nimbusbg.audiobookcanvas.data.repository.TextFileRepository;
+import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
 import com.nimbusbg.kittentts.KittenSupport;
 import com.nimbusbg.llamaspike.LlamaSpike;
 
@@ -231,13 +232,7 @@ public class LlmSpikeActivity extends AppCompatActivity
                     + "The spike library would crash on load, so it stays unloaded.");
             return models;
         }
-        File[] found = modelsRoot().listFiles((d, name) -> name.endsWith(".gguf")
-                && !name.startsWith("mmproj") && !name.startsWith("mtp"));
-        if (found != null)
-        {
-            Arrays.sort(found);
-            models.addAll(Arrays.asList(found));
-        }
+        models.addAll(LocalModelFiles.list(modelsRoot()));
         if (models.isEmpty())
         {
             status.setText("No .gguf model found.\n\nPush one with:\nadb push <model>.gguf "

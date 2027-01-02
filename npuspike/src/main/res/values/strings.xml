@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI chip reading test</string>
+    <string name="intro">Measures how fast this phone\'s AI chip reads text with the Dramaturg model, next to the processor. It takes about 10 minutes.\n\nChoose the file dramaturg-e4b-Q4_0.gguf, then start the test. Keep this screen open and, for a fair result, don\'t charge the phone while it runs.</string>
+    <string name="choose">Choose model file</string>
+    <string name="start">Start test</string>
+    <string name="stop">Stop test</string>
+    <string name="copy">Copy results</string>
+    <string name="copied">Results copied</string>
+    <string name="no_file">No model file chosen</string>
+    <string name="not_gguf">That isn\'t a model file. Choose dramaturg-e4b-Q4_0.gguf.</string>
+    <string name="wrong_processor">This phone\'s processor is too old for this test.</string>
+    <string name="died">The test closed by itself. Copy the results: they show how far it got.</string>
+</resources>

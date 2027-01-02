@@ -50,6 +50,14 @@
             android:persistent="false"
             android:title="@string/validate_cloud_key_title"
             app:summary="@string/validate_cloud_key_summary_unvalidated" />
+        <!-- The phone's AI chip (util/LocalChip): its text says what the chip does on this phone. -->
+        <SwitchPreferenceCompat
+            app:widgetLayout="@layout/misc_preference_material_switch"
+            android:defaultValue="true"
+            android:key="local_llm_chip"
+            android:title="@string/local_chip_title"
+            app:isPreferenceVisible="false"
+            app:persistent="true" />
         <ListPreference
             android:defaultValue="4"
             android:entries="@array/local_llm_threads_entries"

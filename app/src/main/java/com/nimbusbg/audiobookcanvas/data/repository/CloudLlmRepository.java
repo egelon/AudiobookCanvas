@@ -219,6 +219,7 @@ public final class CloudLlmRepository
                     };
                     content = new ExtractionChain(client, SemanticVocabulary.KEYS)
                             .run(chunkText, paragraphStarts, languageCode, roster, carry, tracked).toString();
+                    client.passageDone();
                     error = null;
                 }
             }

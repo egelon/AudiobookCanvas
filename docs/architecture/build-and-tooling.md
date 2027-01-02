@@ -15,7 +15,7 @@ This document describes how Audiobook Canvas is built, configured at runtime, an
 |------|------|------|
 | Root build script | Declares plugin versions (`apply false`) | `build.gradle` |
 | App module build script | SDK levels, `compileOptions`, Room schema arg, dependency list | `app/build.gradle` |
-| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`, `:bgtts`, `:soundgen`, and the never-shipped `:llamaspike` and `:sa3spike`) | `settings.gradle` |
+| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`, `:bgtts`, `:soundgen`, the never-shipped `:llamaspike` and `:sa3spike`, and the never-shipped `:npuspike` only where its native half is built) | `settings.gradle` |
 | KittenTTS 2 engine library | NDK/CMake native build (llama.cpp LM + ONNX decoder), CPU gate, decoder conversion tools | `kittentts/` ([README](../../kittentts/README.md)) |
 | Bulgarian voice engine library | bgmtts2: Java frontend port + a small JNI ONNX runner, parity fixtures and their generators | `bgtts/` ([README](../../bgtts/README.md)) |
 | Sound-generation engine library | Stable Audio 3 small-sfx on LiteRT (pure Java + LiteRT's prebuilt natives; no NDK build of its own) | `soundgen/` ([README](../../soundgen/README.md)) |
@@ -99,6 +99,8 @@ flowchart LR
 `:kittentts` is the only module with native code of its own (see its [README](../../kittentts/README.md)). It needs NDK `27.2.12479018` + CMake `3.22.1` from the SDK and network on the first configure (FetchContent pulls kitten-tts-2-cpp and three ONNX Runtime C API headers, all pinned by commit/sha256). It builds arm64-v8a only with `-march=armv8.6-a+dotprod+i8mm+fp16`, links NO ONNX Runtime (it `dlopen`s sherpa-onnx's copy) and has no PyTorch. `app/build.gradle` sets the same `ndkVersion` so AGP can strip the library's debug symbols. The decoder `.onnx` is produced on a PC by `kittentts/tools/` and never committed (`*.onnx`, `*.onnx.data` gitignored).
 
 `:bgtts` has a small native library too (`libbgttsjni.so`, see its [README](../../bgtts/README.md)). It is a generic ONNX tensor runner that `dlopen`s the same sherpa-onnx ONNX Runtime and compiles against the ORT headers vendored in `:kittentts` (one copy, the same SHA-256 pins). It is plain C++17 with no `-march` flags, so it has no CPU gate. It is built for arm64-v8a and x86_64 with `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES` (16 KB-aligned) and needs no network to configure. Its three graphs are downloaded in-app and never committed. Its Java frontend's parity tests (`./gradlew :bgtts:testDebugUnitTest`) replay fixtures generated from the Python package.
+
+`:llamaspike` (debug builds only, see its [README](../../llamaspike/README.md)) builds upstream llama.cpp the same way. Its build for the phone's AI chip needs Qualcomm's Hexagon SDK and so runs outside Gradle: `llamaspike/chip/build.sh` writes `llamaspike/chip/out/` (git-ignored). When that folder exists, a debug APK carries those libraries, is packaged with `useLegacyPackaging` (the chip's driver opens its libraries by path) and offers the Settings switch "Use the phone's AI chip". A checkout without it builds as before, processor only.
 
 ### Runtime configuration
 

@@ -36,6 +36,12 @@ public final class LocalLlm
          */
         default boolean isLoaded() { return false; }
 
+        /**
+         * This build's engine can use the phone's AI chip, so Settings offers the switch ({@code util/LocalChip}).
+         * Says nothing about the phone: that shows when the model is loaded there. Cheap, never touches the engine.
+         */
+        default boolean hasChip() { return false; }
+
         /** Human name for status lines, e.g. "On-device Gemma". */
         default String displayName() { return "On-device model"; }
 

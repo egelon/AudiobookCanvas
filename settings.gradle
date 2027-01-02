@@ -25,3 +25,6 @@ include ':llamaspike'
 include ':soundgen'
 // SPIKE APP: Stable Audio 3 small-sfx on-device, a test harness over :soundgen. See sa3spike/README.md.
 include ':sa3spike'
+// SPIKE APP: how fast the phone's AI chip (Hexagon NPU) reads a prompt. Only once its native half is built, which
+// needs Qualcomm's Hexagon SDK (npuspike/native/build.sh). See npuspike/README.md.
+if (new File(settingsDir, 'npuspike/native/out/arm64-v8a/libnpuspike.so').exists()) { include ':npuspike' }

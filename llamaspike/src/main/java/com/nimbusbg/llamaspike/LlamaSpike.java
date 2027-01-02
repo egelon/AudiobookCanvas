@@ -2,11 +2,13 @@ package com.nimbusbg.llamaspike;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * DEBUG-ONLY: one GGUF chat model loaded through upstream llama.cpp (CPU). See
+ * DEBUG-ONLY: one GGUF chat model loaded through upstream llama.cpp, on the processor or on the AI chip. See
  * {@code llamaspike/README.md}.
  *
  * <p>NOT thread-safe: confine an instance to one thread ({@link #cancel()} is the exception).
@@ -50,6 +52,9 @@ public final class LlamaSpike implements AutoCloseable
         }
     }
 
+    /** This build carries the code for the phone's AI chip (Qualcomm Hexagon NPU). Says nothing about the phone. */
+    public static final boolean CHIP_IN_BUILD = BuildConfig.CHIP;
+
     private static boolean libraryLoaded;
 
     private long handle;
@@ -66,6 +71,13 @@ public final class LlamaSpike implements AutoCloseable
             System.loadLibrary("llamaspike");
             libraryLoaded = true;
         }
+    }
+
+    /** The engine finds an AI chip it can open on this phone. Opens the chip's driver. */
+    public static boolean hasChip()
+    {
+        ensureLibrary();
+        return nativeHasChip();
     }
 
     public static String systemInfo()
@@ -86,8 +98,52 @@ public final class LlamaSpike implements AutoCloseable
      */
     public static LlamaSpike load(File gguf, int contextTokens, int threads, int threadsBatch)
     {
+        return load(gguf, contextTokens, threads, threadsBatch, Collections.emptyList());
+    }
+
+    /**
+     * As {@link #load(File, int, int, int)}, with the model's add-ons (LoRA {@code .gguf} files made for exactly
+     * this model) in memory beside it. None is on until {@link #useAddOn}. One that cannot be read does not fail
+     * the load.
+     */
+    public static LlamaSpike load(File gguf, int contextTokens, int threads, int threadsBatch, List<File> addOns)
+    {
+        return load(gguf, contextTokens, threads, threadsBatch, addOns, false);
+    }
+
+    /**
+     * As {@link #load(File, int, int, int, List)}; {@code onChip} puts the whole model on the phone's AI chip.
+     * Throws IllegalStateException when this build or this phone has none the engine can open. The chip code is
+     * marked experimental upstream: check its answers ({@link #expectations}) and expect that a driver
+     * fault can end the process.
+     */
+    public static LlamaSpike load(File gguf, int contextTokens, int threads, int threadsBatch, List<File> addOns,
+                                  boolean onChip)
+    {
         ensureLibrary();
-        return new LlamaSpike(nativeLoad(gguf.getAbsolutePath(), contextTokens, threads, threadsBatch));
+        String[] paths = new String[addOns.size()];
+        for (int i = 0; i < paths.length; i++) { paths[i] = addOns.get(i).getAbsolutePath(); }
+        return new LlamaSpike(nativeLoad(gguf.getAbsolutePath(), contextTokens, threads, threadsBatch, paths, onChip));
+    }
+
+    /**
+     * Switches one add-on on for the following {@link #generate} calls and the others off: {@code index} in the
+     * list given to {@link #load}, -1 = the model alone. Instant. Returns false, and uses the model alone, when
+     * that add-on did not load.
+     */
+    public boolean useAddOn(int index)
+    {
+        return nativeUseAddOn(handle, index);
+    }
+
+    /**
+     * Reads {@code text} from an empty context, with the add-on in use, and returns what the model expects at its
+     * last {@code places} positions: for each the most likely next token's number, then the probability it gives
+     * the token that really follows. The same model in two places (processor, AI chip) must agree in both.
+     */
+    public float[] expectations(String text, int places)
+    {
+        return nativeExpectations(handle, utf8(text), places);
     }
 
     public String modelInfo()
@@ -180,7 +236,14 @@ public final class LlamaSpike implements AutoCloseable
 
     private static native String nativeSystemInfo();
 
-    private static native long nativeLoad(String path, int contextTokens, int threads, int threadsBatch);
+    private static native long nativeLoad(String path, int contextTokens, int threads, int threadsBatch,
+                                          String[] addOnPaths, boolean onChip);
+
+    private static native boolean nativeHasChip();
+
+    private static native float[] nativeExpectations(long handle, byte[] text, int places);
+
+    private static native boolean nativeUseAddOn(long handle, int index);
 
     private static native String nativeModelInfo(long handle);
 
