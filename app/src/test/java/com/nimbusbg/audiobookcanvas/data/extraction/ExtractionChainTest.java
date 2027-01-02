@@ -274,6 +274,58 @@ public class ExtractionChainTest
         assertEquals("", ner.get(0).getAsJsonObject().get("mood").getAsString());
     }
 
+    private static boolean hasEmptyEnum(JsonElement e)
+    {
+        if (e.isJsonArray())
+        {
+            for (JsonElement x : e.getAsJsonArray()) { if (hasEmptyEnum(x)) { return true; } }
+            return false;
+        }
+        if (!e.isJsonObject()) { return false; }
+        for (Map.Entry<String, JsonElement> x : e.getAsJsonObject().entrySet())
+        {
+            if (x.getKey().equals("enum") && x.getValue().getAsJsonArray().size() == 0) { return true; }
+            if (hasEmptyEnum(x.getValue())) { return true; }
+        }
+        return false;
+    }
+
+    private static JsonObject participants(FakeChainModel.Sent scenes)
+    {
+        return scenes.schema.getAsJsonObject("properties").getAsJsonObject("scenes").getAsJsonObject("items")
+                .getAsJsonObject("properties").getAsJsonObject("participants");
+    }
+
+    @Test
+    public void aBookThatOpensWithNobodyInItAsksForScenesWithoutNames() throws IOException
+    {
+        // a foreword: no speech and no cast, so no name can be offered; an empty enum is refused by llama.cpp
+        FakeChainModel model = new FakeChainModel(0, 1);
+        JsonObject out = new ExtractionChain(model, SemanticVocabulary.KEYS).run(
+                "NOTE\nThis book was written during the war.\nIts delay calls for a word of explanation.",
+                "en_US", new ArrayList<>(), null, null);
+        assertFalse(model.sent.isEmpty());
+        for (FakeChainModel.Sent s : model.sent) { assertFalse(s.name, hasEmptyEnum(s.schema)); }
+        JsonObject nobody = participants(model.sent("scenes").get(0));
+        assertEquals(0, nobody.get("maxItems").getAsInt());
+        assertEquals(1, out.getAsJsonArray("scene_breakdown").size());
+        // a provider that does not enforce the limit: the name it made up is dropped
+        JsonElement made = GeminiClient.snap(JsonParser.parseString("[\"The Author\"]"), nobody);
+        assertEquals(0, made.getAsJsonArray().size());
+    }
+
+    @Test
+    public void withACastTheScenesPassStillOffersItsNames() throws IOException
+    {
+        FakeChainModel model = new FakeChainModel(0, 1);
+        new ExtractionChain(model, SemanticVocabulary.KEYS).run("The road was empty.", "en_US",
+                Collections.singletonList(new ExtractionChain.Person("Arthas", new ArrayList<>(), "male", "adult")),
+                null, null);
+        JsonObject some = participants(model.sent("scenes").get(0));
+        assertFalse(some.has("maxItems"));
+        assertEquals("Arthas", some.getAsJsonObject("items").getAsJsonArray("enum").get(0).getAsString());
+    }
+
     @Test
     public void salvageKeepsTheCompleteMembersOfACutReply()
     {

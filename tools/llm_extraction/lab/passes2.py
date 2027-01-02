@@ -295,7 +295,9 @@ def scenes_build(i, v, upstream=None):
     props = {"why_new": {"enum": ["start of chunk", "new location", "time jump", "different people", "mood turn"]},
              "start_line": {"enum": list(range(len(segs)))}, "description": {"type": "string"},
              "valence": {"type": "number"}, "arousal": {"type": "number"},
-             "participants": {"type": "array", "items": {"enum": names}},
+             # no cast yet (a foreword): an empty enum is not a valid schema and llama.cpp refuses the request
+             "participants": {"type": "array", "items": {"enum": names}} if names
+             else {"type": "array", "items": {"type": "string"}, "maxItems": 0},
              "continues_open": {"type": "boolean"}, "open_at_end": {"type": "boolean"},
              "pov_character": {"enum": names + [""]}}
     if o.get("open_gate") and open_scene is None:
