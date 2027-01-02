@@ -38,4 +38,16 @@ difference 0. This checks the measuring code; it says nothing about the chip.
 
 ## State
 
-Built and checked on a PC on 2027-01-02. **Not run on a phone yet.**
+**Run on a phone with a Snapdragon SM8850 (Hexagon v81) on 2027-01-02, with the pruned analysis model: PASS, far above the rule.**
+
+| Tokens a second | Processor | AI chip |
+|---|---|---|
+| Reading, cool | 95 | 1,470 (batch 256), 1,766 (512), 1,745 (1,024) |
+| Reading after minutes without a break | 37 | 1,400 |
+| Writing | 10.8 | 18.5 to 23.4 |
+
+- Same next word at 61 of 64 places (95%), mean difference 0.0007.
+- The battery went from 31 to 40 °C and the heat level to 4 of 6 in the 5 minutes without a break. The speed settled at about 1,400.
+- Free memory stayed at 1.4 GB or more. The model loads in 3 s.
+
+Not tested yet: LoRA add-ons on the chip (its code accepts their F16 multiplications, the speed is unknown), JSON-bound writing, the app's 16,384-token window, other phones.
