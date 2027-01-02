@@ -7,6 +7,21 @@ plugins {
     id 'com.android.library'
 }
 
+// The engine WITH the phone's AI chip is built outside Gradle (chip/build.sh: it needs Qualcomm's SDK). When that
+// has been done, its libraries are packaged in place of the CMake build below; otherwise the build has no chip.
+// The chip's driver is a vendor library, which an app must name to open it (<uses-native-library libcdsprpc.so>): the
+// manifest of LiteRT (:soundgen) already does in this app, and a second entry would not be merged with it.
+def chipOut = file('chip/out')
+def withChip = new File(chipOut, 'arm64-v8a/libllamaspike.so').exists()
+if (withChip) {
+    def source = ['src/main/cpp/CMakeLists.txt', 'src/main/cpp/llama_spike_jni.cpp'].collect { file(it).text }.join('').replace('\r', '')
+    def hash = java.security.MessageDigest.getInstance('SHA-256').digest(source.getBytes('UTF-8')).encodeHex().toString()
+    def made = new File(chipOut, 'SOURCE.sha256')
+    if (!made.exists() || made.text.trim() != hash) {
+        throw new GradleException('llamaspike/chip/out was built from an older llamaspike/src/main/cpp. Run llamaspike/chip/build.sh again, or delete llamaspike/chip/out to build without the AI chip.')
+    }
+}
+
 android {
     namespace 'com.nimbusbg.llamaspike'
     compileSdk 35
@@ -15,20 +30,30 @@ android {
     defaultConfig {
         minSdk 29
         ndk { abiFilters 'arm64-v8a' }
-        externalNativeBuild {
-            cmake {
-                // Self-contained .so: nothing else in the APK ships libc++_shared.so.
-                // 16 KB page-size compatible ELF (Android 15+ devices / Play requirement): NDK r27 links with
-                // max-page-size=16384 when this is on (r28+ does it by default).
-                arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+        buildConfigField 'boolean', 'CHIP', "${withChip}"
+        if (!withChip) {
+            externalNativeBuild {
+                cmake {
+                    // Self-contained .so: nothing else in the APK ships libc++_shared.so.
+                    // 16 KB page-size compatible ELF (Android 15+ devices / Play requirement): NDK r27 links with
+                    // max-page-size=16384 when this is on (r28+ does it by default).
+                    arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                }
             }
         }
     }
+    buildFeatures { buildConfig true }
 
-    externalNativeBuild {
-        cmake {
-            path 'src/main/cpp/CMakeLists.txt'
-            version '3.22.1'
+    if (withChip) {
+        sourceSets { main { jniLibs.srcDirs = [chipOut] } }
+        // Code for the chip, not for the processor: the NDK's strip cannot read it.
+        packaging { jniLibs { keepDebugSymbols += '**/libggml-htp-*.so' } }
+    } else {
+        externalNativeBuild {
+            cmake {
+                path 'src/main/cpp/CMakeLists.txt'
+                version '3.22.1'
+            }
         }
     }
 

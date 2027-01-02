@@ -25,6 +25,13 @@ set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
 # pass KittenSupport.isDeviceSupported() before loading this library.
 set(GGML_CPU_ARM_ARCH "armv8.6-a+dotprod+i8mm+fp16" CACHE STRING "" FORCE)
 
+# The phone's AI chip (Qualcomm Hexagon NPU, "experimental" upstream): only in the build that chip/build.sh makes, because
+# it needs Qualcomm's Hexagon SDK. It also builds the libraries that run ON the chip (libggml-htp-v*.so).
+option(LLAMASPIKE_CHIP "build the Hexagon NPU backend" OFF)
+if (LLAMASPIKE_CHIP)
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+endif ()
+
 FetchContent_MakeAvailable(llama_cpp)
 
 add_library(llamaspike SHARED llama_spike_jni.cpp)

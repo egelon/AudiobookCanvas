@@ -22,7 +22,8 @@ GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equi
   `:kittentts`) and will SIGILL elsewhere. Callers must pass `KittenSupport.isDeviceSupported`
   before the first `LlamaSpike.load` / `systemInfo` (which is what loads `libllamaspike.so`).
 - **Upstream llama.cpp, pinned.** Tag + SHA-256 in `src/main/cpp/CMakeLists.txt`, fetched at CMake
-  configure time (first configure needs network), built statically, always `Release`, CPU only.
+  configure time (first configure needs network), built statically, always `Release`, CPU only
+  (with the phone's AI chip only in the separate build below).
   It is deliberately NOT the KittenML fork `:kittentts` pins — that fork predates these model
   architectures. Both `.so` files carry their own llama.cpp; `-Bsymbolic` + `--exclude-libs,ALL`
   keep them from interposing each other.
@@ -35,6 +36,26 @@ GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equi
   nothing. Nothing here checks that an add-on belongs to the model: llama.cpp refuses only wrong shapes. The
   caller must (`util/ModelAddOn` in `:app`).
 
+## The AI chip (Qualcomm Hexagon NPU)
+
+- **Built outside Gradle.** `chip/build.sh <hexagon sdk> <android sdk>` compiles the same `src/main/cpp` with
+  `-DLLAMASPIKE_CHIP=ON` into `chip/out/` (git-ignored): `libllamaspike.so` plus the chip's own libraries
+  (`libggml-htp-v79/81/85.so`). When that folder exists, `build.gradle` packages it in place of its CMake
+  build and `LlamaSpike.CHIP_IN_BUILD` is true; otherwise the build is CPU only, as before. It refuses a folder made
+  from an older `src/main/cpp` (`chip/out/SOURCE.sha256`): run the script again after a change there.
+- **The chip libraries must be files on the phone** (the driver opens them by path), so `:app`'s debug variant is then
+  packaged with `useLegacyPackaging`. The vendor library `libcdsprpc.so` must be named in the app's manifest; here
+  LiteRT's (`:soundgen`) does that. An app without LiteRT has to name it itself.
+- **All or nothing.** `load(..., onChip)` puts every layer there. Without it the engine gets an empty device
+  list, so not even single operations go to the chip. On the chip the sliding-window cache is the small one
+  (`swa_full = false`, enough because every call starts from an empty context): the chip can address
+  about 3.2 GB at once and the full one does not fit beside a 2.7 GB model at 16K tokens.
+- **It can end the process.** The backend is marked experimental upstream, and most faults of the driver are
+  `GGML_ABORT`, which no caller can catch. Wrong answers do not show either, because the grammar forces valid JSON. So a
+  caller must compare `expectations` with the processor's first and remember across restarts that the chip was in use
+  (`:app`: `util/ChipTrial`, `util/LocalChip`, used by `debug/LocalGemmaFactory`).
+- Measured speeds of the chip: [npuspike/README.md](../npuspike/README.md).
+
 ## Public surface
 
 `LlamaSpike` (not thread-safe; confine to one thread, `cancel()` excepted):
@@ -44,11 +65,14 @@ GGUF) do the book extraction that currently needs `gpt-6.2-sol`? It is test equi
   So call it on that thread before `load` and before `generate`, e.g. to keep the work on the cooler
   core cluster.
 
-- `load(gguf, contextTokens, threads[, threadsBatch[, addOns]])` / `close()` — `threadsBatch` reads the prompt
+- `hasChip()` — the engine finds an AI chip it can open. Opens the chip's driver.
+- `load(gguf, contextTokens, threads[, threadsBatch[, addOns[, onChip]]])` / `close()` — `threadsBatch` reads the prompt
   (compute-bound), `threads` generates (memory-bound); one value sets both. An add-on that cannot be read is
   logged and does not fail the load.
 - `useAddOn(index)` — the add-on (its place in `addOns`) for the following `generate` calls, -1 = the model
   alone, which is also the state after `load`. False when that add-on did not load; the model then answers alone.
+- `expectations(text, places)` — reads a text and returns, for its last `places` positions, the most likely next token
+  and the probability of the token that really follows: the same model in two places must agree.
 - `generate(roles, contents, schemaJson, thinking, maxTokens, temperature, seed, progress)` — one
   chat completion. The model's own chat template (GGUF metadata, jinja) renders the messages. A
   JSON Schema, when given, is compiled to a grammar the sampler cannot leave, so a reply that ends

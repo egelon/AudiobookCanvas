@@ -100,6 +100,8 @@ flowchart LR
 
 `:bgtts` has a small native library too (`libbgttsjni.so`, see its [README](../../bgtts/README.md)). It is a generic ONNX tensor runner that `dlopen`s the same sherpa-onnx ONNX Runtime and compiles against the ORT headers vendored in `:kittentts` (one copy, the same SHA-256 pins). It is plain C++17 with no `-march` flags, so it has no CPU gate. It is built for arm64-v8a and x86_64 with `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES` (16 KB-aligned) and needs no network to configure. Its three graphs are downloaded in-app and never committed. Its Java frontend's parity tests (`./gradlew :bgtts:testDebugUnitTest`) replay fixtures generated from the Python package.
 
+`:llamaspike` (debug builds only, see its [README](../../llamaspike/README.md)) builds upstream llama.cpp the same way. Its build for the phone's AI chip needs Qualcomm's Hexagon SDK and so runs outside Gradle: `llamaspike/chip/build.sh` writes `llamaspike/chip/out/` (git-ignored). When that folder exists, a debug APK carries those libraries, is packaged with `useLegacyPackaging` (the chip's driver opens its libraries by path) and offers the Settings switch "Use the phone's AI chip". A checkout without it builds as before, processor only.
+
 ### Runtime configuration
 
 - **OpenAI API key**: read from `SharedPreferences` under key `openai_API_key`, set by the user in the in-app Settings screen. **There is no key in source.** The same key gates the optional LLM scene-analysis and ElevenLabs ambience-generation paths.

@@ -44,6 +44,8 @@ public final class ModelActivityText
         {
             case LOADING_MODEL:
                 return ctx.getString(R.string.model_activity_loading, s.model);
+            case CHECKING_CHIP:
+                return ctx.getString(R.string.model_activity_checking_chip, s.model);
             case MODEL_LOADED:
                 return ctx.getString(R.string.model_activity_loaded, s.model, duration(s.loadMillis));
             case FAILED:

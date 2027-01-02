@@ -50,4 +50,6 @@ difference 0. This checks the measuring code; it says nothing about the chip.
 - The battery went from 31 to 40 °C and the heat level to 4 of 6 in the 5 minutes without a break. The speed settled at about 1,400.
 - Free memory stayed at 1.4 GB or more. The model loads in 3 s.
 
-Not tested yet: LoRA add-ons on the chip (its code accepts their F16 multiplications, the speed is unknown), JSON-bound writing, the app's 16,384-token window, other phones.
+The app's debug builds can use the chip since then (`:llamaspike`, "The AI chip" in its [README](../llamaspike/README.md)); they check its answers on the phone before the first use.
+
+Not measured yet: LoRA add-ons on the chip (its code accepts their F16 multiplications, the speed is unknown), JSON-bound writing, the app's 16,384-token window, other phones.

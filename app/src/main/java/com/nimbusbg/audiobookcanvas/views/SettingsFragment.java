@@ -35,6 +35,7 @@ import com.nimbusbg.audiobookcanvas.util.LlmProviderPreferences.Provider;
 import com.nimbusbg.audiobookcanvas.util.BatteryReserve;
 import com.nimbusbg.audiobookcanvas.util.CooldownPolicy;
 import com.nimbusbg.audiobookcanvas.util.CpuClusters;
+import com.nimbusbg.audiobookcanvas.util.LocalChip;
 import com.nimbusbg.audiobookcanvas.util.LocalModelCheck;
 import com.nimbusbg.audiobookcanvas.util.LocalModelFiles;
 import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
@@ -234,6 +235,8 @@ public class SettingsFragment extends PreferenceFragmentCompat
             validate.setVisible(p == Provider.OPENROUTER || p == Provider.GEMINI);
             Preference threads = findPreference(LlmProviderPreferences.KEY_LOCAL_THREADS);
             if (threads != null) { threads.setVisible(p == Provider.LOCAL); }
+            Preference chip = findPreference(LocalChip.KEY);
+            if (chip != null) { chip.setVisible(p == Provider.LOCAL && local != null && local.hasChip()); }
             showCooldownRows(p == Provider.LOCAL, null, null);
             Preference reserve = findPreference(BatteryReserve.KEY);
             if (reserve != null) { reserve.setVisible(p == Provider.LOCAL); }
@@ -252,6 +255,16 @@ public class SettingsFragment extends PreferenceFragmentCompat
         };
         showRows.run();
         if (local != null) { setUpLocalModelRow(local, showRows); }
+        Preference chip = findPreference(LocalChip.KEY);
+        if (chip != null)
+        {
+            chip.setSummaryProvider(preference -> LocalChip.summary(requireContext()));
+            chip.setOnPreferenceChangeListener((preference, newValue) ->
+            {
+                if (Boolean.TRUE.equals(newValue)) { LocalChip.forget(requireContext()); }   // try it afresh
+                return true;
+            });
+        }
 
         provider.setOnPreferenceChangeListener((preference, newValue) ->
         {

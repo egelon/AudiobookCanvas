@@ -37,4 +37,7 @@ public interface LlmClient
     {
         return false;
     }
+
+    /** One passage went through the whole chain with this client (the on-device model notes how long it took). */
+    default void passageDone() { }
 }

@@ -33,6 +33,7 @@ import com.nimbusbg.audiobookcanvas.util.ModelActivityText;
 import com.nimbusbg.audiobookcanvas.util.PremiumFailureText;
 import com.nimbusbg.audiobookcanvas.util.PremiumKeys;
 import com.nimbusbg.audiobookcanvas.util.SoundGenActivityText;
+import com.nimbusbg.audiobookcanvas.util.LocalChip;
 import com.nimbusbg.audiobookcanvas.util.PhoneThermal;
 import com.nimbusbg.audiobookcanvas.data.local.entities.Scene;
 import com.nimbusbg.audiobookcanvas.data.local.entities.StoryCharacter;
@@ -344,7 +345,11 @@ public class TextPreparationFragment extends Fragment
         // The on-device model heats the phone: show Android's heat level + the battery temperature.
         boolean local = LlmProviderPreferences.getProvider(requireContext()) == LlmProviderPreferences.Provider.LOCAL;
         binding.thermalText.setVisibility(local ? View.VISIBLE : View.GONE);
-        if (local) { binding.thermalText.setText(PhoneThermal.describe(requireContext())); }
+        if (local)
+        {
+            String last = LocalChip.lastPassage(requireContext());
+            binding.thermalText.setText(PhoneThermal.describe(requireContext()) + (last == null ? "" : "\n" + last));
+        }
         String headline = ModelActivityText.headline(requireContext(), s);
         boolean show = headline != null && LlmProviderPreferences.usesChain(requireContext());
         binding.modelActivityText.setVisibility(show ? View.VISIBLE : View.GONE);

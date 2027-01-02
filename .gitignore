@@ -37,6 +37,9 @@ web-bundles/
 # The AI chip test's native half: built by npuspike/native/build.sh, never committed.
 /npuspike/native/out/
 /npuspike/native/build/
+# The analysis engine with the phone's AI chip: built by llamaspike/chip/build.sh, never committed.
+/llamaspike/chip/out/
+/llamaspike/chip/build/
 # Built / pulled APKs are never committed.
 *.apk
 
