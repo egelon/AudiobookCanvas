@@ -15,7 +15,7 @@ This document describes how Audiobook Canvas is built, configured at runtime, an
 |------|------|------|
 | Root build script | Declares plugin versions (`apply false`) | `build.gradle` |
 | App module build script | SDK levels, `compileOptions`, Room schema arg, dependency list | `app/build.gradle` |
-| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`, `:bgtts`, `:soundgen`, and the never-shipped `:llamaspike` and `:sa3spike`) | `settings.gradle` |
+| Settings | Repositories (incl. JitPack), module includes (`:app`, `:kittentts`, `:bgtts`, `:soundgen`, the never-shipped `:llamaspike` and `:sa3spike`, and the never-shipped `:npuspike` only where its native half is built) | `settings.gradle` |
 | KittenTTS 2 engine library | NDK/CMake native build (llama.cpp LM + ONNX decoder), CPU gate, decoder conversion tools | `kittentts/` ([README](../../kittentts/README.md)) |
 | Bulgarian voice engine library | bgmtts2: Java frontend port + a small JNI ONNX runner, parity fixtures and their generators | `bgtts/` ([README](../../bgtts/README.md)) |
 | Sound-generation engine library | Stable Audio 3 small-sfx on LiteRT (pure Java + LiteRT's prebuilt natives; no NDK build of its own) | `soundgen/` ([README](../../soundgen/README.md)) |
